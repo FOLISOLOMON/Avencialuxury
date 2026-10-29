@@ -261,10 +261,34 @@ export function WeeklyCollectionsSection() {
               Total Deposited
             </span>
             <div className="text-xl sm:text-2xl font-black text-primary mt-1 tracking-tight">
-              <Money amount={report?.metrics.totalDeposited ?? 0} />
+              <Money
+                amount={Math.max(
+                  report?.metrics.totalDeposited ?? 0,
+                  report?.metrics.periodDepositsMade ?? 0
+                )}
+              />
             </div>
             <div className="text-xs text-muted-foreground mt-1.5">
-              Deposits allocated to this period&apos;s collections
+              {(report?.metrics.periodDepositsMade ?? 0) > (report?.metrics.totalDeposited ?? 0) ? (
+                (report?.metrics.totalDeposited ?? 0) === 0 ? (
+                  <span>
+                    Deposited this period • Allocated to oldest prior collections (FIFO)
+                  </span>
+                ) : (
+                  <span>
+                    {formatCurrency(report?.metrics.totalDeposited ?? 0)} to this period •{" "}
+                    {formatCurrency(report?.metrics.allocatedToPriorPeriods ?? 0)} to prior collections
+                  </span>
+                )
+              ) : (report?.metrics.totalDeposited ?? 0) === 0 &&
+                (report?.metrics.allTimeDeposited ?? 0) > 0 ? (
+                <span>
+                  Deposits allocated to this period&apos;s collections (All-time:{" "}
+                  {formatCurrency(report?.metrics.allTimeDeposited ?? 0)})
+                </span>
+              ) : (
+                <span>Deposits allocated to this period&apos;s collections</span>
+              )}
             </div>
           </div>
 
@@ -310,7 +334,14 @@ export function WeeklyCollectionsSection() {
               <Money amount={report?.metrics.allTimeUnallocatedPool ?? 0} />
             </div>
             <div className="text-xs text-muted-foreground mt-1.5">
-              Max available for bank deposit right now
+              {(report?.metrics.allTimeDeposited ?? 0) > 0 ? (
+                <span>
+                  All-time deposited: {formatCurrency(report?.metrics.allTimeDeposited ?? 0)} of{" "}
+                  {formatCurrency(report?.metrics.allTimeCollected ?? 0)}
+                </span>
+              ) : (
+                <span>Max available for bank deposit right now</span>
+              )}
             </div>
           </div>
         </div>
@@ -420,7 +451,19 @@ export function WeeklyCollectionsSection() {
                 <div>
                   <div className="font-semibold text-foreground">{w.label}</div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
-                    Deposited: {formatCurrency(w.totalDeposited)}
+                    {(w.depositsMadeInPeriod ?? 0) > w.totalDeposited ? (
+                      w.totalDeposited === 0 ? (
+                        <span>
+                          Deposited: {formatCurrency(w.depositsMadeInPeriod)} (allocated to prior weeks)
+                        </span>
+                      ) : (
+                        <span>
+                          Deposited: {formatCurrency(w.depositsMadeInPeriod)} ({formatCurrency(w.totalDeposited)} this week)
+                        </span>
+                      )
+                    ) : (
+                      <span>Deposited: {formatCurrency(w.totalDeposited)}</span>
+                    )}
                   </div>
                 </div>
                 <div className="text-right">
@@ -455,7 +498,19 @@ export function WeeklyCollectionsSection() {
                 <div>
                   <div className="font-semibold text-foreground">{m.label}</div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
-                    Deposited: {formatCurrency(m.totalDeposited)}
+                    {(m.depositsMadeInPeriod ?? 0) > m.totalDeposited ? (
+                      m.totalDeposited === 0 ? (
+                        <span>
+                          Deposited: {formatCurrency(m.depositsMadeInPeriod)} (allocated to prior months)
+                        </span>
+                      ) : (
+                        <span>
+                          Deposited: {formatCurrency(m.depositsMadeInPeriod)} ({formatCurrency(m.totalDeposited)} this month)
+                        </span>
+                      )
+                    ) : (
+                      <span>Deposited: {formatCurrency(m.totalDeposited)}</span>
+                    )}
                   </div>
                 </div>
                 <div className="text-right">

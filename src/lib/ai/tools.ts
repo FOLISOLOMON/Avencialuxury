@@ -407,8 +407,15 @@ export async function executeAITool(
             timeframe: args.timeframe || "Selected Range",
             totalCollections: collections.metrics.totalCollected,
             salesCashCollected: collections.paymentMethodBreakdown.cash,
-            totalDeposited: collections.metrics.totalDeposited,
+            totalDeposited: Math.max(
+              collections.metrics.totalDeposited,
+              collections.metrics.periodDepositsMade
+            ),
+            allocatedToPeriodCollections: collections.metrics.totalDeposited,
+            periodDepositsMade: collections.metrics.periodDepositsMade,
+            allTimeDeposited: collections.metrics.allTimeDeposited,
             awaitingDeposit: collections.metrics.awaitingDeposit,
+            allTimeUnallocatedPool: collections.metrics.allTimeUnallocatedPool,
             breakdownCount: collections.dailyBreakdown.length,
           },
           sourceContext: `Authoritative collections calculation from sales cash and debt settlements`,

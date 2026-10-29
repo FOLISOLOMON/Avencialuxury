@@ -94,6 +94,7 @@ export interface PeriodSummary {
   endDate: Date;
   totalCollected: number;
   totalDeposited: number;
+  depositsMadeInPeriod: number;
   awaitingDeposit: number;
 }
 
@@ -106,6 +107,10 @@ export interface CollectionsReportResult {
   metrics: {
     totalCollected: number;
     totalDeposited: number;
+    periodDepositsMade: number;
+    allocatedToPriorPeriods: number;
+    allTimeDeposited: number;
+    allTimeCollected: number;
     awaitingDeposit: number;
     allTimeUnallocatedPool: number;
   };
@@ -334,6 +339,28 @@ export function calculateDepositAllocations(
 }
 
 /**
+ * Helper to check if a deposit date falls within [startDate, endDate] inclusive,
+ * handling YYYY-MM-DD midnight UTC dates safely against local day boundaries.
+ */
+function isDateWithinPeriod(dateVal: Date | string, startDate?: Date, endDate?: Date): boolean {
+  if (!startDate && !endDate) return true;
+  const d = new Date(dateVal);
+  if (isNaN(d.getTime())) return false;
+
+  // Also compute local calendar day timestamp using UTC year/month/day for date-only ISO strings (T00:00:00.000Z)
+  const localEquiv = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 0, 0, 0);
+
+  const inRaw =
+    (!startDate || d >= startDate) &&
+    (!endDate || d <= endDate);
+  const inLocalEquiv =
+    (!startDate || localEquiv >= startDate) &&
+    (!endDate || localEquiv <= endDate);
+
+  return inRaw || inLocalEquiv;
+}
+
+/**
  * Builds the comprehensive Weekly Collections & Bank Deposits report.
  */
 export function buildCollectionsReport(params: {
@@ -357,12 +384,26 @@ export function buildCollectionsReport(params: {
 
   // Calculate All-Time Available / Unallocated Collections Pool
   let allTimeCollected = 0;
-  let allTimeDeposited = 0;
+  let allTimeAllocated = 0;
   for (const item of collectionItems) {
     allTimeCollected = roundToTwoDecimals(allTimeCollected + item.amount);
     const key = `${item.type}:${item.id}`;
-    allTimeDeposited = roundToTwoDecimals(allTimeDeposited + (allocatedMap[key] || 0));
+    allTimeAllocated = roundToTwoDecimals(allTimeAllocated + (allocatedMap[key] || 0));
   }
+
+  let totalDepositsRecordedAllTime = 0;
+  let periodDepositsMade = 0;
+  for (const dep of deposits) {
+    const depAmt = roundToTwoDecimals(Number(dep.amount) || 0);
+    totalDepositsRecordedAllTime = roundToTwoDecimals(totalDepositsRecordedAllTime + depAmt);
+    if (isDateWithinPeriod(dep.depositDate, startDate, endDate)) {
+      periodDepositsMade = roundToTwoDecimals(periodDepositsMade + depAmt);
+    }
+  }
+
+  const allTimeDeposited = roundToTwoDecimals(
+    Math.max(allTimeAllocated, totalDepositsRecordedAllTime)
+  );
   const allTimeUnallocatedPool = roundToTwoDecimals(
     Math.max(0, allTimeCollected - allTimeDeposited)
   );
@@ -481,12 +522,15 @@ export function buildCollectionsReport(params: {
     .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
 
   const awaitingDeposit = roundToTwoDecimals(Math.max(0, totalCollected - totalDeposited));
+  const allocatedToPriorPeriods = roundToTwoDecimals(
+    Math.max(0, periodDepositsMade - totalDeposited)
+  );
 
   // Compute Weekly Summaries (Last 4 weeks)
-  const weeklySummaries = generateWeeklySummaries(collectionItems, allocatedMap);
+  const weeklySummaries = generateWeeklySummaries(collectionItems, allocatedMap, deposits);
 
   // Compute Monthly Summaries (Last 6 months)
-  const monthlySummaries = generateMonthlySummaries(collectionItems, allocatedMap);
+  const monthlySummaries = generateMonthlySummaries(collectionItems, allocatedMap, deposits);
 
   return {
     period: {
@@ -497,6 +541,10 @@ export function buildCollectionsReport(params: {
     metrics: {
       totalCollected,
       totalDeposited,
+      periodDepositsMade,
+      allocatedToPriorPeriods,
+      allTimeDeposited,
+      allTimeCollected,
       awaitingDeposit,
       allTimeUnallocatedPool,
     },
@@ -515,7 +563,8 @@ export function buildCollectionsReport(params: {
  */
 function generateWeeklySummaries(
   collectionItems: CollectionItem[],
-  allocatedMap: Record<string, number>
+  allocatedMap: Record<string, number>,
+  deposits: BankDepositRecord[] = []
 ): PeriodSummary[] {
   const weeks: PeriodSummary[] = [];
   const now = new Date();
@@ -544,12 +593,21 @@ function generateWeeklySummaries(
 
     let collected = 0;
     let deposited = 0;
+    let depositsMadeInPeriod = 0;
 
     for (const item of collectionItems) {
       if (item.date >= startOfWeek && item.date <= endOfWeek) {
         collected = roundToTwoDecimals(collected + item.amount);
         const key = `${item.type}:${item.id}`;
         deposited = roundToTwoDecimals(deposited + (allocatedMap[key] || 0));
+      }
+    }
+
+    for (const dep of deposits) {
+      if (isDateWithinPeriod(dep.depositDate, startOfWeek, endOfWeek)) {
+        depositsMadeInPeriod = roundToTwoDecimals(
+          depositsMadeInPeriod + (Number(dep.amount) || 0)
+        );
       }
     }
 
@@ -564,6 +622,7 @@ function generateWeeklySummaries(
       endDate: endOfWeek,
       totalCollected: collected,
       totalDeposited: deposited,
+      depositsMadeInPeriod,
       awaitingDeposit: roundToTwoDecimals(Math.max(0, collected - deposited)),
     });
   }
@@ -576,7 +635,8 @@ function generateWeeklySummaries(
  */
 function generateMonthlySummaries(
   collectionItems: CollectionItem[],
-  allocatedMap: Record<string, number>
+  allocatedMap: Record<string, number>,
+  deposits: BankDepositRecord[] = []
 ): PeriodSummary[] {
   const months: PeriodSummary[] = [];
   const now = new Date();
@@ -595,12 +655,21 @@ function generateMonthlySummaries(
 
     let collected = 0;
     let deposited = 0;
+    let depositsMadeInPeriod = 0;
 
     for (const item of collectionItems) {
       if (item.date >= startOfMonth && item.date <= endOfMonth) {
         collected = roundToTwoDecimals(collected + item.amount);
         const key = `${item.type}:${item.id}`;
         deposited = roundToTwoDecimals(deposited + (allocatedMap[key] || 0));
+      }
+    }
+
+    for (const dep of deposits) {
+      if (isDateWithinPeriod(dep.depositDate, startOfMonth, endOfMonth)) {
+        depositsMadeInPeriod = roundToTwoDecimals(
+          depositsMadeInPeriod + (Number(dep.amount) || 0)
+        );
       }
     }
 
@@ -613,6 +682,7 @@ function generateMonthlySummaries(
       endDate: endOfMonth,
       totalCollected: collected,
       totalDeposited: deposited,
+      depositsMadeInPeriod,
       awaitingDeposit: roundToTwoDecimals(Math.max(0, collected - deposited)),
     });
   }
