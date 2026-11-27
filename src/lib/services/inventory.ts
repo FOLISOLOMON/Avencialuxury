@@ -35,7 +35,9 @@ export async function adjustStock(input: AdjustStockInput) {
         orderBy: { batch: { purchaseDate: "asc" } },
       });
 
-  // DEF-07 Resolution: If no active batch exists for a positive adjustment, create an opening adjustment batch
+  // DEF-07 Resolution & DEF-INVENTORY-COLLISION Fix:
+  // If no active batch exists for a positive adjustment, create an opening adjustment batch
+  // with a collision-resistant, traceable reference format: ADJ-YYYYMMDD-HHMMSS-XXXX
   if (!batchItem && !["DAMAGE", "TESTER", "LOSS", "ADJUSTMENT_OUT"].includes(type)) {
     const product = await prisma.product.findFirst({
       where: { id: productId, businessId },
@@ -45,7 +47,11 @@ export async function adjustStock(input: AdjustStockInput) {
     }
 
     const defaultCost = product.defaultCostPrice.toNumber() || 0;
-    const refStamp = `ADJ-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(Math.random() * 1000)}`;
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
+    const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, "");
+    const randEntropy = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const refStamp = `ADJ-${dateStr}-${timeStr}-${randEntropy}`;
 
     const newBatch = await prisma.batch.create({
       data: {
