@@ -7,6 +7,12 @@ import {
   SupplierCreditStatus,
   SupplierCreditLineType,
 } from "@prisma/client";
+
+export enum SupplierCreditApplicationStatus {
+  APPLIED = "APPLIED",
+  REVERSED = "REVERSED",
+  REALLOCATED = "REALLOCATED",
+}
 import {
   createFinancialEvent,
   createJournalTransaction,
@@ -952,8 +958,8 @@ export async function postSupplierCredit(input: PostSupplierCreditInput, client?
   await ensureDefaultBusiness(input.businessId);
 
   return await db.$transaction(async (tx: any) => {
-    // Advisory lock
-    const lockKey = `sup_crd_post:${input.businessId}:${input.creditId.trim()}`;
+    // Shared credit-level advisory lock: synchronizes all posting, application, reversal and correction operations on this credit note
+    const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
     if (typeof tx.$queryRaw === "function") {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     } else {
@@ -1080,8 +1086,8 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
   const applyPesewas = toPesewas(input.amount);
 
   return await db.$transaction(async (tx: any) => {
-    // Advisory lock on credit note
-    const lockKey = `sup_crd_app:${input.businessId}:${input.creditId.trim()}`;
+    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
+    const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
     if (typeof tx.$queryRaw === "function") {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     } else {
@@ -1178,8 +1184,11 @@ export interface ReverseSupplierCreditApplicationInput {
 
 /**
  * Reverses a subledger credit application from an invoice.
+ * APPEND-ONLY AUDIT POLICY:
+ * Preserves the original application record permanently, marking status = REVERSED with reason, reversedById, reversedAt.
  * Subledger-only zero-GL operation: restores available credit balance on the credit note
  * and restores unpaid balance on the supplier invoice without altering General Ledger balances.
+ * Prevents duplicate reversals.
  */
 export async function reverseSupplierCreditApplication(
   input: ReverseSupplierCreditApplicationInput,
@@ -1202,8 +1211,16 @@ export async function reverseSupplierCreditApplication(
       throw new Error("Credit application record not found");
     }
 
-    // Advisory lock on credit note
-    const lockKey = `sup_crd_app:${input.businessId}:${application.creditId}`;
+    if (application.status === SupplierCreditApplicationStatus.REVERSED) {
+      throw new Error("Duplicate Reversal Error: This credit application has already been reversed");
+    }
+
+    if (application.status === SupplierCreditApplicationStatus.REALLOCATED) {
+      throw new Error("Invalid Reversal Error: This credit application has been reallocated and cannot be reversed directly");
+    }
+
+    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
+    const lockKey = `sup_crd:${input.businessId}:${application.creditId}`;
     if (typeof tx.$queryRaw === "function") {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     } else {
@@ -1249,14 +1266,35 @@ export async function reverseSupplierCreditApplication(
       },
     });
 
-    // 3. Delete application link (subledger adjustment complete)
-    await tx.supplierCreditApplication.delete({
+    // 3. APPEND-ONLY: Preserve application record permanently by updating status to REVERSED
+    const reversedApp = await tx.supplierCreditApplication.update({
       where: { id: application.id },
+      data: {
+        status: SupplierCreditApplicationStatus.REVERSED,
+        reversalReason: input.reason.trim(),
+        reversedAt: new Date(),
+        reversedById: input.userId,
+      },
+    });
+
+    // 4. Create separate immutable SupplierCreditApplicationReversal event record
+    const reversalEvent = await tx.supplierCreditApplicationReversal.create({
+      data: {
+        businessId: input.businessId,
+        applicationId: application.id,
+        creditId: credit.id,
+        invoiceId: invoice.id,
+        amount: application.amount,
+        amountPesewas: application.amountPesewas,
+        reason: input.reason.trim(),
+        actorId: input.userId,
+      },
     });
 
     return {
       success: true,
-      reversedApplicationId: application.id,
+      reversalEvent,
+      reversedApplication: reversedApp,
       restoredCreditPesewas: application.amountPesewas,
     };
   });
@@ -1272,7 +1310,15 @@ export interface CorrectSupplierCreditAllocationInput {
 
 /**
  * Corrects a credit allocation: reallocates credit from one invoice to another.
+ * APPEND-ONLY AUDIT POLICY:
+ * Preserves the original application permanently, marking status = REALLOCATED.
+ * Creates a new target application record for the destination invoice.
+ * Creates an immutable SupplierCreditAllocationCorrection audit event record capturing:
+ * - businessId, creditId, sourceApplicationId, targetApplicationId
+ * - originalInvoiceId, destinationInvoiceId, exact amount in pesewas
+ * - actorId, reason, timestamp
  * Subledger-only zero-GL operation: atomic transfer of credit coverage without GL mutation.
+ * Prevents duplicate corrections or correcting reversed applications.
  */
 export async function correctSupplierCreditAllocation(
   input: CorrectSupplierCreditAllocationInput,
@@ -1295,8 +1341,20 @@ export async function correctSupplierCreditAllocation(
       throw new Error("Existing credit application not found");
     }
 
-    // Advisory lock
-    const lockKey = `sup_crd_app:${input.businessId}:${existingApp.creditId}`;
+    if (existingApp.status === SupplierCreditApplicationStatus.REVERSED) {
+      throw new Error("Cannot reallocate a reversed credit application");
+    }
+
+    if (existingApp.status === SupplierCreditApplicationStatus.REALLOCATED) {
+      throw new Error("Duplicate Correction Error: This credit application has already been reallocated");
+    }
+
+    if (existingApp.invoiceId === input.newInvoiceId.trim()) {
+      throw new Error("Target invoice cannot be identical to source invoice in allocation correction");
+    }
+
+    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
+    const lockKey = `sup_crd:${input.businessId}:${existingApp.creditId}`;
     if (typeof tx.$queryRaw === "function") {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     } else {
@@ -1354,15 +1412,49 @@ export async function correctSupplierCreditAllocation(
       },
     });
 
-    // 3. Update application link
-    const updatedApplication = await tx.supplierCreditApplication.update({
-      where: { id: existingApp.id },
+    // 3. Create new destination application (APPEND-ONLY)
+    const newApplication = await tx.supplierCreditApplication.create({
       data: {
+        businessId: input.businessId,
+        creditId: credit.id,
         invoiceId: newInvoice.id,
+        amount: existingApp.amount,
+        amountPesewas: appPesewas,
+        status: SupplierCreditApplicationStatus.APPLIED,
+        reallocatedFromId: existingApp.id,
       },
     });
 
-    return updatedApplication;
+    // 4. Mark existing application as REALLOCATED with pointer to new application
+    await tx.supplierCreditApplication.update({
+      where: { id: existingApp.id },
+      data: {
+        status: SupplierCreditApplicationStatus.REALLOCATED,
+        reallocatedToId: newApplication.id,
+      },
+    });
+
+    // 5. Create immutable audit event record
+    const correctionEvent = await tx.supplierCreditAllocationCorrection.create({
+      data: {
+        businessId: input.businessId,
+        creditId: credit.id,
+        sourceApplicationId: existingApp.id,
+        targetApplicationId: newApplication.id,
+        originalInvoiceId: oldInvoice.id,
+        destinationInvoiceId: newInvoice.id,
+        amount: existingApp.amount,
+        amountPesewas: appPesewas,
+        reason: input.reason.trim(),
+        actorId: input.userId,
+      },
+    });
+
+    return {
+      correctionEvent,
+      sourceApplication: existingApp,
+      targetApplication: newApplication,
+    };
   });
 }
 
@@ -1390,8 +1482,8 @@ export async function reverseSupplierCredit(
   }
 
   return await db.$transaction(async (tx: any) => {
-    // Advisory lock
-    const lockKey = `sup_crd_rev:${input.businessId}:${input.creditId.trim()}`;
+    // Shared credit-level advisory lock: synchronizes all posting, application, reversal and correction operations on this credit note
+    const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
     if (typeof tx.$queryRaw === "function") {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     } else {
@@ -1400,7 +1492,11 @@ export async function reverseSupplierCredit(
 
     const credit = await tx.supplierCredit.findFirst({
       where: { id: input.creditId.trim(), businessId: input.businessId },
-      include: { applications: true },
+      include: {
+        applications: {
+          where: { status: SupplierCreditApplicationStatus.APPLIED },
+        },
+      },
     });
 
     if (!credit) {

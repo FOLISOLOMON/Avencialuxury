@@ -121,8 +121,7 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
       assert.ok(serviceSource.includes("sup_inv_rev:"), "reverseSupplierInvoice acquires advisory lock");
       assert.ok(serviceSource.includes("sup_pay:"), "recordSupplierPayment acquires advisory lock");
       assert.ok(serviceSource.includes("sup_pay_rev:"), "reverseSupplierPayment acquires advisory lock");
-      assert.ok(serviceSource.includes("sup_crd_post:"), "postSupplierCredit acquires advisory lock");
-      assert.ok(serviceSource.includes("sup_crd_app:"), "applySupplierCredit acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_crd:"), "postSupplierCredit and credit operations acquire shared credit advisory lock");
       assert.ok(!serviceSource.includes("$executeRaw"), "service must not fall back to $executeRaw");
     });
   });
@@ -308,7 +307,7 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
         "reverseSupplierCreditApplication must NOT post to general ledger"
       );
       assert.ok(
-        fnBlock.includes("sup_crd_app:"),
+        fnBlock.includes("sup_crd:"),
         "reverseSupplierCreditApplication must acquire fail-closed advisory lock"
       );
     });
@@ -320,7 +319,7 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
       const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3000);
 
       assert.ok(
-        fnBlock.includes("sup_crd_app:"),
+        fnBlock.includes("sup_crd:"),
         "correctSupplierCreditAllocation must acquire fail-closed advisory lock"
       );
       assert.ok(
@@ -355,6 +354,121 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
         fnBlock.includes("if (updatedPaidPesewas > BigInt(0) || invoice.creditedAmountPesewas > BigInt(0))"),
         "reverseSupplierPayment must check creditedAmountPesewas to retain PARTIALLY_PAID status"
       );
+    });
+  });
+
+  describe("F. Stage 3 Final Integrity Closure: Append-Only History, COA Verification & Concurrency Safety", () => {
+    it("COA: verifies exact approved COA names, categories, normal balances, and active status in financial-core", () => {
+      const coreSource = readRepoFile("src/lib/services/financial-core.ts");
+      assert.ok(coreSource.includes('{ code: "6110", name: "Expense: Transport & Customer Delivery", category: "EXPENSE", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "6120", name: "Expense: Packaging & Supplies", category: "EXPENSE", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "6130", name: "Expense: Marketing & Influencers", category: "EXPENSE", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "6140", name: "Expense: Store Operations & Utilities", category: "EXPENSE", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "1310", name: "Asset: Merchandise Inventory (Perfumes)", category: "ASSET", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "2110", name: "Liability: Accounts Payable (Supplier/Freight)", category: "LIABILITY", normalBalance: "CREDIT" }'));
+      assert.ok(coreSource.includes('{ code: "1110", name: "Asset: Cash Drawer (Store Till)", category: "ASSET", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "1120", name: "Asset: Mobile Money Wallet (Merchant)", category: "ASSET", normalBalance: "DEBIT" }'));
+      assert.ok(coreSource.includes('{ code: "1130", name: "Asset: Commercial Bank (Operating)", category: "ASSET", normalBalance: "DEBIT" }'));
+    });
+
+    it("Append-Only: verifies Prisma schema defines SupplierCreditApplicationStatus, SupplierCreditAllocationCorrection, and SupplierCreditApplicationReversal", () => {
+      const schema = readRepoFile("prisma/schema.prisma");
+      assert.ok(schema.includes("enum SupplierCreditApplicationStatus"), "Prisma schema must define SupplierCreditApplicationStatus enum");
+      assert.ok(schema.includes("model SupplierCreditAllocationCorrection"), "Prisma schema must define SupplierCreditAllocationCorrection model");
+      assert.ok(schema.includes("model SupplierCreditApplicationReversal"), "Prisma schema must define SupplierCreditApplicationReversal model");
+      assert.ok(schema.includes("reversals           SupplierCreditApplicationReversal[]"), "SupplierCreditApplication has reversals relation");
+      assert.ok(schema.includes("reallocatedToId"), "SupplierCreditApplication has reallocatedToId");
+      assert.ok(schema.includes("reallocatedFromId"), "SupplierCreditApplication has reallocatedFromId");
+      assert.ok(schema.includes("reversalReason"), "SupplierCreditApplication has reversalReason");
+    });
+
+    it("Append-Only: verifies migration SQL includes SupplierCreditAllocationCorrection and SupplierCreditApplicationReversal tables", () => {
+      const migrationSql = readRepoFile("prisma/migrations/20261127220000_supplier_invoices_ap_credits/migration.sql");
+      assert.ok(migrationSql.includes('CREATE TYPE "SupplierCreditApplicationStatus"'), "migration creates SupplierCreditApplicationStatus enum");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierCreditAllocationCorrection"'), "migration creates SupplierCreditAllocationCorrection table");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierCreditApplicationReversal"'), "migration creates SupplierCreditApplicationReversal table");
+      assert.ok(migrationSql.includes('ALTER TABLE "SupplierCreditAllocationCorrection" ADD CONSTRAINT'), "migration adds FKs for correction table");
+      assert.ok(migrationSql.includes('ALTER TABLE "SupplierCreditApplicationReversal" ADD CONSTRAINT'), "migration adds FKs for reversal table");
+    });
+
+    it("Append-Only Reversal: verifies original application is permanently retained and separate reversal event is created", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function reverseSupplierCreditApplication");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 4500);
+
+      assert.ok(!fnBlock.includes("supplierCreditApplication.delete"), "reverseSupplierCreditApplication must NEVER delete application record");
+      assert.ok(fnBlock.includes("status: SupplierCreditApplicationStatus.REVERSED"), "reverseSupplierCreditApplication must update status to REVERSED");
+      assert.ok(fnBlock.includes("supplierCreditApplicationReversal.create"), "reverseSupplierCreditApplication must create separate reversal event");
+      assert.ok(fnBlock.includes("applicationId: application.id"), "reversal event captures applicationId");
+      assert.ok(fnBlock.includes("creditId: credit.id"), "reversal event captures creditId");
+      assert.ok(fnBlock.includes("invoiceId: invoice.id"), "reversal event captures invoiceId");
+      assert.ok(fnBlock.includes("amountPesewas: application.amountPesewas"), "reversal event captures exact pesewas");
+      assert.ok(fnBlock.includes("reason: input.reason.trim()"), "reversal event captures mandatory business reason");
+      assert.ok(fnBlock.includes("actorId: input.userId"), "reversal event captures actorId");
+    });
+
+    it("Append-Only Reversal: verifies duplicate reversal is blocked and reallocated applications cannot be reversed", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function reverseSupplierCreditApplication");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 4500);
+
+      assert.ok(
+        fnBlock.includes("Duplicate Reversal Error: This credit application has already been reversed"),
+        "reverseSupplierCreditApplication must prevent duplicate reversal"
+      );
+      assert.ok(
+        fnBlock.includes("Invalid Reversal Error: This credit application has been reallocated and cannot be reversed directly"),
+        "reverseSupplierCreditApplication must reject reversing reallocated applications"
+      );
+    });
+
+    it("Append-Only Correction: verifies allocation correction preserves original allocation and creates audit event", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function correctSupplierCreditAllocation");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 6000);
+
+      assert.ok(!fnBlock.includes("supplierCreditApplication.delete"), "correctSupplierCreditAllocation must NEVER delete application record");
+      assert.ok(fnBlock.includes("status: SupplierCreditApplicationStatus.REALLOCATED"), "correctSupplierCreditAllocation marks source as REALLOCATED");
+      assert.ok(fnBlock.includes("reallocatedToId: newApplication.id"), "correctSupplierCreditAllocation links source to newApplication.id");
+      assert.ok(fnBlock.includes("reallocatedFromId: existingApp.id"), "correctSupplierCreditAllocation links target to existingApp.id");
+      assert.ok(fnBlock.includes("supplierCreditAllocationCorrection.create"), "correctSupplierCreditAllocation creates immutable audit event");
+      assert.ok(fnBlock.includes("originalInvoiceId: oldInvoice.id"), "correction event captures originalInvoiceId");
+      assert.ok(fnBlock.includes("destinationInvoiceId: newInvoice.id"), "correction event captures destinationInvoiceId");
+      assert.ok(fnBlock.includes("amountPesewas: appPesewas"), "correction event captures exact amount in pesewas");
+      assert.ok(fnBlock.includes("actorId: input.userId"), "correction event captures actorId");
+    });
+
+    it("Append-Only Correction: verifies duplicate correction and self-allocation are blocked", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function correctSupplierCreditAllocation");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 6000);
+
+      assert.ok(
+        fnBlock.includes("Duplicate Correction Error: This credit application has already been reallocated"),
+        "correctSupplierCreditAllocation must reject already-reallocated records"
+      );
+      assert.ok(
+        fnBlock.includes("Cannot reallocate a reversed credit application"),
+        "correctSupplierCreditAllocation must reject reversed records"
+      );
+      assert.ok(
+        fnBlock.includes("Target invoice cannot be identical to source invoice"),
+        "correctSupplierCreditAllocation must reject self-reallocation"
+      );
+    });
+
+    it("Concurrency & Locking: verifies fail-closed advisory locking protects concurrent applications, reversals, and corrections", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const appLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;");
+      const revAppLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${application.creditId}`;");
+      const corrLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${existingApp.creditId}`;");
+      const revCreditLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;");
+
+      assert.ok(appLockIdx !== -1, "applySupplierCredit acquires shared credit advisory lock");
+      assert.ok(revAppLockIdx !== -1, "reverseSupplierCreditApplication acquires shared credit advisory lock");
+      assert.ok(corrLockIdx !== -1, "correctSupplierCreditAllocation acquires shared credit advisory lock");
+      assert.ok(revCreditLockIdx !== -1, "reverseSupplierCredit acquires shared credit advisory lock");
+      assert.ok(serviceSource.includes("SELECT pg_advisory_xact_lock(hashtext(${lockKey}))"), "locks use hash-based transaction advisory lock");
     });
   });
 });

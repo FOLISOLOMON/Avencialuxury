@@ -169,6 +169,8 @@ model Business {
   supplierCredits      SupplierCredit[]
   supplierInvoicePayments SupplierInvoicePayment[]
   supplierCreditApplications SupplierCreditApplication[]
+  supplierCreditAllocationCorrections SupplierCreditAllocationCorrection[]
+  supplierCreditApplicationReversals SupplierCreditApplicationReversal[]
 }
 
 
@@ -1030,6 +1032,12 @@ enum SupplierCreditLineType {
   GOODS_INVENTORY_ADJUSTMENT
 }
 
+enum SupplierCreditApplicationStatus {
+  APPLIED
+  REVERSED
+  REALLOCATED
+}
+
 model SupplierInvoice {
   id                  String                    @id @default(cuid())
   businessId          String
@@ -1184,20 +1192,79 @@ model SupplierCreditLine {
 }
 
 model SupplierCreditApplication {
-  id                  String                    @id @default(cuid())
+  id                  String                          @id @default(cuid())
   businessId          String
-  business            Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business            Business                        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   creditId            String
-  credit              SupplierCredit            @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  credit              SupplierCredit                  @relation(fields: [creditId], references: [id], onDelete: Cascade)
   invoiceId           String
-  invoice             SupplierInvoice           @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  amount              Decimal                   @db.Decimal(12, 2)
-  amountPesewas       BigInt                    @default(0)
-  createdAt           DateTime                  @default(now())
+  invoice             SupplierInvoice                 @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amount              Decimal                         @db.Decimal(12, 2)
+  amountPesewas       BigInt                          @default(0)
+  status              SupplierCreditApplicationStatus @default(APPLIED)
+  reversalReason      String?
+  reversedAt          DateTime?
+  reversedById        String?
+  reallocatedToId     String?
+  reallocatedFromId   String?
+  createdAt           DateTime                        @default(now())
+  updatedAt           DateTime                        @updatedAt
+
+  correctionsAsSource SupplierCreditAllocationCorrection[] @relation("SourceApplication")
+  correctionsAsTarget SupplierCreditAllocationCorrection[] @relation("TargetApplication")
+  reversals           SupplierCreditApplicationReversal[]
 
   @@index([businessId])
   @@index([creditId])
   @@index([invoiceId])
+  @@index([status])
+}
+
+model SupplierCreditAllocationCorrection {
+  id                    String                    @id @default(cuid())
+  businessId            String
+  business              Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  creditId              String
+  sourceApplicationId   String
+  sourceApplication     SupplierCreditApplication @relation("SourceApplication", fields: [sourceApplicationId], references: [id], onDelete: Restrict)
+  targetApplicationId   String
+  targetApplication     SupplierCreditApplication @relation("TargetApplication", fields: [targetApplicationId], references: [id], onDelete: Restrict)
+  originalInvoiceId     String
+  destinationInvoiceId  String
+  amount                Decimal                   @db.Decimal(12, 2)
+  amountPesewas         BigInt                    @default(0)
+  reason                String
+  actorId               String?
+  correctedAt           DateTime                  @default(now())
+  createdAt             DateTime                  @default(now())
+
+  @@index([businessId])
+  @@index([creditId])
+  @@index([sourceApplicationId])
+  @@index([targetApplicationId])
+  @@index([originalInvoiceId])
+  @@index([destinationInvoiceId])
+}
+
+model SupplierCreditApplicationReversal {
+  id                    String                    @id @default(cuid())
+  businessId            String
+  business              Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  applicationId         String                    @unique
+  application           SupplierCreditApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  creditId              String
+  invoiceId             String
+  amount                Decimal                   @db.Decimal(12, 2)
+  amountPesewas         BigInt                    @default(0)
+  reason                String
+  actorId               String?
+  reversedAt            DateTime                  @default(now())
+  createdAt             DateTime                  @default(now())
+
+  @@index([businessId])
+  @@index([creditId])
+  @@index([invoiceId])
+  @@index([applicationId])
 }
 
 

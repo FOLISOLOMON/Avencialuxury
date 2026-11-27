@@ -5,6 +5,7 @@ CREATE TYPE "SupplierInvoiceLineType" AS ENUM ('OPERATING_EXPENSE', 'GOODS_INVEN
 CREATE TYPE "SupplierPaymentStatus" AS ENUM ('POSTED', 'REVERSED');
 CREATE TYPE "SupplierCreditStatus" AS ENUM ('DRAFT', 'POSTED', 'PARTIALLY_APPLIED', 'FULLY_APPLIED', 'CANCELLED', 'REVERSED');
 CREATE TYPE "SupplierCreditLineType" AS ENUM ('OPERATING_EXPENSE_REVERSAL', 'GOODS_INVENTORY_ADJUSTMENT');
+CREATE TYPE "SupplierCreditApplicationStatus" AS ENUM ('APPLIED', 'REVERSED', 'REALLOCATED');
 
 -- CreateTable SupplierInvoice
 CREATE TABLE "SupplierInvoice" (
@@ -142,9 +143,52 @@ CREATE TABLE "SupplierCreditApplication" (
     "invoiceId" TEXT NOT NULL,
     "amount" DECIMAL(12,2) NOT NULL,
     "amountPesewas" BIGINT NOT NULL DEFAULT 0,
+    "status" "SupplierCreditApplicationStatus" NOT NULL DEFAULT 'APPLIED',
+    "reversalReason" TEXT,
+    "reversedAt" TIMESTAMP(3),
+    "reversedById" TEXT,
+    "reallocatedToId" TEXT,
+    "reallocatedFromId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "SupplierCreditApplication_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable SupplierCreditAllocationCorrection
+CREATE TABLE "SupplierCreditAllocationCorrection" (
+    "id" TEXT NOT NULL,
+    "businessId" TEXT NOT NULL,
+    "creditId" TEXT NOT NULL,
+    "sourceApplicationId" TEXT NOT NULL,
+    "targetApplicationId" TEXT NOT NULL,
+    "originalInvoiceId" TEXT NOT NULL,
+    "destinationInvoiceId" TEXT NOT NULL,
+    "amount" DECIMAL(12,2) NOT NULL,
+    "amountPesewas" BIGINT NOT NULL DEFAULT 0,
+    "reason" TEXT NOT NULL,
+    "actorId" TEXT,
+    "correctedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "SupplierCreditAllocationCorrection_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable SupplierCreditApplicationReversal
+CREATE TABLE "SupplierCreditApplicationReversal" (
+    "id" TEXT NOT NULL,
+    "businessId" TEXT NOT NULL,
+    "applicationId" TEXT NOT NULL,
+    "creditId" TEXT NOT NULL,
+    "invoiceId" TEXT NOT NULL,
+    "amount" DECIMAL(12,2) NOT NULL,
+    "amountPesewas" BIGINT NOT NULL DEFAULT 0,
+    "reason" TEXT NOT NULL,
+    "actorId" TEXT,
+    "reversedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "SupplierCreditApplicationReversal_pkey" PRIMARY KEY ("id")
 );
 
 -- Constraints and Indexes
@@ -175,6 +219,20 @@ CREATE INDEX "SupplierCreditLine_creditId_idx" ON "SupplierCreditLine"("creditId
 CREATE INDEX "SupplierCreditApplication_businessId_idx" ON "SupplierCreditApplication"("businessId");
 CREATE INDEX "SupplierCreditApplication_creditId_idx" ON "SupplierCreditApplication"("creditId");
 CREATE INDEX "SupplierCreditApplication_invoiceId_idx" ON "SupplierCreditApplication"("invoiceId");
+CREATE INDEX "SupplierCreditApplication_status_idx" ON "SupplierCreditApplication"("status");
+
+CREATE INDEX "SupplierCreditAllocationCorrection_businessId_idx" ON "SupplierCreditAllocationCorrection"("businessId");
+CREATE INDEX "SupplierCreditAllocationCorrection_creditId_idx" ON "SupplierCreditAllocationCorrection"("creditId");
+CREATE INDEX "SupplierCreditAllocationCorrection_sourceApplicationId_idx" ON "SupplierCreditAllocationCorrection"("sourceApplicationId");
+CREATE INDEX "SupplierCreditAllocationCorrection_targetApplicationId_idx" ON "SupplierCreditAllocationCorrection"("targetApplicationId");
+CREATE INDEX "SupplierCreditAllocationCorrection_originalInvoiceId_idx" ON "SupplierCreditAllocationCorrection"("originalInvoiceId");
+CREATE INDEX "SupplierCreditAllocationCorrection_destinationInvoiceId_idx" ON "SupplierCreditAllocationCorrection"("destinationInvoiceId");
+
+CREATE UNIQUE INDEX "SupplierCreditApplicationReversal_applicationId_key" ON "SupplierCreditApplicationReversal"("applicationId");
+CREATE INDEX "SupplierCreditApplicationReversal_businessId_idx" ON "SupplierCreditApplicationReversal"("businessId");
+CREATE INDEX "SupplierCreditApplicationReversal_creditId_idx" ON "SupplierCreditApplicationReversal"("creditId");
+CREATE INDEX "SupplierCreditApplicationReversal_invoiceId_idx" ON "SupplierCreditApplicationReversal"("invoiceId");
+CREATE INDEX "SupplierCreditApplicationReversal_applicationId_idx" ON "SupplierCreditApplicationReversal"("applicationId");
 
 -- Foreign Keys
 ALTER TABLE "SupplierInvoice" ADD CONSTRAINT "SupplierInvoice_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -197,3 +255,10 @@ ALTER TABLE "SupplierCreditLine" ADD CONSTRAINT "SupplierCreditLine_creditId_fke
 ALTER TABLE "SupplierCreditApplication" ADD CONSTRAINT "SupplierCreditApplication_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "SupplierCreditApplication" ADD CONSTRAINT "SupplierCreditApplication_creditId_fkey" FOREIGN KEY ("creditId") REFERENCES "SupplierCredit"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "SupplierCreditApplication" ADD CONSTRAINT "SupplierCreditApplication_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "SupplierInvoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "SupplierCreditAllocationCorrection" ADD CONSTRAINT "SupplierCreditAllocationCorrection_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "SupplierCreditAllocationCorrection" ADD CONSTRAINT "SupplierCreditAllocationCorrection_sourceApplicationId_fkey" FOREIGN KEY ("sourceApplicationId") REFERENCES "SupplierCreditApplication"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "SupplierCreditAllocationCorrection" ADD CONSTRAINT "SupplierCreditAllocationCorrection_targetApplicationId_fkey" FOREIGN KEY ("targetApplicationId") REFERENCES "SupplierCreditApplication"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "SupplierCreditApplicationReversal" ADD CONSTRAINT "SupplierCreditApplicationReversal_businessId_fkey" FOREIGN KEY ("businessId") REFERENCES "Business"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "SupplierCreditApplicationReversal" ADD CONSTRAINT "SupplierCreditApplicationReversal_applicationId_fkey" FOREIGN KEY ("applicationId") REFERENCES "SupplierCreditApplication"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
