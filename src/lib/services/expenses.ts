@@ -14,14 +14,15 @@ import {
 /**
  * Phase 2B.4 Stage 2: Operational Expense Categories to Standard COA Mapping
  *
- * Maps operational expenses to the authoritative Chart of Accounts (COA):
- * - TRANSPORT -> 6110 (Transport & Customer Delivery)
- * - DELIVERY -> 6110 (Transport & Customer Delivery)
- * - PACKAGING -> 6120 (Packaging & Supplies)
- * - MARKETING -> 6130 (Marketing & Influencers)
- * - OPERATIONS -> 6140 (Store Operations & Utilities)
- * - RESTOCKING -> 6140 (Store Operations & Utilities) [Illustrative OPEX]
- * - OTHER -> 6140 (Store Operations & Utilities)
+ * Authoritative COA Verification (STANDARD_CHART_OF_ACCOUNTS in financial-core.ts):
+ * - TRANSPORT -> 6110 (Expense: Transport & Customer Delivery | Category: EXPENSE | NormalBalance: DEBIT)
+ * - DELIVERY  -> 6110 (Expense: Transport & Customer Delivery | Category: EXPENSE | NormalBalance: DEBIT)
+ * - PACKAGING -> 6120 (Expense: Packaging & Supplies          | Category: EXPENSE | NormalBalance: DEBIT)
+ * - MARKETING -> 6130 (Expense: Marketing & Influencers       | Category: EXPENSE | NormalBalance: DEBIT)
+ * - OPERATIONS-> 6140 (Expense: Store Operations & Utilities  | Category: EXPENSE | NormalBalance: DEBIT)
+ * - RESTOCKING-> Fails closed! Restocking inventory represents asset merchandise acquisition / landed costs,
+ *                which must NOT be recognized as direct operational expense under COA 6140.
+ * - OTHER     -> 6140 (Expense: Store Operations & Utilities  | Category: EXPENSE | NormalBalance: DEBIT)
  */
 export function getExpenseAccountCode(category: ExpenseCategory): string {
   switch (category) {
@@ -33,11 +34,34 @@ export function getExpenseAccountCode(category: ExpenseCategory): string {
     case "MARKETING":
       return "6130";
     case "OPERATIONS":
-    case "RESTOCKING":
     case "OTHER":
-    default:
       return "6140";
+    case "RESTOCKING":
+      throw new Error(
+        "COA Policy Violation: RESTOCKING inventory represents asset acquisition / landed cost and cannot be recognized as a direct operational expense under COA 6140. Landed cost allocation is reserved for Stage 4."
+      );
+    default: {
+      const exhaustiveCheck: never = category;
+      throw new Error(`Unmapped expense category: ${exhaustiveCheck}`);
+    }
   }
+}
+
+/**
+ * Validates whether a tender account code is supported for operational expense cash settlements.
+ * Permitted settlement tender codes from COA:
+ * - 1110: Asset: Cash Drawer (Store Till)
+ * - 1120: Asset: Mobile Money Wallet (Merchant)
+ * - 1130: Asset: Commercial Bank (Operating)
+ */
+export function validateExpenseTenderCode(code: string): string {
+  const cleanCode = code.trim();
+  if (cleanCode === "1110" || cleanCode === "1120" || cleanCode === "1130") {
+    return cleanCode;
+  }
+  throw new Error(
+    `COA Settlement Error: Tender account code '${cleanCode}' is not an authorized cash settlement account for operational expenses. Permitted codes: 1110 (Cash Drawer), 1120 (Mobile Money Wallet), 1130 (Bank Operating).`
+  );
 }
 
 /**
@@ -535,8 +559,12 @@ export async function postExpense(input: PostExpenseInput) {
     }
 
     // If cutover is authorized, post double-entry journal transaction
+    // Accounting Constraint (Issue 1 & 2):
+    // Stage 2 operational expense ledger strictly supports immediate cash-settled outlays (Cash Till, MoMo, Bank).
+    // It does not support accounts payable / unpaid supplier accruals (which are reserved for Stage 3 Supplier Invoices).
+    // Validate tender account code strictly against supported cash/bank asset accounts in COA.
     const expenseAccountCode = getExpenseAccountCode(expense.category);
-    const tenderCode = input.tenderCode || "1110"; // Default to Cash Drawer till 1110
+    const tenderCode = validateExpenseTenderCode(input.tenderCode || "1110"); // Default to Cash Drawer till 1110
 
     const debitAccount = await tx.account.findFirst({
       where: { businessId: input.businessId, code: expenseAccountCode, isActive: true },
@@ -657,18 +685,23 @@ export async function reverseExpense(input: ReverseExpenseInput) {
       reversalJournalId = reversedJournal.id;
     }
 
-    // Create an immutable compensating expense record with negative/zeroed operational footprint
+    // Create an immutable compensating expense record with zeroed operational footprint
+    // Accounting Constraint (Issue 3):
+    // The compensating Expense record acts as an explicit, auditable trace link in the operational expense register.
+    // Setting amount to 0 (and amountPesewas to 0) prevents duplicate financial expense recognition in OPEX reports
+    // while the reverseJournalTransaction performs the authoritative general ledger balancing inversion.
+    // Partial reversals are strictly prohibited; reversals are all-or-nothing compensating transactions.
     const compensating = await tx.expense.create({
       data: {
         businessId: input.businessId,
         category: original.category,
-        description: `[COMPENSATING REVERSAL] ${original.description}`,
+        description: `[COMPENSATING REVERSAL - AUDIT REFERENCE ONLY] ${original.description}`,
         amount: new Prisma.Decimal(0),
         amountPesewas: BigInt(0),
         expenseDate: new Date(),
         status: ExpenseStatus.REVERSED,
         createdById: input.userId,
-        notes: `Compensating entry for Expense #${original.id}. Reason: ${input.reason.trim()}`,
+        notes: `Compensating audit trace reference for Expense #${original.id}. Authoritative ledger reversal via Journal #${reversalJournalId || "N/A"}. Reason: ${input.reason.trim()}`,
         reversalReason: input.reason.trim(),
         reversedAt: new Date(),
         reversedById: input.userId,

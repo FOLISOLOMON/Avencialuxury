@@ -35,11 +35,25 @@ function getExpenseAccountCode(category) {
     case "MARKETING":
       return "6130";
     case "OPERATIONS":
-    case "RESTOCKING":
     case "OTHER":
-    default:
       return "6140";
+    case "RESTOCKING":
+      throw new Error(
+        "COA Policy Violation: RESTOCKING inventory represents asset acquisition / landed cost and cannot be recognized as a direct operational expense under COA 6140. Landed cost allocation is reserved for Stage 4."
+      );
+    default:
+      throw new Error(`Unmapped expense category: ${category}`);
   }
+}
+
+function validateExpenseTenderCode(code) {
+  const cleanCode = code.trim();
+  if (cleanCode === "1110" || cleanCode === "1120" || cleanCode === "1130") {
+    return cleanCode;
+  }
+  throw new Error(
+    `COA Settlement Error: Tender account code '${cleanCode}' is not an authorized cash settlement account for operational expenses. Permitted codes: 1110 (Cash Drawer), 1120 (Mobile Money Wallet), 1130 (Bank Operating).`
+  );
 }
 
 async function validateManagerOverride(businessId, managerId, db) {
@@ -217,14 +231,33 @@ describe("Phase 2B.4 Stage 2: Expense Ledger Lifecycle Implementation", () => {
       assert.equal(toPesewas("1000.01"), BigInt(100001));
     });
 
-    it("maps all operational expense categories to designated Chart of Accounts codes", () => {
+    it("maps all supported operational expense categories to designated COA codes and fails closed on RESTOCKING", () => {
       assert.equal(getExpenseAccountCode("TRANSPORT"), "6110");
       assert.equal(getExpenseAccountCode("DELIVERY"), "6110");
       assert.equal(getExpenseAccountCode("PACKAGING"), "6120");
       assert.equal(getExpenseAccountCode("MARKETING"), "6130");
       assert.equal(getExpenseAccountCode("OPERATIONS"), "6140");
-      assert.equal(getExpenseAccountCode("RESTOCKING"), "6140");
       assert.equal(getExpenseAccountCode("OTHER"), "6140");
+
+      assert.throws(
+        () => getExpenseAccountCode("RESTOCKING"),
+        /COA Policy Violation: RESTOCKING inventory represents asset acquisition/
+      );
+    });
+
+    it("validates cash settlement tender account codes and rejects unauthorized tender codes", () => {
+      assert.equal(validateExpenseTenderCode("1110"), "1110");
+      assert.equal(validateExpenseTenderCode("1120"), "1120");
+      assert.equal(validateExpenseTenderCode("1130"), "1130");
+
+      assert.throws(
+        () => validateExpenseTenderCode("2110"),
+        /COA Settlement Error: Tender account code '2110' is not an authorized cash settlement account/
+      );
+      assert.throws(
+        () => validateExpenseTenderCode("1190"),
+        /COA Settlement Error: Tender account code '1190' is not an authorized cash settlement account/
+      );
     });
 
     it("rejects unauthorized manager override if role is not OWNER", async () => {
@@ -319,8 +352,8 @@ describe("Phase 2B.4 Stage 2: Expense Ledger Lifecycle Implementation", () => {
         "reverseExpense must lock exp_rev"
       );
       assert.ok(
-        expensesSource.includes("[COMPENSATING REVERSAL]"),
-        "compensating expense description must contain [COMPENSATING REVERSAL]"
+        expensesSource.includes("[COMPENSATING REVERSAL - AUDIT REFERENCE ONLY]"),
+        "compensating expense description must contain [COMPENSATING REVERSAL - AUDIT REFERENCE ONLY]"
       );
       assert.ok(
         expensesSource.includes("compensatingExpenseId: compensating.id"),
