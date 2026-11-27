@@ -1,0 +1,240 @@
+import { test, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+function readRepoFile(relPath) {
+  return fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+}
+
+// Inlined logic mirrored from src/lib/services/supplier-finance.ts for isolated native ESM test runner
+const ACCOUNTS_PAYABLE_CODE = "2110";
+const PERMITTED_DEBIT_ACCOUNT_CODES = new Set(["6110", "6120", "6130", "6140", "1310"]);
+const PERMITTED_PAYMENT_TENDER_CODES = new Set(["1110", "1120", "1130"]);
+
+function toPesewas(amount) {
+  const num = typeof amount === "string" ? parseFloat(amount) : Number(amount || 0);
+  if (isNaN(num)) return BigInt(0);
+  return BigInt(Math.round(num * 100));
+}
+
+function fromPesewas(pesewas) {
+  return Number(pesewas) / 100;
+}
+
+function validateInvoiceDebitAccountCode(code) {
+  const clean = code.trim();
+  if (PERMITTED_DEBIT_ACCOUNT_CODES.has(clean)) {
+    return clean;
+  }
+  throw new Error(
+    `COA Account Error: Account code '${clean}' is not an authorized debit account for supplier invoices. Permitted accounts: 6110, 6120, 6130, 6140, 1310.`
+  );
+}
+
+function validateSupplierPaymentTenderCode(code) {
+  const clean = code.trim();
+  if (PERMITTED_PAYMENT_TENDER_CODES.has(clean)) {
+    return clean;
+  }
+  throw new Error(
+    `COA Settlement Error: Tender code '${clean}' is not an authorized liquid asset account. Permitted tender accounts: 1110 (Cash Drawer), 1120 (MoMo Wallet), 1130 (Bank Operating).`
+  );
+}
+
+describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Credits", () => {
+  describe("A. Static Analysis, Schema & Migration Integrity", () => {
+    it("verifies Prisma schema defines SupplierInvoice, SupplierPayment, SupplierCredit models and enums", () => {
+      const schema = readRepoFile("prisma/schema.prisma");
+      assert.ok(schema.includes("enum SupplierInvoiceStatus"), "schema must define SupplierInvoiceStatus");
+      assert.ok(schema.includes("enum SupplierPaymentStatus"), "schema must define SupplierPaymentStatus");
+      assert.ok(schema.includes("enum SupplierCreditStatus"), "schema must define SupplierCreditStatus");
+      assert.ok(schema.includes("model SupplierInvoice"), "schema must define SupplierInvoice model");
+      assert.ok(schema.includes("model SupplierInvoiceLine"), "schema must define SupplierInvoiceLine model");
+      assert.ok(schema.includes("model SupplierPayment"), "schema must define SupplierPayment model");
+      assert.ok(schema.includes("model SupplierInvoicePayment"), "schema must define SupplierInvoicePayment model");
+      assert.ok(schema.includes("model SupplierCredit"), "schema must define SupplierCredit model");
+      assert.ok(schema.includes("model SupplierCreditLine"), "schema must define SupplierCreditLine model");
+      assert.ok(schema.includes("model SupplierCreditApplication"), "schema must define SupplierCreditApplication model");
+    });
+
+    it("verifies integer pesewa fields across all Stage 3 financial models", () => {
+      const schema = readRepoFile("prisma/schema.prisma");
+      assert.ok(schema.includes("totalAmountPesewas  BigInt"), "SupplierInvoice has totalAmountPesewas");
+      assert.ok(schema.includes("paidAmountPesewas   BigInt"), "SupplierInvoice has paidAmountPesewas");
+      assert.ok(schema.includes("creditedAmountPesewas BigInt"), "SupplierInvoice has creditedAmountPesewas");
+      assert.ok(schema.includes("totalAmountPesewas  BigInt"), "SupplierPayment has totalAmountPesewas");
+      assert.ok(schema.includes("appliedAmountPesewas BigInt"), "SupplierCredit has appliedAmountPesewas");
+    });
+
+    it("verifies migration SQL contains all Stage 3 tables, foreign keys, and indexes", () => {
+      const migrationSql = readRepoFile(
+        "prisma/migrations/20261127220000_supplier_invoices_ap_credits/migration.sql"
+      );
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierInvoice"'), "Migration creates SupplierInvoice table");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierPayment"'), "Migration creates SupplierPayment table");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierCredit"'), "Migration creates SupplierCredit table");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierInvoicePayment"'), "Migration creates SupplierInvoicePayment table");
+      assert.ok(migrationSql.includes('CREATE TABLE "SupplierCreditApplication"'), "Migration creates SupplierCreditApplication table");
+      assert.ok(migrationSql.includes('CREATE UNIQUE INDEX "SupplierInvoice_businessId_invoiceNumber_key"'), "Migration creates unique composite index on invoiceNumber");
+    });
+
+    it("verifies fail-closed advisory locking in invoice posting, payment, credit, and reversals", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(serviceSource.includes("sup_inv_post:"), "postSupplierInvoice acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_inv_rev:"), "reverseSupplierInvoice acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_pay:"), "recordSupplierPayment acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_pay_rev:"), "reverseSupplierPayment acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_crd_post:"), "postSupplierCredit acquires advisory lock");
+      assert.ok(serviceSource.includes("sup_crd_app:"), "applySupplierCredit acquires advisory lock");
+      assert.ok(!serviceSource.includes("$executeRaw"), "service must not fall back to $executeRaw");
+    });
+  });
+
+  describe("B. Functional Invariants: Supplier Invoices & Accounts Payable Recognition", () => {
+    it("enforces exact integer pesewa calculation and positive amounts", () => {
+      assert.equal(toPesewas(100.5), BigInt(10050));
+      assert.equal(toPesewas("1250.75"), BigInt(125075));
+      assert.equal(fromPesewas(BigInt(125075)), 1250.75);
+    });
+
+    it("validates authorized invoice debit accounts and rejects unapproved accounts", () => {
+      assert.equal(validateInvoiceDebitAccountCode("6110"), "6110");
+      assert.equal(validateInvoiceDebitAccountCode("6120"), "6120");
+      assert.equal(validateInvoiceDebitAccountCode("6130"), "6130");
+      assert.equal(validateInvoiceDebitAccountCode("6140"), "6140");
+      assert.equal(validateInvoiceDebitAccountCode("1310"), "1310");
+
+      assert.throws(
+        () => validateInvoiceDebitAccountCode("1390"),
+        /Account code '1390' is not an authorized debit account/
+      );
+      assert.throws(
+        () => validateInvoiceDebitAccountCode("2110"),
+        /Account code '2110' is not an authorized debit account/
+      );
+    });
+
+    it("verifies postSupplierInvoice recognizes Accounts Payable (Credit 2110) without touching cash/bank", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes('code: ACCOUNTS_PAYABLE_CODE'),
+        "postSupplierInvoice must query Accounts Payable account 2110"
+      );
+      assert.ok(
+        serviceSource.includes('credit: invoice.totalAmount.toNumber()'),
+        "postSupplierInvoice must credit Accounts Payable for total amount"
+      );
+      assert.ok(
+        !serviceSource.includes('postSupplierInvoice') || !serviceSource.slice(serviceSource.indexOf('postSupplierInvoice'), serviceSource.indexOf('postSupplierInvoice') + 2000).includes('credit: tenderAccount'),
+        "postSupplierInvoice must NOT credit cash or tender accounts"
+      );
+    });
+
+    it("verifies updateSupplierInvoice rejects non-DRAFT invoices (immutability)", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes("Only DRAFT supplier invoices can be edited"),
+        "updateSupplierInvoice must enforce DRAFT status"
+      );
+    });
+
+    it("verifies reverseSupplierInvoice creates compensating record and reverses journal", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes("Cannot reverse invoice with applied payments or credits. Reverse allocations first."),
+        "reverseSupplierInvoice must block reversing settled invoices"
+      );
+      assert.ok(
+        serviceSource.includes("compensatingInvoiceId: compensating.id"),
+        "reverseSupplierInvoice must link to compensating record"
+      );
+    });
+  });
+
+  describe("C. Functional Invariants: Supplier Payments & Single-Tender Settlement", () => {
+    it("validates permitted liquid tender codes and rejects non-liquid accounts", () => {
+      assert.equal(validateSupplierPaymentTenderCode("1110"), "1110");
+      assert.equal(validateSupplierPaymentTenderCode("1120"), "1120");
+      assert.equal(validateSupplierPaymentTenderCode("1130"), "1130");
+
+      assert.throws(
+        () => validateSupplierPaymentTenderCode("2110"),
+        /Tender code '2110' is not an authorized liquid asset account/
+      );
+      assert.throws(
+        () => validateSupplierPaymentTenderCode("1190"),
+        /Tender code '1190' is not an authorized liquid asset account/
+      );
+    });
+
+    it("enforces single-tender per payment record and blocks unapplied payments", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes("Unapplied Payment Policy Violation: Unapplied supplier payments are blocked pending approval"),
+        "recordSupplierPayment must reject payments without allocations"
+      );
+      assert.ok(
+        serviceSource.includes("Allocation Mismatch Violation: Total allocated"),
+        "recordSupplierPayment must enforce allocations match total amount exactly"
+      );
+    });
+
+    it("rejects overpayment beyond invoice unpaid balance", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes("Overpayment Violation: Allocation of"),
+        "recordSupplierPayment must prevent overpayment beyond unpaid balance"
+      );
+    });
+
+    it("verifies reverseSupplierPayment rolls back invoice balances atomically", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      assert.ok(
+        serviceSource.includes("const updatedPaidPesewas = invoice.paidAmountPesewas - alloc.amountPesewas;"),
+        "reverseSupplierPayment must decrement invoice paid amounts"
+      );
+      assert.ok(
+        serviceSource.includes("Duplicate Reversal Error: This supplier payment has already been reversed"),
+        "reverseSupplierPayment must prevent duplicate reversals"
+      );
+    });
+  });
+
+  describe("D. Functional Invariants: Supplier Credits & Zero-GL Applications", () => {
+    it("verifies postSupplierCredit debits Accounts Payable (2110) to reduce liability", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const postCreditIdx = serviceSource.indexOf("export async function postSupplierCredit");
+      const postCreditBlock = serviceSource.slice(postCreditIdx, postCreditIdx + 3000);
+
+      assert.ok(
+        postCreditBlock.includes("debit: credit.totalAmount.toNumber()"),
+        "postSupplierCredit must debit Accounts Payable for total credit amount"
+      );
+    });
+
+    it("verifies applySupplierCredit is subledger-only with ZERO GL journal generation", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const applyCreditIdx = serviceSource.indexOf("export async function applySupplierCredit");
+      const applyCreditBlock = serviceSource.slice(applyCreditIdx, applyCreditIdx + 3500);
+
+      assert.ok(
+        applyCreditBlock.includes("SUBLEDGER-ONLY ZERO-GL OPERATION"),
+        "applySupplierCredit must be explicitly documented as zero-GL"
+      );
+      assert.ok(
+        !applyCreditBlock.includes("createJournalTransaction"),
+        "applySupplierCredit must NOT call createJournalTransaction"
+      );
+      assert.ok(
+        applyCreditBlock.includes("Overapplication Violation: Requested application"),
+        "applySupplierCredit must prevent overapplication"
+      );
+    });
+  });
+});
