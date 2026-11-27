@@ -7,6 +7,10 @@ import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
 import {
+  recordSalePayments,
+  SplitTenderItem,
+} from "./payment-ledger-integration";
+import {
   buildIdempotencyMarker,
   extractIdempotencyMarker,
   stripIdempotencyMarker,
@@ -59,6 +63,7 @@ export interface CreateSaleInput {
   discount?: number | null;
   paymentMethod?: PaymentMethod | string | null;
   amountPaid?: number | null;
+  payments?: SplitTenderItem[] | null;
   notes?: string | null;
   idempotencyKey?: string | null;
   items: SaleProductInput[];
@@ -364,6 +369,39 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
       // 4. Sync batch status (mark COMPLETED if batch items ran out of stock)
       const uniqueBatchIds = Array.from(new Set(batchDeductions.map((b) => b.batchId)));
       await Promise.all(uniqueBatchIds.map((bId) => syncBatchStatus(tx, bId)));
+
+      // 5. Phase 2B.3.1: Record authoritative SalePayment and Double-Entry Ledger Postings
+      if (amountPaid > 0) {
+        try {
+          const splitPayments: SplitTenderItem[] =
+            input.payments && input.payments.length > 0
+              ? input.payments
+              : [
+                  {
+                    paymentMethod: normalizePaymentMethod(input.paymentMethod),
+                    amount: amountPaid,
+                    notes: `Upfront checkout payment for Sale #${sale.id.slice(-6)}`,
+                  },
+                ];
+
+          await recordSalePayments(
+            {
+              businessId: input.businessId,
+              saleId: sale.id,
+              collectorId: input.creatorId || null,
+              payments: splitPayments,
+              idempotencyKey: idempMarker ? `sp_${idempMarker}` : undefined,
+              notes: `Checkout payment for Sale #${sale.id.slice(-6)}`,
+              autoPostLedger: true,
+              isCheckoutPayment: true,
+            },
+            tx
+          );
+        } catch (payErr: any) {
+          // If ledger posting fails, throw to rollback the entire sale transaction
+          throw new Error(`Sale Payment Ledger Integration Error: ${payErr?.message || payErr}`);
+        }
+      }
 
       return { sale, isIdempotentReplay: false };
     },

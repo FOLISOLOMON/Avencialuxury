@@ -219,6 +219,16 @@ export async function POST(request: Request) {
       dueDate = parsedDueDate;
     }
 
+    let splitPayments: any[] | undefined = undefined;
+    if (Array.isArray(body.payments) && body.payments.length > 0) {
+      splitPayments = body.payments.map((p: any) => ({
+        paymentMethod: p.paymentMethod || "CASH",
+        amount: parseFloat(p.amount) || 0,
+        paymentRef: p.paymentRef ? String(p.paymentRef).trim() : null,
+        notes: p.notes ? String(p.notes).trim() : null,
+      }));
+    }
+
     const sale = await createSale({
       businessId: auth!.businessId,
       creatorId: auth!.user.id, // Strictly bind authoritative creator from session
@@ -228,6 +238,7 @@ export async function POST(request: Request) {
       discount,
       paymentMethod: body.paymentMethod || "CASH",
       amountPaid,
+      payments: splitPayments,
       notes: body.notes ? String(body.notes).trim() : undefined,
       idempotencyKey,
       items,

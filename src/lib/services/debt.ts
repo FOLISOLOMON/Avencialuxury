@@ -4,6 +4,15 @@ import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
+import {
+  createFinancialEvent,
+  createJournalTransaction,
+  FinancialEventTypeEnum,
+} from "./financial-core";
+import {
+  getTenderAccountCode,
+  getAccountByCode,
+} from "./payment-ledger-integration";
 
 export interface ReverseDebtPaymentInput {
   businessId: string;
@@ -278,6 +287,19 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           },
         });
 
+        // Record linked SalePayment audit rows
+        await (tx as any).salePayment.create({
+          data: {
+            businessId,
+            saleId: sale.id,
+            customerId,
+            collectorId: collectorId || null,
+            amount: new Prisma.Decimal(applyAmount),
+            paymentMethod,
+            notes: notes || `Debt repayment from ${customer.name}`,
+          },
+        });
+
         allocationBreakdown.push({
           saleId: sale.id,
           amountApplied: applyAmount,
@@ -306,6 +328,61 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           collector: { select: { id: true, name: true, email: true } },
         },
       });
+
+      // Post to Double-Entry Financial Core Ledger
+      try {
+        const arAccount = await getAccountByCode(businessId, "1210", tx);
+        const tenderCode = getTenderAccountCode(paymentMethod);
+        const tenderAccount = await getAccountByCode(businessId, tenderCode, tx);
+
+        if (arAccount && tenderAccount) {
+          const financialEvent = await createFinancialEvent(
+            {
+              businessId,
+              eventType: FinancialEventTypeEnum.DEBT_PAYMENT,
+              sourceType: "DEBT_PAYMENT",
+              sourceId: debtPayment.id,
+              idempotencyKey: cleanIdempotencyKey ? `fe_dp_${cleanIdempotencyKey}` : null,
+              metadata: {
+                customerId,
+                amount: cleanAmount,
+                paymentMethod,
+                allocations: allocationBreakdown,
+              },
+            },
+            tx
+          );
+
+          await createJournalTransaction(
+            {
+              businessId,
+              eventId: financialEvent.id,
+              description: `Customer Debt Settlement - ${customer.name}`,
+              transactionDate: new Date(),
+              postedById: collectorId || undefined,
+              autoPost: true,
+              lines: [
+                {
+                  accountId: tenderAccount.id,
+                  debit: cleanAmount,
+                  credit: 0,
+                  description: `Debt tender collected: ${paymentMethod}`,
+                },
+                {
+                  accountId: arAccount.id,
+                  debit: 0,
+                  credit: cleanAmount,
+                  description: `Receivable reduction for ${customer.name}`,
+                },
+              ],
+            },
+            tx
+          );
+        }
+      } catch (ledgerErr: any) {
+        // Rollback entire debt transaction if financial posting fails
+        throw new Error(`Debt Payment Ledger Integration Error: ${ledgerErr?.message || ledgerErr}`);
+      }
 
       return { debtPayment, allocationBreakdown, previousBalance: totalOutstanding, isIdempotentReplay: false };
     },

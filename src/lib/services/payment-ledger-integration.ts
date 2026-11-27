@@ -49,6 +49,7 @@ export interface RecordSalePaymentInput {
   idempotencyKey?: string | null;
   notes?: string | null;
   autoPostLedger?: boolean;
+  isCheckoutPayment?: boolean;
 }
 
 export interface RecordDebtSettlementInput {
@@ -99,7 +100,7 @@ export async function recordSalePayments(
   const db = client || prisma;
   await ensureDefaultBusiness(input.businessId);
 
-  const { businessId, saleId, collectorId, payments, idempotencyKey, notes, autoPostLedger = true } = input;
+  const { businessId, saleId, collectorId, payments, idempotencyKey, notes, autoPostLedger = true, isCheckoutPayment = false } = input;
 
   if (!payments || payments.length === 0) {
     throw new Error("Payment Error: At least one payment tender must be provided.");
@@ -184,31 +185,35 @@ export async function recordSalePayments(
     const currentAmountPaid = Number(sale.amountPaid) || 0;
     const totalSaleAmount = Number(sale.totalAmount) || 0;
 
-    if (currentBalanceDue <= 0) {
-      throw new Error("Payment Error: This sale has already been paid in full.");
+    let newBalanceDue = currentBalanceDue;
+
+    if (!isCheckoutPayment) {
+      if (currentBalanceDue <= 0) {
+        throw new Error("Payment Error: This sale has already been paid in full.");
+      }
+
+      if (totalIncomingPayment > currentBalanceDue) {
+        throw new Error(
+          `Payment Error: Total payment (GH₵${totalIncomingPayment.toFixed(2)}) exceeds remaining balance due (GH₵${currentBalanceDue.toFixed(2)}).`
+        );
+      }
+
+      const newAmountPaid = Math.round((currentAmountPaid + totalIncomingPayment) * 100) / 100;
+      newBalanceDue = Math.max(0, Math.round((totalSaleAmount - newAmountPaid) * 100) / 100);
+      const newPaymentStatus = newBalanceDue === 0 ? PaymentStatus.PAID : PaymentStatus.PARTIAL;
+      const newSaleStatus = newBalanceDue === 0 ? "COMPLETED" : "PARTIAL";
+
+      // Update Sale balance
+      await tx.sale.update({
+        where: { id: saleId },
+        data: {
+          amountPaid: new Prisma.Decimal(newAmountPaid),
+          balanceDue: new Prisma.Decimal(newBalanceDue),
+          paymentStatus: newPaymentStatus,
+          status: newSaleStatus,
+        },
+      });
     }
-
-    if (totalIncomingPayment > currentBalanceDue) {
-      throw new Error(
-        `Payment Error: Total payment (GH₵${totalIncomingPayment.toFixed(2)}) exceeds remaining balance due (GH₵${currentBalanceDue.toFixed(2)}).`
-      );
-    }
-
-    const newAmountPaid = Math.round((currentAmountPaid + totalIncomingPayment) * 100) / 100;
-    const newBalanceDue = Math.max(0, Math.round((totalSaleAmount - newAmountPaid) * 100) / 100);
-    const newPaymentStatus = newBalanceDue === 0 ? PaymentStatus.PAID : PaymentStatus.PARTIAL;
-    const newSaleStatus = newBalanceDue === 0 ? "COMPLETED" : "PARTIAL";
-
-    // Update Sale balance
-    await tx.sale.update({
-      where: { id: saleId },
-      data: {
-        amountPaid: new Prisma.Decimal(newAmountPaid),
-        balanceDue: new Prisma.Decimal(newBalanceDue),
-        paymentStatus: newPaymentStatus,
-        status: newSaleStatus,
-      },
-    });
 
     const recordedPayments: any[] = [];
     let financialEvent: any = null;
