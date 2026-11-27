@@ -64,6 +64,13 @@ enum ExpenseCategory {
   OTHER
 }
 
+enum ExpenseStatus {
+  DRAFT
+  POSTED
+  CANCELLED
+  REVERSED
+}
+
 enum AllocationType {
   SAVINGS
   NEEDS
@@ -413,20 +420,38 @@ model SaleItem {
 }
 
 model Expense {
-  id          String          @id @default(cuid())
-  businessId  String
-  business    Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  batchId     String?
-  batch       Batch?          @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  category    ExpenseCategory
-  description String
-  amount      Decimal         @db.Decimal(12, 2)
-  expenseDate DateTime        @default(now())
-  notes       String?
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  id                    String          @id @default(cuid())
+  businessId            String
+  business              Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  batchId               String?
+  batch                 Batch?          @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  category              ExpenseCategory
+  description           String
+  amount                Decimal         @db.Decimal(12, 2)
+  amountPesewas         BigInt          @default(0)
+  expenseDate           DateTime        @default(now())
+  status                ExpenseStatus   @default(DRAFT)
+  receiptUrl            String?
+  receiptRequired       Boolean         @default(false)
+  isManagerOverride     Boolean         @default(false)
+  overrideManagerId     String?
+  overrideReason        String?
+  overrideTimestamp     DateTime?
+  createdById           String?
+  postedAt              DateTime?
+  postedById            String?
+  journalEntryId        String?
+  reversalReason        String?
+  reversedAt            DateTime?
+  reversedById          String?
+  reversalJournalId     String?
+  compensatingExpenseId String?
+  notes                 String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
   @@index([businessId])
+  @@index([businessId, status])
   @@index([businessId, expenseDate])
   @@index([businessId, batchId])
   @@index([businessId, category])

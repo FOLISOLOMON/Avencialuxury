@@ -1,9 +1,62 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
-import { ExpenseCategory, Prisma } from "@prisma/client";
+import { ExpenseCategory, ExpenseStatus, Prisma, Role } from "@prisma/client";
 import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
+import {
+  createFinancialEvent,
+  createJournalTransaction,
+  reverseJournalTransaction,
+  FinancialEventTypeEnum,
+} from "./financial-core";
+
+/**
+ * Phase 2B.4 Stage 2: Operational Expense Categories to Standard COA Mapping
+ *
+ * Maps operational expenses to the authoritative Chart of Accounts (COA):
+ * - TRANSPORT -> 6110 (Transport & Customer Delivery)
+ * - DELIVERY -> 6110 (Transport & Customer Delivery)
+ * - PACKAGING -> 6120 (Packaging & Supplies)
+ * - MARKETING -> 6130 (Marketing & Influencers)
+ * - OPERATIONS -> 6140 (Store Operations & Utilities)
+ * - RESTOCKING -> 6140 (Store Operations & Utilities) [Illustrative OPEX]
+ * - OTHER -> 6140 (Store Operations & Utilities)
+ */
+export function getExpenseAccountCode(category: ExpenseCategory): string {
+  switch (category) {
+    case "TRANSPORT":
+    case "DELIVERY":
+      return "6110";
+    case "PACKAGING":
+      return "6120";
+    case "MARKETING":
+      return "6130";
+    case "OPERATIONS":
+    case "RESTOCKING":
+    case "OTHER":
+    default:
+      return "6140";
+  }
+}
+
+/**
+ * Receipt Enforcement Rule:
+ * Mandatory when amountPesewas > 100,000 (strictly greater than GH₵1,000.00).
+ * GH₵1,000.00 (100,000 pesewas) -> false (not mandatory).
+ * GH₵1,000.01 (100,001 pesewas) -> true (mandatory).
+ */
+export function isReceiptMandatory(amountPesewas: bigint): boolean {
+  return amountPesewas > BigInt(100000);
+}
+
+/**
+ * Converts decimal/number amount to integer pesewas safely.
+ */
+export function toPesewas(amount: number | Prisma.Decimal): bigint {
+  const num = typeof amount === "number" ? amount : amount.toNumber();
+  return BigInt(Math.round(num * 100));
+}
 
 export interface CreateExpenseInput {
   businessId: string;
@@ -13,6 +66,11 @@ export interface CreateExpenseInput {
   amount: number;
   expenseDate?: Date | null;
   notes?: string | null;
+  createdById?: string | null;
+  receiptUrl?: string | null;
+  isManagerOverride?: boolean;
+  overrideManagerId?: string | null;
+  overrideReason?: string | null;
 }
 
 export interface UpdateExpenseInput {
@@ -26,6 +84,31 @@ export interface UpdateExpenseInput {
   expenseDate?: Date | null;
   batchId?: string | null;
   notes?: string | null;
+  receiptUrl?: string | null;
+  isManagerOverride?: boolean;
+  overrideManagerId?: string | null;
+  overrideReason?: string | null;
+}
+
+export interface PostExpenseInput {
+  id: string;
+  businessId: string;
+  userId: string;
+  tenderCode?: string; // Tender account code (e.g. 1110, 1120, 1130)
+}
+
+export interface CancelExpenseInput {
+  id: string;
+  businessId: string;
+  userId: string;
+  reason: string;
+}
+
+export interface ReverseExpenseInput {
+  id: string;
+  businessId: string;
+  userId: string;
+  reason: string;
 }
 
 export interface VoidExpenseInput {
@@ -35,6 +118,9 @@ export interface VoidExpenseInput {
   reason: string;
 }
 
+/**
+ * Creates a DRAFT expense with strict receipt and integer pesewa enforcement.
+ */
 export async function createExpense(input: CreateExpenseInput) {
   await ensureDefaultBusiness(input.businessId);
 
@@ -45,6 +131,51 @@ export async function createExpense(input: CreateExpenseInput) {
     throw new Error("Expense amount must be greater than zero");
   }
 
+  const amountPesewas = toPesewas(input.amount);
+  const receiptRequired = isReceiptMandatory(amountPesewas);
+
+  // Validate receipt requirement on server
+  const cleanReceiptUrl = input.receiptUrl?.trim() || null;
+  const isOverride = Boolean(input.isManagerOverride);
+
+  if (receiptRequired && !cleanReceiptUrl && !isOverride) {
+    throw new Error(
+      "Receipt attachment is mandatory for expenses strictly greater than GH₵1,000.00 unless an authorized manager override is provided."
+    );
+  }
+
+  // Validate manager override if claimed
+  let verifiedOverrideManagerId: string | null = null;
+  let verifiedOverrideReason: string | null = null;
+  let verifiedOverrideTimestamp: Date | null = null;
+
+  if (isOverride) {
+    if (!input.overrideManagerId || !input.overrideManagerId.trim()) {
+      throw new Error("Manager identity is required for receipt override");
+    }
+    if (!input.overrideReason || !input.overrideReason.trim()) {
+      throw new Error("An auditable reason is required for receipt override");
+    }
+
+    // Verify manager role in database
+    const manager = await prisma.user.findFirst({
+      where: {
+        id: input.overrideManagerId.trim(),
+        businessId: input.businessId,
+        role: Role.OWNER,
+        isActive: true,
+      },
+    });
+
+    if (!manager) {
+      throw new Error("Unauthorized manager override: user does not hold an active manager/owner role");
+    }
+
+    verifiedOverrideManagerId = manager.id;
+    verifiedOverrideReason = input.overrideReason.trim();
+    verifiedOverrideTimestamp = new Date();
+  }
+
   const expense = await prisma.expense.create({
     data: {
       businessId: input.businessId,
@@ -52,20 +183,32 @@ export async function createExpense(input: CreateExpenseInput) {
       category: input.category,
       description: input.description.trim(),
       amount: new Prisma.Decimal(input.amount),
+      amountPesewas,
+      status: ExpenseStatus.DRAFT,
+      receiptUrl: cleanReceiptUrl,
+      receiptRequired,
+      isManagerOverride: isOverride,
+      overrideManagerId: verifiedOverrideManagerId,
+      overrideReason: verifiedOverrideReason,
+      overrideTimestamp: verifiedOverrideTimestamp,
+      createdById: input.createdById || null,
       expenseDate: input.expenseDate || new Date(),
       notes: input.notes?.trim() || null,
+    },
+    include: {
+      batch: { select: { id: true, reference: true } },
     },
   });
 
   try {
-    const isLarge = input.amount >= 1000;
+    const isLarge = amountPesewas > BigInt(100000);
     await createNotification({
       businessId: input.businessId,
       type: isLarge ? "LARGE_EXPENSE" : "EXPENSE_CREATED",
       category: "FINANCE",
       severity: isLarge ? "WARNING" : "INFO",
-      title: isLarge ? "Large Expense Logged" : "Expense Logged",
-      message: `${isLarge ? "Large expense" : "Expense"} of GH₵${input.amount.toFixed(2)} logged for "${expense.description}" (${expense.category}).`,
+      title: isLarge ? "Large Expense Draft Logged" : "Expense Draft Logged",
+      message: `${isLarge ? "Large expense" : "Expense"} draft of GH₵${input.amount.toFixed(2)} logged for "${expense.description}" (${expense.category}).`,
       actionLabel: "View Expenses",
       actionUrl: "/expenses",
       entityType: "EXPENSE",
@@ -80,27 +223,13 @@ export async function createExpense(input: CreateExpenseInput) {
       dedupeKey: `EXPENSE_CREATED:${expense.id}`,
       metadata: {
         amount: input.amount,
+        amountPesewas: amountPesewas.toString(),
         category: expense.category,
         description: expense.description,
         batchId: expense.batchId,
+        status: expense.status,
       },
     });
-
-    if (isLarge) {
-      automationEngine.emit({
-        eventType: BusinessEventType.LARGE_EXPENSE_DETECTED,
-        businessId: input.businessId,
-        entityType: "EXPENSE",
-        entityId: expense.id,
-        dedupeKey: `LARGE_EXPENSE_DETECTED:${expense.id}`,
-        metadata: {
-          amount: input.amount,
-          category: expense.category,
-          description: expense.description,
-          batchId: expense.batchId,
-        },
-      });
-    }
   } catch (err) {
     console.error("Failed to trigger expense notification/event:", err);
   }
@@ -108,12 +237,15 @@ export async function createExpense(input: CreateExpenseInput) {
   return expense;
 }
 
-export async function getExpenses(businessId: string, category?: ExpenseCategory) {
+export async function getExpenses(businessId: string, category?: ExpenseCategory, status?: ExpenseStatus) {
   await ensureDefaultBusiness(businessId);
 
   const where: Prisma.ExpenseWhereInput = { businessId };
   if (category) {
     where.category = category;
+  }
+  if (status) {
+    where.status = status;
   }
 
   return await prisma.expense.findMany({
@@ -131,8 +263,8 @@ export async function getExpenses(businessId: string, category?: ExpenseCategory
 }
 
 /**
- * Auditable Owner-Only Expense Correction.
- * Preserves previous amount/description in notes & AuditLog while updating the record.
+ * Updates a DRAFT expense.
+ * Invariant: POSTED or CANCELLED or REVERSED expenses cannot be edited.
  */
 export async function updateExpense(input: UpdateExpenseInput) {
   await ensureDefaultBusiness(input.businessId);
@@ -152,6 +284,16 @@ export async function updateExpense(input: UpdateExpenseInput) {
     throw new Error("Expense record not found");
   }
 
+  if (existing.status === ExpenseStatus.POSTED) {
+    throw new Error(
+      "Financial Integrity Violation: Posted expenses are immutable and cannot be edited. Create an authorized compensating reversal entry instead."
+    );
+  }
+
+  if (existing.status === ExpenseStatus.CANCELLED || existing.status === ExpenseStatus.REVERSED) {
+    throw new Error(`Cannot edit an expense in ${existing.status} status.`);
+  }
+
   if (existing.description.startsWith("[VOIDED]") || existing.notes?.includes("[VOIDED:")) {
     throw new Error("Voided expenses cannot be edited");
   }
@@ -163,7 +305,51 @@ export async function updateExpense(input: UpdateExpenseInput) {
       : previousAmount;
 
   if (isNaN(newAmount) || newAmount <= 0) {
-    throw new Error("Corrected expense amount must be greater than zero (use Void Expense to cancel an erroneous entry)");
+    throw new Error("Expense amount must be greater than zero");
+  }
+
+  const amountPesewas = toPesewas(newAmount);
+  const receiptRequired = isReceiptMandatory(amountPesewas);
+
+  const cleanReceiptUrl =
+    input.receiptUrl !== undefined ? (input.receiptUrl?.trim() || null) : existing.receiptUrl;
+  const isOverride =
+    input.isManagerOverride !== undefined ? Boolean(input.isManagerOverride) : existing.isManagerOverride;
+
+  if (receiptRequired && !cleanReceiptUrl && !isOverride) {
+    throw new Error(
+      "Receipt attachment is mandatory for expenses strictly greater than GH₵1,000.00 unless an authorized manager override is provided."
+    );
+  }
+
+  let verifiedOverrideManagerId = existing.overrideManagerId;
+  let verifiedOverrideReason = existing.overrideReason;
+  let verifiedOverrideTimestamp = existing.overrideTimestamp;
+
+  if (input.isManagerOverride) {
+    if (!input.overrideManagerId || !input.overrideManagerId.trim()) {
+      throw new Error("Manager identity is required for receipt override");
+    }
+    if (!input.overrideReason || !input.overrideReason.trim()) {
+      throw new Error("An auditable reason is required for receipt override");
+    }
+
+    const manager = await prisma.user.findFirst({
+      where: {
+        id: input.overrideManagerId.trim(),
+        businessId: input.businessId,
+        role: Role.OWNER,
+        isActive: true,
+      },
+    });
+
+    if (!manager) {
+      throw new Error("Unauthorized manager override: user does not hold an active manager/owner role");
+    }
+
+    verifiedOverrideManagerId = manager.id;
+    verifiedOverrideReason = input.overrideReason.trim();
+    verifiedOverrideTimestamp = new Date();
   }
 
   const newDescription =
@@ -176,17 +362,7 @@ export async function updateExpense(input: UpdateExpenseInput) {
   const newBatchId =
     input.batchId !== undefined ? (input.batchId ? input.batchId.trim() : null) : existing.batchId;
 
-  if (newBatchId) {
-    const batchExists = await prisma.batch.findFirst({
-      where: { id: newBatchId, businessId: input.businessId },
-      select: { id: true },
-    });
-    if (!batchExists) {
-      throw new Error("Linked batch not found for this business");
-    }
-  }
-
-  const auditStamp = `[CORRECTED ${new Date().toISOString().slice(0, 10)}: ${input.reason.trim()} | Prev: GH₵${previousAmount.toFixed(2)} "${existing.description}"]`;
+  const auditStamp = `[EDITED ${new Date().toISOString().slice(0, 10)}: ${input.reason.trim()} | Prev: GH₵${previousAmount.toFixed(2)} "${existing.description}"]`;
   const baseNotes = input.notes !== undefined ? (input.notes?.trim() || "") : (existing.notes || "");
   const updatedNotes = `${baseNotes} ${auditStamp}`.trim();
 
@@ -196,6 +372,13 @@ export async function updateExpense(input: UpdateExpenseInput) {
       category: newCategory,
       description: newDescription,
       amount: new Prisma.Decimal(newAmount),
+      amountPesewas,
+      receiptUrl: cleanReceiptUrl,
+      receiptRequired,
+      isManagerOverride: isOverride,
+      overrideManagerId: verifiedOverrideManagerId,
+      overrideReason: verifiedOverrideReason,
+      overrideTimestamp: verifiedOverrideTimestamp,
       expenseDate: input.expenseDate || existing.expenseDate,
       batchId: newBatchId,
       notes: updatedNotes,
@@ -217,15 +400,11 @@ export async function updateExpense(input: UpdateExpenseInput) {
         amount: previousAmount,
         category: existing.category,
         description: existing.description,
-        batchId: existing.batchId,
-        expenseDate: existing.expenseDate,
       },
       updated: {
         amount: newAmount,
         category: newCategory,
         description: newDescription,
-        batchId: newBatchId,
-        expenseDate: updated.expenseDate,
       },
     },
   });
@@ -234,9 +413,304 @@ export async function updateExpense(input: UpdateExpenseInput) {
 }
 
 /**
- * Auditable Owner-Only Expense Voiding.
- * Preserves the historical row in PostgreSQL with amount = 0 and a [VOIDED] audit stamp
- * instead of silently erasing the financial record.
+ * Cancels a DRAFT expense. Draft edits/cancellations create zero GL entries.
+ */
+export async function cancelExpense(input: CancelExpenseInput) {
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.id || !input.id.trim()) {
+    throw new Error("Expense ID is required");
+  }
+  if (!input.reason || !input.reason.trim()) {
+    throw new Error("A cancellation reason is required");
+  }
+
+  const existing = await prisma.expense.findFirst({
+    where: { id: input.id.trim(), businessId: input.businessId },
+  });
+
+  if (!existing) {
+    throw new Error("Expense record not found");
+  }
+
+  if (existing.status !== ExpenseStatus.DRAFT) {
+    throw new Error(`Only DRAFT expenses can be cancelled. Current status is ${existing.status}.`);
+  }
+
+  const cancelled = await prisma.expense.update({
+    where: { id: existing.id },
+    data: {
+      status: ExpenseStatus.CANCELLED,
+      notes: `[CANCELLED ${new Date().toISOString().slice(0, 10)}: ${input.reason.trim()}] ${existing.notes || ""}`.trim(),
+    },
+  });
+
+  await logAudit({
+    businessId: input.businessId,
+    userId: input.userId,
+    action: "EXPENSE_CANCELLED",
+    entityType: "EXPENSE",
+    entityId: existing.id,
+    details: { reason: input.reason.trim() },
+  });
+
+  return cancelled;
+}
+
+/**
+ * Validates whether general ledger posting is authorized for the business.
+ * Fail-Closed Cutover Gate:
+ * In accordance with Policy D-03, because no official ledger cutover timestamp
+ * has been approved, actual general ledger posting must remain blocked.
+ */
+export async function checkPostingCutoverEligibility(businessId: string): Promise<{
+  eligible: boolean;
+  cutoverDate: Date | null;
+  reason?: string;
+}> {
+  // Check if an explicit approved cutover activation date exists in settings
+  const setting = await prisma.setting.findFirst({
+    where: { businessId },
+  });
+
+  // If no cutover activation date or setting is present, fail-closed
+  if (!setting || !(setting as any).cutoverActivatedAt) {
+    return {
+      eligible: false,
+      cutoverDate: null,
+      reason:
+        "ERR_CUTOVER_NOT_APPROVED: Official general ledger cutover date has not been approved by the Product Owner and Accountant. Actual ledger posting remains strictly blocked.",
+    };
+  }
+
+  return {
+    eligible: true,
+    cutoverDate: (setting as any).cutoverActivatedAt,
+  };
+}
+
+/**
+ * Posts an approved DRAFT expense.
+ * Strictly gated by checkPostingCutoverEligibility.
+ */
+export async function postExpense(input: PostExpenseInput) {
+  await ensureDefaultBusiness(input.businessId);
+
+  return await prisma.$transaction(async (tx) => {
+    // Acquire PostgreSQL advisory lock on expense to serialize concurrent posting requests
+    const lockKey = `exp_post:${input.businessId}:${input.id.trim()}`;
+    if (typeof (tx as any).$queryRaw === "function") {
+      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    } else {
+      throw new Error("Transaction client does not support raw queries required for advisory locking");
+    }
+
+    const expense = await tx.expense.findFirst({
+      where: { id: input.id.trim(), businessId: input.businessId },
+    });
+
+    if (!expense) {
+      throw new Error("Expense record not found");
+    }
+
+    // Idempotent return if already posted
+    if (expense.status === ExpenseStatus.POSTED) {
+      return { expense, idempotentReplay: true };
+    }
+
+    if (expense.status !== ExpenseStatus.DRAFT) {
+      throw new Error(`Cannot post expense with status ${expense.status}. Only DRAFT expenses can be posted.`);
+    }
+
+    // Validate receipt compliance before posting
+    const cleanReceiptUrl = expense.receiptUrl?.trim() || null;
+    if (expense.receiptRequired && !cleanReceiptUrl && !expense.isManagerOverride) {
+      throw new Error("Cannot post expense: mandatory receipt is missing without an authorized manager override.");
+    }
+
+    // Check cutover gate
+    const gate = await checkPostingCutoverEligibility(input.businessId);
+    if (!gate.eligible) {
+      throw new Error(gate.reason);
+    }
+
+    // If cutover is authorized, post double-entry journal transaction
+    const expenseAccountCode = getExpenseAccountCode(expense.category);
+    const tenderCode = input.tenderCode || "1110"; // Default to Cash Drawer till 1110
+
+    const debitAccount = await tx.account.findFirst({
+      where: { businessId: input.businessId, code: expenseAccountCode, isActive: true },
+    });
+    const creditAccount = await tx.account.findFirst({
+      where: { businessId: input.businessId, code: tenderCode, isActive: true },
+    });
+
+    if (!debitAccount || !creditAccount) {
+      throw new Error("Posting Accounts Error: Debit expense account or credit tender account not found/inactive.");
+    }
+
+    const event = await createFinancialEvent(
+      {
+        businessId: input.businessId,
+        eventType: FinancialEventTypeEnum.EXPENSE_PAYMENT,
+        sourceType: "EXPENSE",
+        sourceId: expense.id,
+        idempotencyKey: `exp_post_${expense.id}`,
+        metadata: {
+          expenseId: expense.id,
+          amountPesewas: expense.amountPesewas.toString(),
+          category: expense.category,
+        },
+      },
+      tx
+    );
+
+    const journal = await createJournalTransaction(
+      {
+        businessId: input.businessId,
+        description: `Operational Expense: ${expense.description}`,
+        transactionDate: expense.expenseDate,
+        eventId: event.id,
+        postedById: input.userId,
+        lines: [
+          {
+            accountId: debitAccount.id,
+            debit: expense.amount.toNumber(),
+            credit: 0,
+            description: expense.description,
+          },
+          {
+            accountId: creditAccount.id,
+            debit: 0,
+            credit: expense.amount.toNumber(),
+            description: `Payment for ${expense.description}`,
+          },
+        ],
+      },
+      tx
+    );
+
+    const postedExpense = await tx.expense.update({
+      where: { id: expense.id },
+      data: {
+        status: ExpenseStatus.POSTED,
+        postedAt: new Date(),
+        postedById: input.userId,
+        journalEntryId: journal.id,
+      },
+    });
+
+    return { expense: postedExpense, idempotentReplay: false };
+  });
+}
+
+/**
+ * Reverses a POSTED expense with an auditable compensating transaction.
+ * Original posted expense is NEVER mutated or deleted.
+ */
+export async function reverseExpense(input: ReverseExpenseInput) {
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.reason || !input.reason.trim()) {
+    throw new Error("A reversal reason is required for financial accountability");
+  }
+
+  return await prisma.$transaction(async (tx) => {
+    // Acquire PostgreSQL advisory lock on expense to serialize concurrent reversal requests
+    const lockKey = `exp_rev:${input.businessId}:${input.id.trim()}`;
+    if (typeof (tx as any).$queryRaw === "function") {
+      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    } else {
+      throw new Error("Transaction client does not support raw queries required for advisory locking");
+    }
+
+    const original = await tx.expense.findFirst({
+      where: { id: input.id.trim(), businessId: input.businessId },
+    });
+
+    if (!original) {
+      throw new Error("Expense record not found");
+    }
+
+    // Idempotent duplicate check
+    if (original.status === ExpenseStatus.REVERSED) {
+      throw new Error("Duplicate Reversal Error: This expense has already been reversed");
+    }
+
+    if (original.status !== ExpenseStatus.POSTED) {
+      throw new Error(`Only POSTED expenses can be reversed. Current status is ${original.status}.`);
+    }
+
+    let reversalJournalId: string | null = null;
+
+    // If an original journal entry exists, create a compensating inverted journal
+    if (original.journalEntryId) {
+      const reversedJournal = await reverseJournalTransaction(
+        {
+          businessId: input.businessId,
+          transactionId: original.journalEntryId,
+          reason: input.reason.trim(),
+          reversedById: input.userId,
+        },
+        tx
+      );
+      reversalJournalId = reversedJournal.id;
+    }
+
+    // Create an immutable compensating expense record with negative/zeroed operational footprint
+    const compensating = await tx.expense.create({
+      data: {
+        businessId: input.businessId,
+        category: original.category,
+        description: `[COMPENSATING REVERSAL] ${original.description}`,
+        amount: new Prisma.Decimal(0),
+        amountPesewas: BigInt(0),
+        expenseDate: new Date(),
+        status: ExpenseStatus.REVERSED,
+        createdById: input.userId,
+        notes: `Compensating entry for Expense #${original.id}. Reason: ${input.reason.trim()}`,
+        reversalReason: input.reason.trim(),
+        reversedAt: new Date(),
+        reversedById: input.userId,
+        reversalJournalId,
+      },
+    });
+
+    // Mark original expense as REVERSED without altering original amounts, description or receipt
+    const updatedOriginal = await tx.expense.update({
+      where: { id: original.id },
+      data: {
+        status: ExpenseStatus.REVERSED,
+        reversalReason: input.reason.trim(),
+        reversedAt: new Date(),
+        reversedById: input.userId,
+        reversalJournalId,
+        compensatingExpenseId: compensating.id,
+      },
+    });
+
+    await logAudit({
+      businessId: input.businessId,
+      userId: input.userId,
+      action: "EXPENSE_REVERSED",
+      entityType: "EXPENSE",
+      entityId: original.id,
+      details: {
+        reason: input.reason.trim(),
+        originalAmount: original.amount.toNumber(),
+        compensatingExpenseId: compensating.id,
+      },
+    });
+
+    return {
+      original: updatedOriginal,
+      compensating,
+    };
+  });
+}
+
+/**
+ * Backward-compatible auditable voiding for legacy unposted expenses.
  */
 export async function voidExpense(input: VoidExpenseInput) {
   await ensureDefaultBusiness(input.businessId);
@@ -256,6 +730,12 @@ export async function voidExpense(input: VoidExpenseInput) {
     throw new Error("Expense record not found");
   }
 
+  if (existing.status === ExpenseStatus.POSTED) {
+    throw new Error(
+      "Financial Integrity Error: Posted expenses cannot be voided directly. Use reverseExpense() to create a compensating financial entry."
+    );
+  }
+
   if (existing.description.startsWith("[VOIDED]") || existing.notes?.includes("[VOIDED:")) {
     throw new Error("This expense has already been voided");
   }
@@ -271,9 +751,11 @@ export async function voidExpense(input: VoidExpenseInput) {
     where: { id: existing.id },
     data: {
       amount: new Prisma.Decimal(0),
+      amountPesewas: BigInt(0),
+      status: ExpenseStatus.CANCELLED,
       description: updatedDescription,
       notes: updatedNotes,
-      batchId: null, // Detach from batch so voided expense never distorts batch metadata
+      batchId: null,
     },
     include: {
       batch: { select: { id: true, reference: true } },
@@ -286,13 +768,7 @@ export async function voidExpense(input: VoidExpenseInput) {
     action: "EXPENSE_VOIDED",
     entityType: "EXPENSE",
     entityId: existing.id,
-    details: {
-      reason: input.reason.trim(),
-      originalAmount,
-      originalCategory: existing.category,
-      originalDescription: existing.description,
-      originalBatchId: existing.batchId,
-    },
+    details: { reason: input.reason.trim(), originalAmount },
   });
 
   return voided;

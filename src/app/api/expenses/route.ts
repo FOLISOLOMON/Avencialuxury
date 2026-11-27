@@ -1,11 +1,20 @@
 import { NextResponse } from "next/server";
-import { createExpense, getExpenses, updateExpense, voidExpense } from "@/lib/services/expenses";
-import { ExpenseCategory } from "@prisma/client";
+import {
+  createExpense,
+  getExpenses,
+  updateExpense,
+  cancelExpense,
+  postExpense,
+  reverseExpense,
+  voidExpense,
+} from "@/lib/services/expenses";
+import { ExpenseCategory, ExpenseStatus } from "@prisma/client";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
 
 const VALID_EXPENSE_CATEGORIES = new Set(Object.values(ExpenseCategory));
+const VALID_EXPENSE_STATUSES = new Set(Object.values(ExpenseStatus));
 
 export async function GET(request: Request) {
   try {
@@ -14,7 +23,13 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category") as any;
-    const expenses = await getExpenses(auth!.businessId, category || undefined);
+    const status = searchParams.get("status") as any;
+
+    const expenses = await getExpenses(
+      auth!.businessId,
+      category && VALID_EXPENSE_CATEGORIES.has(category) ? category : undefined,
+      status && VALID_EXPENSE_STATUSES.has(status) ? status : undefined
+    );
     return NextResponse.json({ success: true, data: serializePlainObject(expenses) });
   } catch (error: any) {
     console.error("GET /api/expenses error:", error);
@@ -33,6 +48,47 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
     }
 
+    // Support sub-actions if requested via body.action (post / cancel / reverse)
+    if (body.action === "POST") {
+      if (!body.id || typeof body.id !== "string") {
+        return NextResponse.json({ success: false, error: "Expense ID is required for posting" }, { status: 400 });
+      }
+      const posted = await postExpense({
+        id: body.id.trim(),
+        businessId: auth!.businessId,
+        userId: auth!.user.id,
+        tenderCode: body.tenderCode ? String(body.tenderCode).trim() : undefined,
+      });
+      return NextResponse.json({ success: true, data: serializePlainObject(posted) });
+    }
+
+    if (body.action === "CANCEL") {
+      if (!body.id || !body.reason) {
+        return NextResponse.json({ success: false, error: "Expense ID and reason required for cancellation" }, { status: 400 });
+      }
+      const cancelled = await cancelExpense({
+        id: String(body.id).trim(),
+        businessId: auth!.businessId,
+        userId: auth!.user.id,
+        reason: String(body.reason).trim(),
+      });
+      return NextResponse.json({ success: true, data: serializePlainObject(cancelled) });
+    }
+
+    if (body.action === "REVERSE") {
+      if (!body.id || !body.reason) {
+        return NextResponse.json({ success: false, error: "Expense ID and reason required for reversal" }, { status: 400 });
+      }
+      const reversed = await reverseExpense({
+        id: String(body.id).trim(),
+        businessId: auth!.businessId,
+        userId: auth!.user.id,
+        reason: String(body.reason).trim(),
+      });
+      return NextResponse.json({ success: true, data: serializePlainObject(reversed) });
+    }
+
+    // Default: create new draft expense
     if (!body.description || typeof body.description !== "string" || !body.description.trim()) {
       return NextResponse.json({ success: false, error: "Expense description is required" }, { status: 400 });
     }
@@ -64,6 +120,11 @@ export async function POST(request: Request) {
       amount,
       expenseDate,
       notes: body.notes ? String(body.notes).trim() : undefined,
+      createdById: auth!.user.id,
+      receiptUrl: body.receiptUrl ? String(body.receiptUrl).trim() : undefined,
+      isManagerOverride: Boolean(body.isManagerOverride),
+      overrideManagerId: body.overrideManagerId ? String(body.overrideManagerId).trim() : (body.isManagerOverride ? auth!.user.id : undefined),
+      overrideReason: body.overrideReason ? String(body.overrideReason).trim() : undefined,
     });
 
     await logAudit({
@@ -72,7 +133,7 @@ export async function POST(request: Request) {
       action: "EXPENSE_CREATED",
       entityType: "EXPENSE",
       entityId: expense.id,
-      details: { amount, category, description: expense.description },
+      details: { amount, category, description: expense.description, status: expense.status },
     });
 
     return NextResponse.json({ success: true, data: serializePlainObject(expense) });
@@ -92,7 +153,20 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
     }
 
-    const { id, reason, category, description, amount, expenseDate, batchId, notes } = body;
+    const {
+      id,
+      reason,
+      category,
+      description,
+      amount,
+      expenseDate,
+      batchId,
+      notes,
+      receiptUrl,
+      isManagerOverride,
+      overrideManagerId,
+      overrideReason,
+    } = body;
 
     if (!id || typeof id !== "string" || !id.trim()) {
       return NextResponse.json({ success: false, error: "Expense ID is required" }, { status: 400 });
@@ -133,6 +207,10 @@ export async function PATCH(request: Request) {
       expenseDate: parsedDate,
       batchId: batchId !== undefined ? (batchId ? String(batchId).trim() : null) : undefined,
       notes: notes !== undefined ? (notes ? String(notes).trim() : null) : undefined,
+      receiptUrl: receiptUrl !== undefined ? (receiptUrl ? String(receiptUrl).trim() : null) : undefined,
+      isManagerOverride: isManagerOverride !== undefined ? Boolean(isManagerOverride) : undefined,
+      overrideManagerId: overrideManagerId !== undefined ? (overrideManagerId ? String(overrideManagerId).trim() : null) : undefined,
+      overrideReason: overrideReason !== undefined ? (overrideReason ? String(overrideReason).trim() : null) : undefined,
     });
 
     return NextResponse.json({ success: true, data: serializePlainObject(updated) });
