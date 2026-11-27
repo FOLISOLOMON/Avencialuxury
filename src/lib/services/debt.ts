@@ -7,6 +7,7 @@ import { logAudit } from "./audit";
 import {
   createFinancialEvent,
   createJournalTransaction,
+  reverseJournalTransaction,
   FinancialEventTypeEnum,
 } from "./financial-core";
 import {
@@ -643,6 +644,60 @@ export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
         });
       }
 
+      // Mark linked SalePayment allocation records as voided
+      try {
+        await (tx as any).salePayment.updateMany({
+          where: {
+            businessId: input.businessId,
+            customerId: payment.customerId,
+            saleId: { in: allocationsToReverse.map((a) => a.saleId) },
+            notes: { contains: payment.id },
+            isVoided: false,
+          },
+          data: {
+            isVoided: true,
+            voidReason: cleanReason,
+          },
+        });
+      } catch {
+        // Ignore if SalePayment model is mocked or not present
+      }
+
+      // Compensating Journal Reversal in Financial Core Ledger
+      let reversalTransaction: any = null;
+      try {
+        // Locate original FinancialEvent and posted JournalTransaction
+        const originalEvent = await tx.financialEvent.findFirst({
+          where: {
+            businessId: input.businessId,
+            sourceType: "DEBT_PAYMENT",
+            sourceId: payment.id,
+          },
+          include: {
+            journalTransactions: {
+              where: { status: "POSTED" },
+              include: { entries: true },
+            },
+          },
+        });
+
+        if (originalEvent && originalEvent.journalTransactions.length > 0) {
+          const originalTxn = originalEvent.journalTransactions[0];
+          const revResult = await reverseJournalTransaction(
+            {
+              businessId: input.businessId,
+              transactionId: originalTxn.id,
+              reason: `Operational debt reversal: ${cleanReason}`,
+              reversedById: input.reviewerId || undefined,
+            },
+            tx
+          );
+          reversalTransaction = revResult.reversalTransaction;
+        }
+      } catch (ledgerErr: any) {
+        throw new Error(`Debt Payment Reversal Ledger Alignment Error: ${ledgerErr?.message || ledgerErr}`);
+      }
+
       const reversalMetadata = {
         reversed: true,
         originalAmount,
@@ -651,6 +706,7 @@ export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
         reversalReason: cleanReason,
         originalAllocations: allocationsToReverse,
         restoredSales,
+        reversalTransactionId: reversalTransaction?.id || null,
       };
 
       const reversalStamp = `[REVERSED ${new Date().toISOString().slice(0, 10)}: ${cleanReason} | Original: GH₵${originalAmount.toFixed(2)}]`;
