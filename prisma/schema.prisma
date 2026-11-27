@@ -5,6 +5,7 @@ datasource db {
 
 generator client {
   provider = "prisma-client-js"
+  output   = "./generated/client"
 }
 
 enum BatchStatus {
@@ -143,6 +144,11 @@ model Business {
   bankDeposits         BankDeposit[]
   depositAllocations   DepositAllocation[]
   feedbacks            CustomerFeedback[]
+  accounts             Account[]
+  financialEvents      FinancialEvent[]
+  journalTransactions  JournalTransaction[]
+  journalEntries       JournalEntry[]
+  journalReversals     JournalReversal[]
 }
 
 
@@ -769,5 +775,145 @@ model CustomerFeedback {
   @@index([businessId, createdById])
   @@index([businessId, category])
 }
+
+enum AccountCategory {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum JournalStatus {
+  DRAFT
+  POSTED
+  ABORTED
+}
+
+enum FinancialEventType {
+  SALE_CHECKOUT
+  SALE_PAYMENT
+  DEBT_PAYMENT
+  EXPENSE_PAYMENT
+  EXPENSE_ACCRUAL
+  BANK_DEPOSIT
+  INTERNAL_TRANSFER
+  INVENTORY_PURCHASE
+  INVENTORY_ADJUSTMENT
+  OWNER_DISTRIBUTION
+  CUSTOMER_REFUND
+  REVERSAL
+  MIGRATION_OPENING_BALANCE
+}
+
+model Account {
+  id            String          @id @default(cuid())
+  businessId    String
+  business      Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  code          String
+  name          String
+  category      AccountCategory
+  normalBalance NormalBalance
+  isActive      Boolean         @default(true)
+  isSystem      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  journalEntries JournalEntry[]
+
+  @@unique([businessId, code])
+  @@unique([id, businessId])
+  @@index([businessId, category])
+  @@index([businessId, isActive])
+}
+
+model FinancialEvent {
+  id             String             @id @default(cuid())
+  businessId     String
+  business       Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  eventType      FinancialEventType
+  sourceType     String
+  sourceId       String
+  eventSequence  Int                @default(1)
+  eventDate      DateTime           @default(now())
+  idempotencyKey String?            @unique
+  metadata       Json?
+  createdAt      DateTime           @default(now())
+
+  journalTransactions JournalTransaction[]
+
+  @@unique([businessId, sourceType, sourceId, eventType, eventSequence])
+  @@index([businessId, eventType])
+  @@index([businessId, eventDate])
+  @@index([sourceType, sourceId])
+}
+
+model JournalTransaction {
+  id                String             @id @default(cuid())
+  businessId        String
+  business          Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transactionNumber String
+  transactionDate   DateTime           @default(now())
+  eventId           String?
+  financialEvent    FinancialEvent?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  status            JournalStatus      @default(DRAFT)
+  postedAt          DateTime?
+  postedById        String?
+  description       String
+  createdAt         DateTime           @default(now())
+
+  entries           JournalEntry[]
+  reversalOrigin    JournalReversal?   @relation("ReversalOriginal")
+  reversalOffset    JournalReversal?   @relation("ReversalCompensating")
+
+  @@unique([businessId, transactionNumber])
+  @@unique([id, businessId])
+  @@index([businessId, status])
+  @@index([businessId, transactionDate])
+  @@index([businessId, eventId])
+}
+
+model JournalEntry {
+  id            String             @id @default(cuid())
+  transactionId String
+  transaction   JournalTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  businessId    String
+  business      Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  accountId     String
+  account       Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  debit         Decimal            @default(0) @db.Decimal(12, 2)
+  credit        Decimal            @default(0) @db.Decimal(12, 2)
+  lineNumber    Int
+  description   String?
+  createdAt     DateTime           @default(now())
+
+  @@unique([transactionId, lineNumber])
+  @@index([businessId])
+  @@index([transactionId])
+  @@index([accountId])
+}
+
+model JournalReversal {
+  id                    String             @id @default(cuid())
+  businessId            String
+  business              Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  originalTransactionId String             @unique
+  originalTransaction   JournalTransaction @relation("ReversalOriginal", fields: [originalTransactionId], references: [id], onDelete: Restrict)
+  reversalTransactionId String             @unique
+  reversalTransaction   JournalTransaction @relation("ReversalCompensating", fields: [reversalTransactionId], references: [id], onDelete: Restrict)
+  reason                String
+  reversedAt            DateTime           @default(now())
+  reversedById          String?
+  createdAt             DateTime           @default(now())
+
+  @@index([businessId])
+  @@index([reversedAt])
+}
+
 
 

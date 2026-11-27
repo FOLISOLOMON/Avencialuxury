@@ -20,7 +20,7 @@ export async function adjustStock(input: AdjustStockInput) {
     throw new Error("Adjustment quantity must be greater than 0");
   }
 
-  const batchItem = batchId
+  let batchItem = batchId
     ? await prisma.batchItem.findFirst({
         where: { batchId, productId, batch: { businessId } },
         include: { product: true, batch: true },
@@ -34,6 +34,49 @@ export async function adjustStock(input: AdjustStockInput) {
         include: { product: true, batch: true },
         orderBy: { batch: { purchaseDate: "asc" } },
       });
+
+  // DEF-07 Resolution: If no active batch exists for a positive adjustment, create an opening adjustment batch
+  if (!batchItem && !["DAMAGE", "TESTER", "LOSS", "ADJUSTMENT_OUT"].includes(type)) {
+    const product = await prisma.product.findFirst({
+      where: { id: productId, businessId },
+    });
+    if (!product) {
+      throw new Error("Product not found");
+    }
+
+    const defaultCost = product.defaultCostPrice.toNumber() || 0;
+    const refStamp = `ADJ-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(Math.random() * 1000)}`;
+
+    const newBatch = await prisma.batch.create({
+      data: {
+        businessId,
+        reference: refStamp,
+        purchaseDate: new Date(),
+        status: "ACTIVE",
+        purchaseCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+        totalInvestment: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+        notes: `System-generated baseline batch for ${type} stock adjustment`,
+        batchItems: {
+          create: [
+            {
+              productId,
+              quantityPurchased: quantity,
+              quantityRemaining: 0, // will be incremented in transaction below
+              unitCost: new Prisma.Decimal(defaultCost),
+              totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+            },
+          ],
+        },
+      },
+      include: {
+        batchItems: {
+          include: { product: true, batch: true },
+        },
+      },
+    });
+
+    batchItem = newBatch.batchItems[0];
+  }
 
   if (!batchItem) {
     throw new Error("Product is not present in the specified active batch");
