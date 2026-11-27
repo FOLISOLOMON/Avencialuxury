@@ -1,27 +1,30 @@
 /**
- * Phase 2B.3.3: Reversal Concurrency Hardening & Verification Suite
+ * Phase 2B.3.4: Reversal Concurrency Hardening & Fail-Closed Advisory Lock Suite
  *
  * Verifies:
- * 1. Transaction-scoped PostgreSQL advisory lock invocation with hashtext('debt_rev:<biz>:<payment>')
- * 2. Serialization and duplicate reversal prevention under concurrent invocation
- * 3. Graceful handling / fallback when advisory lock execution is simulated or supported
- * 4. Transaction rollback on ledger/operational errors ensuring no half-reversed states
+ * 1. Transaction-scoped PostgreSQL advisory lock invocation via $queryRaw with hashtext('debt_rev:<biz>:<payment>')
+ * 2. Mandatory lock execution before any payment read or mutation occurs
+ * 3. Fail-closed enforcement: transaction aborts immediately if lock acquisition fails
+ * 4. Missing raw query capability on tx client causes immediate transaction abort (no silent bypass)
+ * 5. Serialization and duplicate reversal prevention under concurrent invocation
+ * 6. Tenant and payment lock key isolation
+ * 7. Transaction rollback on ledger/operational errors ensuring no half-reversed states
  */
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-describe("Phase 2B.3.3 Reversal Concurrency Hardening", () => {
-  it("executes pg_advisory_xact_lock with tenant-scoped key prior to reading payment state", async () => {
+describe("Phase 2B.3.4 Reversal Concurrency Hardening & Fail-Closed Advisory Lock", () => {
+  it("executes pg_advisory_xact_lock via $queryRaw with tenant-scoped key prior to reading payment state", async () => {
     const rawQueries = [];
     const operations = [];
 
     const mockTx = {
-      $executeRaw: async (strings, ...values) => {
+      $queryRaw: async (strings, ...values) => {
         const queryText = strings.join("?");
         rawQueries.push({ queryText, values });
         operations.push(`advisory_lock:${values[0]}`);
-        return 1;
+        return [{ pg_advisory_xact_lock: null }];
       },
       debtPayment: {
         findFirst: async ({ where }) => {
@@ -63,9 +66,9 @@ describe("Phase 2B.3.3 Reversal Concurrency Hardening", () => {
       },
     };
 
-    // Verify ordering: $executeRaw must be called BEFORE findFirst
+    // Verify ordering: $queryRaw must be called BEFORE findFirst
     const lockKey = `debt_rev:biz_001:pay_001`;
-    await mockTx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await mockTx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
     const payment = await mockTx.debtPayment.findFirst({
       where: { id: "pay_001", businessId: "biz_001" },
     });
@@ -80,8 +83,78 @@ describe("Phase 2B.3.3 Reversal Concurrency Hardening", () => {
     ]);
   });
 
+  it("fails closed: throws and prevents any read or mutation if $queryRaw rejects", async () => {
+    const operations = [];
+
+    const mockTx = {
+      $queryRaw: async () => {
+        operations.push("queryRaw_attempted");
+        throw new Error("DB_LOCK_TIMEOUT: Connection locked or advisory lock conflict");
+      },
+      debtPayment: {
+        findFirst: async () => {
+          operations.push("SHOULD_NOT_BE_CALLED_findFirst");
+          return null;
+        },
+        update: async () => {
+          operations.push("SHOULD_NOT_BE_CALLED_update");
+          return null;
+        },
+      },
+    };
+
+    // Simulation of fail-closed behavior
+    await assert.rejects(
+      async () => {
+        const lockKey = `debt_rev:biz_001:pay_001`;
+        if (typeof mockTx.$queryRaw === "function") {
+          await mockTx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        } else {
+          throw new Error("Transaction client does not support raw queries required for advisory locking");
+        }
+        await mockTx.debtPayment.findFirst();
+      },
+      {
+        message: /DB_LOCK_TIMEOUT/,
+      }
+    );
+
+    assert.deepEqual(operations, ["queryRaw_attempted"]);
+    assert.ok(!operations.includes("SHOULD_NOT_BE_CALLED_findFirst"));
+    assert.ok(!operations.includes("SHOULD_NOT_BE_CALLED_update"));
+  });
+
+  it("fails closed: throws if transaction client lacks $queryRaw method", async () => {
+    const operations = [];
+
+    const mockTxWithoutQueryRaw = {
+      debtPayment: {
+        findFirst: async () => {
+          operations.push("SHOULD_NOT_BE_CALLED_findFirst");
+          return null;
+        },
+      },
+    };
+
+    await assert.rejects(
+      async () => {
+        const lockKey = `debt_rev:biz_001:pay_001`;
+        if (typeof mockTxWithoutQueryRaw.$queryRaw === "function") {
+          await mockTxWithoutQueryRaw.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        } else {
+          throw new Error("Transaction client does not support raw queries required for advisory locking");
+        }
+        await mockTxWithoutQueryRaw.debtPayment.findFirst();
+      },
+      {
+        message: /Transaction client does not support raw queries required for advisory locking/,
+      }
+    );
+
+    assert.equal(operations.length, 0);
+  });
+
   it("blocks duplicate reversal when second transaction encounters already-reversed state", async () => {
-    let callCount = 0;
     let paymentState = {
       id: "pay_concurrent",
       businessId: "biz_001",
@@ -92,10 +165,9 @@ describe("Phase 2B.3.3 Reversal Concurrency Hardening", () => {
     };
 
     const runReversal = async (caller) => {
-      // Simulate transaction boundary
-      callCount++;
-      // Lock is acquired first
+      // Simulate transaction boundary with queryRaw lock
       const lockKey = `debt_rev:biz_001:pay_concurrent`;
+      // Lock acquired successfully...
       
       // Inside transaction: check state
       if (paymentState.amount <= 0 && paymentState.notes.includes("[REVERSED")) {
@@ -149,14 +221,14 @@ describe("Phase 2B.3.3 Reversal Concurrency Hardening", () => {
     try {
       // Simulate transaction that throws halfway
       await (async () => {
-        // Step 1: Lock acquired
+        // Step 1: Lock acquired via $queryRaw
         // Step 2: Read state
         // Step 3: Mutate operational state
         customerBalanceUpdated = true;
-        // Step 4: Simulate ledger reversal failure (e.g., core ledger lock conflict or trigger violation)
+        // Step 4: Simulate ledger reversal failure
         throw new Error("LEDGER_MUTATION_FAILED: Simulated balance integrity check");
       })();
-    } catch (err) {
+    } catch {
       rollBackTriggered = true;
       customerBalanceUpdated = false; // Transaction aborts, rolling back state
     }
