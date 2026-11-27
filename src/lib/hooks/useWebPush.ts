@@ -101,7 +101,7 @@ export function useWebPush() {
         return false;
       }
 
-      // 2. Fetch server VAPID public key (with fallback)
+      // 2. Fetch server VAPID public key
       let publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
       try {
         const keyRes = await fetch("/api/push/vapid-public-key");
@@ -114,7 +114,9 @@ export function useWebPush() {
       }
 
       if (!publicKey) {
-        publicKey = "BKgchy8l_oiXvoJxcgK3BbKrSaSSeqWJR1Nn3LSpvZxgGkk8FSkiVvEFOJpSavIQe-NuQv0iPc8dxEY_pMp5LDM";
+        throw new Error(
+          "Push notifications are not configured on the server. Please contact your administrator."
+        );
       }
 
       const applicationServerKey = urlBase64ToUint8Array(publicKey);

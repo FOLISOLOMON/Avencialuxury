@@ -3,8 +3,6 @@
  * Usable across Next.js Middleware (Edge Runtime) and Node.js Server Handlers.
  */
 
-const AUTH_SECRET = process.env.AUTH_SECRET || "avencia_secret_key_2026_super_secure_98471923";
-
 export interface SessionPayload {
   userId: string;
   email: string;
@@ -13,6 +11,34 @@ export interface SessionPayload {
   sessionId: string;
   iat: number;
   exp: number; // Unix timestamp in seconds
+}
+
+/**
+ * Resolves and validates the authoritative authentication secret.
+ * Enforces fail-closed behavior:
+ * - Must be defined and non-empty.
+ * - Must contain at least 32 bytes (256 bits) of entropy in UTF-8 byte length.
+ * - Throws a descriptive error in all environments if missing or insufficient.
+ */
+export function getValidatedAuthSecret(): Uint8Array {
+  const rawSecret = process.env.AUTH_SECRET?.trim();
+  if (!rawSecret) {
+    throw new Error(
+      "[AuthSecurity] AUTH_SECRET is not configured. Authentication operations fail closed."
+    );
+  }
+
+  const encoder = new TextEncoder();
+  const secretBytes = encoder.encode(rawSecret);
+
+  // 32 bytes (256 bits) is the standard cryptographic minimum for HMAC-SHA256
+  if (secretBytes.byteLength < 32) {
+    throw new Error(
+      `[AuthSecurity] AUTH_SECRET has insufficient entropy (${secretBytes.byteLength} bytes). Minimum 32 bytes required.`
+    );
+  }
+
+  return secretBytes;
 }
 
 export function bufferToBase64Url(buffer: ArrayBuffer | Uint8Array): string {
@@ -64,11 +90,10 @@ export function base64UrlToUtf8(base64Url: string): string {
 }
 
 async function getCryptoKey(): Promise<CryptoKey> {
-  const encoder = new TextEncoder();
-  const keyData = encoder.encode(AUTH_SECRET);
+  const keyData = getValidatedAuthSecret();
   return crypto.subtle.importKey(
     "raw",
-    keyData,
+    keyData as unknown as BufferSource,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"]

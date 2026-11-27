@@ -1,9 +1,43 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
+function assertSafeSeedEnvironment() {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    throw new Error("[SeedSafety] DATABASE_URL is not set.");
+  }
+
+  let hostname = "";
+  try {
+    hostname = new URL(databaseUrl).hostname.toLowerCase();
+  } catch {
+    throw new Error("[SeedSafety] Unable to parse hostname from DATABASE_URL.");
+  }
+
+  const isCloudOrProd =
+    hostname.includes("neon.tech") ||
+    hostname.includes("supabase.") ||
+    hostname.includes("amazonaws.com") ||
+    hostname.includes("render.com") ||
+    hostname.includes("railway.app") ||
+    hostname.startsWith("ep-") ||
+    !["localhost", "127.0.0.1", "::1"].includes(hostname);
+
+  if (isCloudOrProd) {
+    const allowCloudSeed =
+      process.env.ALLOW_CLOUD_SEED_RESET === `ALLOW_SEED_${hostname}`;
+    if (!allowCloudSeed) {
+      throw new Error(
+        `[SeedSafety] Seeding is blocked on non-local database "${hostname}". Seeding creates mock users and test stock batches which pollute production records.`
+      );
+    }
+  }
+}
+
 const prisma = new PrismaClient();
 
 async function main() {
+  assertSafeSeedEnvironment();
   console.log("Starting database seed...");
 
   // 1. Create Default Owner User
