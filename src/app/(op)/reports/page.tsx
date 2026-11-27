@@ -59,6 +59,7 @@ interface Product {
   remainingStock: number;
   sellingPriceNum: number;
   defaultCostPriceNum: number;
+  stockCostValue?: number;
 }
 
 interface Expense {
@@ -133,7 +134,11 @@ export default function ReportsPage() {
         return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
       }
       if (dateRange === "CUSTOM" && customStart && customEnd) {
-        return d >= new Date(customStart) && d <= new Date(customEnd);
+        const start = new Date(customStart);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(customEnd);
+        end.setHours(23, 59, 59, 999);
+        return d >= start && d <= end;
       }
       return true;
     });
@@ -154,9 +159,16 @@ export default function ReportsPage() {
       if (dateRange === "THIS_MONTH") {
         return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
       }
+      if (dateRange === "CUSTOM" && customStart && customEnd) {
+        const start = new Date(customStart);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(customEnd);
+        end.setHours(23, 59, 59, 999);
+        return d >= start && d <= end;
+      }
       return true;
     });
-  }, [expenses, dateRange]);
+  }, [expenses, dateRange, customStart, customEnd]);
 
   // Aggregated Analytics
   const totalRevenue = useMemo(
@@ -211,13 +223,21 @@ export default function ReportsPage() {
     }));
   }, [filteredExpenses]);
 
-  // Inventory Metrics
+  // Inventory Metrics (Grounded in actual active batch costs)
   const totalStockUnits = useMemo(
     () => products.reduce((sum, p) => sum + (p.remainingStock || 0), 0),
     [products]
   );
   const totalStockCostValuation = useMemo(
-    () => products.reduce((sum, p) => sum + (p.remainingStock || 0) * (p.defaultCostPriceNum || 0), 0),
+    () =>
+      products.reduce(
+        (sum, p) =>
+          sum +
+          (p.stockCostValue !== undefined
+            ? Number(p.stockCostValue)
+            : (p.remainingStock || 0) * (p.defaultCostPriceNum || 0)),
+        0
+      ),
     [products]
   );
   const totalStockPotentialRetail = useMemo(

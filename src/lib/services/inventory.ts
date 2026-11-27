@@ -1,5 +1,6 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { Prisma, InventoryTransactionType, ExpenseCategory } from "@prisma/client";
+import { syncBatchStatus } from "./batches";
 
 export interface AdjustStockInput {
   businessId: string;
@@ -21,17 +22,21 @@ export async function adjustStock(input: AdjustStockInput) {
 
   const batchItem = batchId
     ? await prisma.batchItem.findFirst({
-        where: { batchId, productId },
+        where: { batchId, productId, batch: { businessId } },
         include: { product: true, batch: true },
       })
     : await prisma.batchItem.findFirst({
-        where: { productId, quantityRemaining: { gt: 0 } },
+        where: {
+          productId,
+          quantityRemaining: { gt: 0 },
+          batch: { businessId, status: "ACTIVE" },
+        },
         include: { product: true, batch: true },
         orderBy: { batch: { purchaseDate: "asc" } },
       });
 
   if (!batchItem) {
-    throw new Error("Product is not present in the specified batch");
+    throw new Error("Product is not present in the specified active batch");
   }
 
   const isDeduction = ["DAMAGE", "TESTER", "LOSS", "ADJUSTMENT_OUT"].includes(type);
@@ -40,15 +45,34 @@ export async function adjustStock(input: AdjustStockInput) {
     throw new Error(`Cannot adjust ${quantity} units. Only ${batchItem.quantityRemaining} units remaining in this batch.`);
   }
 
-  const newQtyRemaining = isDeduction
-    ? batchItem.quantityRemaining - quantity
-    : batchItem.quantityRemaining + quantity;
-
   return await prisma.$transaction(async (tx) => {
-    // 1. Update BatchItem quantityRemaining
-    const updatedBatchItem = await tx.batchItem.update({
+    // 1. Atomic BatchItem quantityRemaining update with non-negative stock guard
+    if (isDeduction) {
+      const updatedCount = await tx.batchItem.updateMany({
+        where: {
+          id: batchItem.id,
+          quantityRemaining: { gte: quantity },
+        },
+        data: {
+          quantityRemaining: { decrement: quantity },
+        },
+      });
+      if (updatedCount.count === 0) {
+        throw new Error(
+          `Concurrent stock conflict: Only ${batchItem.quantityRemaining} units available in batch.`
+        );
+      }
+    } else {
+      await tx.batchItem.update({
+        where: { id: batchItem.id },
+        data: {
+          quantityRemaining: { increment: quantity },
+        },
+      });
+    }
+
+    const updatedBatchItem = await tx.batchItem.findUniqueOrThrow({
       where: { id: batchItem.id },
-      data: { quantityRemaining: newQtyRemaining },
       include: { product: true, batch: true },
     });
 
@@ -57,12 +81,15 @@ export async function adjustStock(input: AdjustStockInput) {
       data: {
         businessId,
         productId,
-        batchId,
+        batchId: batchItem.batchId,
         type,
         quantity,
         note: note || `Manual stock adjustment: ${type}`,
       },
     });
+
+    // 3. Synchronize batch status (e.g. mark COMPLETED if depleted, or ACTIVE if stock added)
+    await syncBatchStatus(tx, batchItem.batchId);
 
     // 3. User Decision: Automatically log operational expense equal to cost price for DAMAGE or TESTER
     if (type === "DAMAGE" || type === "TESTER") {

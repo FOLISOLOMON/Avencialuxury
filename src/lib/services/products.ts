@@ -200,9 +200,17 @@ export async function getProducts(businessId: string, search?: string) {
   });
 
   return products.map((p) => {
-    const remainingStock = p.batchItems
-      .filter((bi) => bi.batch.status === "ACTIVE")
-      .reduce((sum, bi) => sum + bi.quantityRemaining, 0);
+    const activeBatchItems = p.batchItems.filter(
+      (bi) => bi.batch.status === "ACTIVE" && bi.quantityRemaining > 0
+    );
+    const remainingStock = activeBatchItems.reduce((sum, bi) => sum + bi.quantityRemaining, 0);
+    const stockCostValue =
+      Math.round(
+        activeBatchItems.reduce(
+          (sum, bi) => sum + bi.quantityRemaining * bi.unitCost.toNumber(),
+          0
+        ) * 100
+      ) / 100;
 
     const sellingPriceNum = p.sellingPrice.toNumber();
     const defaultCostPriceNum = p.defaultCostPrice.toNumber();
@@ -214,6 +222,7 @@ export async function getProducts(businessId: string, search?: string) {
       defaultCostPriceNum,
       remainingStock,
       stockLevel: remainingStock,
+      stockCostValue,
       isLowStock,
     };
   });
@@ -237,9 +246,17 @@ export async function getProductById(id: string, businessId: string) {
 
   if (!p) return null;
 
-  const remainingStock = p.batchItems
-    .filter((bi) => bi.batch.status === "ACTIVE")
-    .reduce((sum, bi) => sum + bi.quantityRemaining, 0);
+  const activeBatchItems = p.batchItems.filter(
+    (bi) => bi.batch.status === "ACTIVE" && bi.quantityRemaining > 0
+  );
+  const remainingStock = activeBatchItems.reduce((sum, bi) => sum + bi.quantityRemaining, 0);
+  const stockCostValue =
+    Math.round(
+      activeBatchItems.reduce(
+        (sum, bi) => sum + bi.quantityRemaining * bi.unitCost.toNumber(),
+        0
+      ) * 100
+    ) / 100;
 
   return {
     ...p,
@@ -247,6 +264,7 @@ export async function getProductById(id: string, businessId: string) {
     defaultCostPriceNum: p.defaultCostPrice.toNumber(),
     remainingStock,
     stockLevel: remainingStock,
+    stockCostValue,
     isLowStock: remainingStock <= p.lowStockThreshold,
   };
 }
@@ -313,8 +331,15 @@ export async function updateProduct(input: UpdateProductInput) {
     data.isActive = input.isActive;
   }
 
+  const existing = await prisma.product.findFirst({
+    where: { id: input.id, businessId: input.businessId },
+  });
+  if (!existing) {
+    throw new Error("Product not found");
+  }
+
   return await prisma.product.update({
-    where: { id: input.id },
+    where: { id: existing.id },
     data,
   });
 }
@@ -322,8 +347,15 @@ export async function updateProduct(input: UpdateProductInput) {
 export async function deleteProduct(id: string, businessId: string) {
   await ensureDefaultBusiness(businessId);
 
+  const existing = await prisma.product.findFirst({
+    where: { id, businessId },
+  });
+  if (!existing) {
+    throw new Error("Product not found");
+  }
+
   return await prisma.product.update({
-    where: { id },
+    where: { id: existing.id },
     data: { isActive: false },
   });
 }

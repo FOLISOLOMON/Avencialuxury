@@ -8,8 +8,21 @@ import {
   cacheCustomers,
   getPendingSales,
   getPendingCustomers,
+  getPendingDebtPayments,
+  removePendingSale,
+  removePendingCustomer,
+  removePendingDebtPayment,
+  updatePendingSale,
+  updatePendingDebtPayment,
 } from "./db";
-import { MobileProduct, MobileCustomer, PendingSale, PendingCustomer, SyncStatus } from "./types";
+import {
+  MobileProduct,
+  MobileCustomer,
+  PendingSale,
+  PendingCustomer,
+  PendingDebtPayment,
+  SyncStatus,
+} from "./types";
 
 export function useOnlineStatus() {
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -183,21 +196,59 @@ export function useMobileCustomers() {
 export function usePendingQueue() {
   const [pendingSales, setPendingSales] = useState<PendingSale[]>([]);
   const [pendingCusts, setPendingCusts] = useState<PendingCustomer[]>([]);
+  const [pendingDebts, setPendingDebts] = useState<PendingDebtPayment[]>([]);
   const [loading, setLoading] = useState(true);
 
   const reloadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const [sales, custs] = await Promise.all([
+      const [sales, custs, debts] = await Promise.all([
         getPendingSales(),
         getPendingCustomers(),
+        getPendingDebtPayments(),
       ]);
       setPendingSales(sales);
       setPendingCusts(custs);
+      setPendingDebts(debts);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const retryFailedSale = useCallback(async (sale: PendingSale) => {
+    await updatePendingSale({
+      ...sale,
+      status: "pending",
+      retryCount: 0,
+      errorMessage: undefined,
+    });
+    await syncManager.syncNow("manual_retry");
+  }, []);
+
+  const discardPendingSale = useCallback(async (offlineId: string) => {
+    await removePendingSale(offlineId);
+    await reloadQueue();
+  }, [reloadQueue]);
+
+  const retryFailedDebt = useCallback(async (debt: PendingDebtPayment) => {
+    await updatePendingDebtPayment({
+      ...debt,
+      status: "pending",
+      retryCount: 0,
+      errorMessage: undefined,
+    });
+    await syncManager.syncNow("manual_retry");
+  }, []);
+
+  const discardPendingDebt = useCallback(async (offlineId: string) => {
+    await removePendingDebtPayment(offlineId);
+    await reloadQueue();
+  }, [reloadQueue]);
+
+  const discardPendingCustomer = useCallback(async (offlineId: string) => {
+    await removePendingCustomer(offlineId);
+    await reloadQueue();
+  }, [reloadQueue]);
 
   useEffect(() => {
     reloadQueue();
@@ -210,9 +261,15 @@ export function usePendingQueue() {
   return {
     pendingSales,
     pendingCustomers: pendingCusts,
-    totalPending: pendingSales.length + pendingCusts.length,
+    pendingDebtPayments: pendingDebts,
+    totalPending: pendingSales.length + pendingCusts.length + pendingDebts.length,
     loading,
     reloadQueue,
+    retryFailedSale,
+    discardPendingSale,
+    retryFailedDebt,
+    discardPendingDebt,
+    discardPendingCustomer,
   };
 }
 

@@ -13,6 +13,7 @@ import {
   UpdateProductInput,
 } from "@/lib/services/products";
 import { serializePlainObject } from "@/lib/utils";
+import { requireServerActionAuth } from "@/lib/auth/session";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -20,9 +21,19 @@ export type ActionResponse<T = any> = {
   error?: string;
 };
 
+function sanitizeProductForWorker(p: any) {
+  if (!p) return p;
+  const { defaultCostPrice, defaultCostPriceNum, batchItems, ...safe } = p;
+  return safe;
+}
+
 export async function createProductAction(input: CreateProductInput): Promise<ActionResponse> {
   try {
-    const validatedData = createProductSchema.parse(input);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const validatedData = createProductSchema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const product = await createProduct(validatedData);
 
     revalidatePath("/products");
@@ -37,7 +48,11 @@ export async function createProductAction(input: CreateProductInput): Promise<Ac
 
 export async function updateProductAction(input: UpdateProductInput): Promise<ActionResponse> {
   try {
-    const validatedData = updateProductSchema.parse(input);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const validatedData = updateProductSchema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const product = await updateProduct(validatedData);
 
     revalidatePath("/products");
@@ -50,40 +65,49 @@ export async function updateProductAction(input: UpdateProductInput): Promise<Ac
   }
 }
 
-export async function getProductsAction(businessId: string, search?: string): Promise<ActionResponse> {
+export async function getProductsAction(businessId?: string, search?: string): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
-    const products = await getProducts(businessId, search);
-    return { success: true, data: serializePlainObject(products) };
+    const auth = await requireServerActionAuth();
+    const products = await getProducts(auth.businessId, search);
+    const output =
+      auth.user.role === "WORKER"
+        ? products.map((p) => sanitizeProductForWorker(p))
+        : products;
+    return { success: true, data: serializePlainObject(output) };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch products" };
   }
 }
 
-export async function getProductByIdAction(id: string, businessId: string): Promise<ActionResponse> {
+export async function getProductByIdAction(id: string, businessId?: string): Promise<ActionResponse> {
   try {
-    if (!id || !businessId) throw new Error("Product ID and Business ID are required");
-    const product = await getProductById(id, businessId);
-    return { success: true, data: serializePlainObject(product) };
+    const auth = await requireServerActionAuth();
+    if (!id) throw new Error("Product ID is required");
+    const product = await getProductById(id, auth.businessId);
+    const output = auth.user.role === "WORKER" ? sanitizeProductForWorker(product) : product;
+    return { success: true, data: serializePlainObject(output) };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch product" };
   }
 }
 
-export async function getProductByBarcodeAction(barcode: string, businessId: string): Promise<ActionResponse> {
+export async function getProductByBarcodeAction(barcode: string, businessId?: string): Promise<ActionResponse> {
   try {
-    if (!barcode || !businessId) throw new Error("Barcode and Business ID are required");
-    const product = await getProductByBarcode(barcode, businessId);
-    return { success: true, data: serializePlainObject(product) };
+    const auth = await requireServerActionAuth();
+    if (!barcode) throw new Error("Barcode is required");
+    const product = await getProductByBarcode(barcode, auth.businessId);
+    const output = auth.user.role === "WORKER" ? sanitizeProductForWorker(product) : product;
+    return { success: true, data: serializePlainObject(output) };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch product by barcode" };
   }
 }
 
-export async function deleteProductAction(id: string, businessId: string): Promise<ActionResponse> {
+export async function deleteProductAction(id: string, businessId?: string): Promise<ActionResponse> {
   try {
-    if (!id || !businessId) throw new Error("Product ID and Business ID are required");
-    await deleteProduct(id, businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    if (!id) throw new Error("Product ID is required");
+    await deleteProduct(id, auth.businessId);
 
     revalidatePath("/products");
     revalidatePath("/inventory");

@@ -7,6 +7,7 @@ import {
   getSavingsTransactions,
   RecordSavingsInput,
 } from "@/lib/services/savings";
+import { requireServerActionAuth } from "@/lib/auth/session";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -18,7 +19,11 @@ export async function recordSavingsTransactionAction(
   input: RecordSavingsInput
 ): Promise<ActionResponse> {
   try {
-    const transaction = await recordSavingsTransaction(input);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const transaction = await recordSavingsTransaction({
+      ...input,
+      businessId: auth.businessId,
+    });
 
     revalidatePath("/profit");
     revalidatePath("/dashboard");
@@ -30,20 +35,20 @@ export async function recordSavingsTransactionAction(
   }
 }
 
-export async function getSavingsSummaryAction(businessId: string): Promise<ActionResponse> {
+export async function getSavingsSummaryAction(businessId?: string): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
-    const summary = await getSavingsSummary(businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const summary = await getSavingsSummary(auth.businessId);
     return { success: true, data: summary };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch savings summary" };
   }
 }
 
-export async function getSavingsTransactionsAction(businessId: string): Promise<ActionResponse> {
+export async function getSavingsTransactionsAction(businessId?: string): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
-    const txns = await getSavingsTransactions(businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const txns = await getSavingsTransactions(auth.businessId);
     return { success: true, data: txns };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch savings transactions" };

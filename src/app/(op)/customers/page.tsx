@@ -55,6 +55,16 @@ interface CustomerSale {
   }>;
 }
 
+interface CustomerDebtPayment {
+  id: string;
+  amount: number;
+  paymentMethod: string;
+  paymentDate: string;
+  notes?: string | null;
+  saleId?: string | null;
+  allocationBreakdown?: any;
+}
+
 interface Customer {
   id: string;
   name: string;
@@ -68,6 +78,7 @@ interface Customer {
   avgOrderValue: number;
   lastPurchaseDate: string | null;
   sales?: CustomerSale[];
+  debtPayments?: CustomerDebtPayment[];
 }
 
 function CustomersContent() {
@@ -117,6 +128,42 @@ function CustomersContent() {
 
   // Customer Detail Sheet
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reverseError, setReverseError] = useState<string | null>(null);
+  const [reverseSubmitting, setReverseSubmitting] = useState(false);
+
+  const handleReverseDebtPayment = async (paymentId: string) => {
+    setReverseError(null);
+    if (!reverseReason.trim()) {
+      setReverseError("Please enter a reason for reversing this payment.");
+      return;
+    }
+    setReverseSubmitting(true);
+    try {
+      const res = await fetch("/api/debt", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentId,
+          reason: reverseReason.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setReversingPaymentId(null);
+        setReverseReason("");
+        setSelectedCustomer(null);
+        fetchCustomers();
+      } else {
+        setReverseError(json.error || "Failed to reverse payment");
+      }
+    } catch (err: any) {
+      setReverseError(err.message || "Error reversing payment");
+    } finally {
+      setReverseSubmitting(false);
+    }
+  };
 
   const getQuickDueDate = (days: number) => {
     const d = new Date();
@@ -1020,6 +1067,111 @@ function CustomersContent() {
                 </div>
               )}
             </div>
+
+            {/* Debt Payment History & Owner Reversal */}
+            {selectedCustomer.debtPayments && selectedCustomer.debtPayments.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-border">
+                <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                  Debt Payment History ({selectedCustomer.debtPayments.length})
+                </h4>
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {selectedCustomer.debtPayments.map((dp) => {
+                    const isReversed =
+                      dp.amount <= 0 ||
+                      Boolean(dp.notes?.includes("[REVERSED")) ||
+                      Boolean(dp.allocationBreakdown?.reversed);
+                    const origAmt = dp.allocationBreakdown?.originalAmount || dp.amount;
+
+                    return (
+                      <div
+                        key={dp.id}
+                        className={`p-2.5 rounded-lg border text-xs space-y-1.5 ${
+                          isReversed
+                            ? "bg-muted/20 border-border opacity-60"
+                            : "bg-secondary/30 border-border"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <span className="font-bold text-foreground">
+                              {isReversed ? (
+                                <span className="line-through">{formatCurrency(origAmt)}</span>
+                              ) : (
+                                formatCurrency(dp.amount)
+                              )}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground ml-2">
+                              {dp.paymentMethod} • {new Date(dp.paymentDate).toLocaleDateString()}
+                            </span>
+                          </div>
+                          {isReversed ? (
+                            <Badge variant="outline" className="text-[10px]">
+                              Reversed
+                            </Badge>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setReversingPaymentId(
+                                  reversingPaymentId === dp.id ? null : dp.id
+                                );
+                                setReverseReason("");
+                                setReverseError(null);
+                              }}
+                              className="h-6 px-2 text-[10px] text-destructive border-destructive/30"
+                            >
+                              Reverse
+                            </Button>
+                          )}
+                        </div>
+                        {dp.notes && (
+                          <p className="text-[11px] text-muted-foreground">{dp.notes}</p>
+                        )}
+
+                        {reversingPaymentId === dp.id && !isReversed && (
+                          <div className="p-2 rounded bg-destructive/10 border border-destructive/20 space-y-2 mt-1">
+                            {reverseError && (
+                              <p className="text-[11px] text-destructive font-semibold">
+                                {reverseError}
+                              </p>
+                            )}
+                            <Input
+                              placeholder="Reason for reversal (required)..."
+                              value={reverseReason}
+                              onChange={(e) => setReverseReason(e.target.value)}
+                              className="h-8 text-xs"
+                            />
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleReverseDebtPayment(dp.id)}
+                                isLoading={reverseSubmitting}
+                                className="h-7 text-[11px] text-destructive border-destructive/40"
+                              >
+                                Confirm Reversal
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setReversingPaymentId(null)}
+                                className="h-7 text-[11px]"
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Record Feedback entry point */}
             <div className="pt-2 border-t border-border">

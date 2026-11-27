@@ -26,11 +26,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 2. Allow public auth APIs & automation cron
+  // 2. Allow public auth APIs & exact automation cron endpoint only
   if (
     pathname.startsWith("/api/auth/") ||
     pathname === "/api/team/accept-invite" ||
-    pathname.startsWith("/api/automation/")
+    pathname === "/api/automation/cron"
   ) {
     return NextResponse.next();
   }

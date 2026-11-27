@@ -7,10 +7,29 @@ import { logAudit } from "@/lib/services/audit";
 
 export async function GET(req: Request) {
   try {
-    const { auth } = await requireAuth(req);
-    const businessId = auth?.businessId || DEFAULT_BUSINESS_ID;
+    const { auth, errorResponse } = await requireAuth(req);
+    if (errorResponse) return errorResponse;
+
+    const businessId = auth!.businessId;
 
     const profile = await getProfile(businessId);
+    if (auth!.user.role === "WORKER" && profile) {
+      return NextResponse.json({
+        success: true,
+        data: serializePlainObject({
+          id: profile.id,
+          name: profile.name,
+          currency: profile.currency,
+          user: {
+            id: auth!.user.id,
+            name: auth!.user.name,
+            email: auth!.user.email,
+            role: auth!.user.role,
+          },
+        }),
+      });
+    }
+
     return NextResponse.json({ success: true, data: serializePlainObject(profile) });
   } catch (error: any) {
     return NextResponse.json(

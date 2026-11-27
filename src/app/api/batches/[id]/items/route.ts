@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 import { serializePlainObject } from "@/lib/utils";
+import { requireAuth } from "@/lib/auth/session";
+import { logAudit } from "@/lib/services/audit";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const businessId = auth!.businessId;
+
     const { id: batchId } = await params;
     if (!batchId || !batchId.trim()) {
       return NextResponse.json({ success: false, error: "Batch ID is required" }, { status: 400 });
@@ -34,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     // Verify batch belongs to this business and is ACTIVE
     const batch = await prisma.batch.findFirst({
-      where: { id: batchId.trim(), businessId: DEFAULT_BUSINESS_ID },
+      where: { id: batchId.trim(), businessId },
     });
 
     if (!batch) {
@@ -54,10 +60,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     let batchItem;
     if (existingItem) {
-      // Increment the existing line
+      // Increment the existing line using weighted-average unit cost for remaining stock
       const newQtyPurchased = existingItem.quantityPurchased + qty;
       const newQtyRemaining = existingItem.quantityRemaining + qty;
       const newTotalCost = Math.round((existingItem.totalCost.toNumber() + totalCost) * 100) / 100;
+      const remainingOldCost = existingItem.quantityRemaining * existingItem.unitCost.toNumber();
+      const weightedUnitCost =
+        newQtyRemaining > 0
+          ? Math.round(((remainingOldCost + totalCost) / newQtyRemaining) * 100) / 100
+          : cost;
 
       batchItem = await prisma.$transaction(async (tx) => {
         const updated = await tx.batchItem.update({
@@ -65,7 +76,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           data: {
             quantityPurchased: newQtyPurchased,
             quantityRemaining: newQtyRemaining,
-            unitCost: new Prisma.Decimal(cost),
+            unitCost: new Prisma.Decimal(weightedUnitCost),
             totalCost: new Prisma.Decimal(newTotalCost),
           },
           include: { product: true },
@@ -73,7 +84,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         await tx.inventoryTransaction.create({
           data: {
-            businessId: DEFAULT_BUSINESS_ID,
+            businessId,
             productId: productId.trim(),
             batchId: batch.id,
             type: "PURCHASE",
@@ -113,7 +124,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
         await tx.inventoryTransaction.create({
           data: {
-            businessId: DEFAULT_BUSINESS_ID,
+            businessId,
             productId: productId.trim(),
             batchId: batch.id,
             type: "PURCHASE",
@@ -138,6 +149,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return created;
       });
     }
+
+    await logAudit({
+      businessId,
+      userId: auth!.user.id,
+      action: "BATCH_ITEM_ADDED",
+      entityType: "BATCH",
+      entityId: batch.id,
+      details: { productId: productId.trim(), quantityPurchased: qty, unitCost: cost },
+    });
 
     return NextResponse.json({ success: true, data: serializePlainObject(batchItem) });
   } catch (error: any) {

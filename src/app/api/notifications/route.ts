@@ -11,8 +11,9 @@ export async function GET(req: NextRequest) {
     const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : 20;
     const cursor = searchParams.get("cursor") || undefined;
 
-    const { auth } = await requireAuth(req);
-    const businessId = auth?.businessId || DEFAULT_BUSINESS_ID;
+    const { auth, errorResponse } = await requireAuth(req);
+    if (errorResponse) return errorResponse;
+    const businessId = auth!.businessId;
 
     const result = await getNotifications({
       businessId,

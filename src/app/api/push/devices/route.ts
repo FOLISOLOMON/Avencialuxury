@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDeviceSubscriptions } from "@/lib/services/push";
-import { prisma, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
+import { prisma } from "@/lib/db/prisma";
+import { requireAuth } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
-    const businessId = searchParams.get("businessId") || DEFAULT_BUSINESS_ID;
+    const { auth, errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const businessId = auth!.businessId;
 
     const [devices, logs] = await Promise.all([
       getDeviceSubscriptions(businessId),

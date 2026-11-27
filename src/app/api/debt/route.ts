@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { recordDebtPayment, getDebtorsList, getDebtDashboardSummary } from "@/lib/services/debt";
+import {
+  recordDebtPayment,
+  reverseDebtPayment,
+  getDebtorsList,
+  getDebtDashboardSummary,
+} from "@/lib/services/debt";
 import { PaymentMethod } from "@prisma/client";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
@@ -123,6 +128,52 @@ export async function PATCH(request: Request) {
     console.error("PATCH /api/debt error:", error);
     return NextResponse.json(
       { success: false, error: error.message || "Failed to update debt due date" },
+      { status: 400 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const { searchParams } = new URL(request.url);
+    let paymentId = searchParams.get("id") || searchParams.get("paymentId") || undefined;
+    let reason = searchParams.get("reason") || undefined;
+
+    if (!paymentId || !reason) {
+      const body = await request.json().catch(() => ({}));
+      paymentId = paymentId || body.paymentId || body.id;
+      reason = reason || body.reason;
+    }
+
+    if (!paymentId || typeof paymentId !== "string" || !paymentId.trim()) {
+      return NextResponse.json(
+        { success: false, error: "Debt payment ID is required" },
+        { status: 400 }
+      );
+    }
+
+    if (!reason || typeof reason !== "string" || !reason.trim()) {
+      return NextResponse.json(
+        { success: false, error: "A reversal reason is required for financial accountability" },
+        { status: 400 }
+      );
+    }
+
+    const result = await reverseDebtPayment({
+      businessId: auth!.businessId,
+      paymentId: paymentId.trim(),
+      reviewerId: auth!.user.id,
+      reason: reason.trim(),
+    });
+
+    return NextResponse.json({ success: true, data: serializePlainObject(result) });
+  } catch (error: any) {
+    console.error("DELETE /api/debt error:", error);
+    return NextResponse.json(
+      { success: false, error: error.message || "Failed to reverse debt payment" },
       { status: 400 }
     );
   }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getProductByBarcode } from "@/lib/services/products";
-import { DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { serializePlainObject } from "@/lib/utils";
+import { requireAuth } from "@/lib/auth/session";
 
 // Server-side in-memory cache for external barcode lookups
 interface CachedBarcodeData {
@@ -192,6 +192,9 @@ async function fetchExternalBarcodeData(barcode: string) {
 
 export async function GET(request: Request) {
   try {
+    const { auth, errorResponse } = await requireAuth(request);
+    if (errorResponse) return errorResponse;
+
     const { searchParams } = new URL(request.url);
     const barcode = searchParams.get("code");
     if (!barcode || !barcode.trim()) {
@@ -199,13 +202,37 @@ export async function GET(request: Request) {
     }
 
     const cleanBarcode = barcode.trim();
-    console.log("[BARCODE] Product lookup started");
-    console.log(`[BARCODE] Lookup query: ${cleanBarcode}`);
 
     // 1. Check local Avencia database first
-    const localProduct = await getProductByBarcode(cleanBarcode, DEFAULT_BUSINESS_ID);
+    const localProduct = await getProductByBarcode(cleanBarcode, auth!.businessId);
     if (localProduct) {
-      console.log(`[BARCODE] Product found: true (Local: ${localProduct.name})`);
+      if (auth!.user.role === "WORKER") {
+        const p = localProduct as any;
+        const sanitized = {
+          id: p.id,
+          name: p.name,
+          barcode: p.barcode,
+          sku: p.sku,
+          description: p.description,
+          category: p.category,
+          brand: p.brand,
+          size: p.size,
+          sellingPrice: p.sellingPrice,
+          sellingPriceNum: p.sellingPriceNum,
+          remainingStock: p.remainingStock,
+          lowStockThreshold: p.lowStockThreshold,
+          isLowStock: p.isLowStock,
+          isActive: p.isActive,
+          // defaultCostPrice, defaultCostPriceNum, and batchItems unitCost redacted for WORKER
+        };
+        return NextResponse.json({
+          success: true,
+          source: "local",
+          data: serializePlainObject(sanitized),
+          message: `Product found: ${localProduct.name}`,
+        });
+      }
+
       return NextResponse.json({
         success: true,
         source: "local",

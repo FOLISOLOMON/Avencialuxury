@@ -193,9 +193,38 @@ export async function toggleBatchStatus(batchId: string, newStatus: BatchStatus)
   });
 }
 
-export async function closeBatch(batchId: string) {
+export async function closeBatch(batchId: string, businessId?: string) {
+  const existing = await prisma.batch.findFirst({
+    where: {
+      id: batchId,
+      ...(businessId ? { businessId } : {}),
+    },
+    include: {
+      batchItems: true,
+    },
+  });
+
+  if (!existing) {
+    throw new Error("Batch not found");
+  }
+
+  if (existing.status === "COMPLETED") {
+    return existing;
+  }
+
+  const totalRemaining = existing.batchItems.reduce(
+    (sum, item) => sum + item.quantityRemaining,
+    0
+  );
+
+  if (totalRemaining > 0) {
+    throw new Error(
+      `Cannot close batch #${existing.reference} while ${totalRemaining} sellable unit(s) remain in stock. Adjust or transfer remaining stock first, or wait until the batch sells out.`
+    );
+  }
+
   const updated = await prisma.batch.update({
-    where: { id: batchId },
+    where: { id: existing.id },
     data: { status: "COMPLETED" },
   });
 
@@ -307,8 +336,14 @@ export async function syncBatchStatus(
       }
     }
 
-    // If totalRemaining > 0 and batch is COMPLETED, preserve COMPLETED status
-    // (closed for additions, but remaining stock will continue to be consumed by FIFO).
+    // If totalRemaining > 0 and batch was COMPLETED (e.g. after sale void or stock return),
+    // reactivate batch so restored stock is visible and sellable across all screens.
+    if (totalRemaining > 0 && batch.status === "COMPLETED") {
+      return await tx.batch.update({
+        where: { id: batchId },
+        data: { status: "ACTIVE" },
+      });
+    }
   }
 
   return batch;

@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { sendOrQueueWhatsAppMessage } from "@/lib/services/whatsapp";
-import { DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
+import { requireAuth } from "@/lib/auth/session";
 
 export async function POST(request: Request) {
   try {
+    const { auth, errorResponse } = await requireAuth(request);
+    if (errorResponse) return errorResponse;
+
     const body = await request.json();
     if (!body || typeof body !== "object") {
       return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
@@ -12,7 +15,7 @@ export async function POST(request: Request) {
     const { customerId, messageType, phone, customMessage, forceSend } = body;
 
     const result = await sendOrQueueWhatsAppMessage({
-      businessId: DEFAULT_BUSINESS_ID,
+      businessId: auth!.businessId,
       customerId: customerId ? String(customerId).trim() : null,
       messageType: messageType || "PAYMENT_REMINDER",
       phone: phone ? String(phone).trim() : null,

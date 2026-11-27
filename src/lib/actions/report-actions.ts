@@ -9,6 +9,7 @@ import {
   getProfitReport,
   ReportFilter,
 } from "@/lib/services/reports";
+import { requireServerActionAuth } from "@/lib/auth/session";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -17,13 +18,13 @@ export type ActionResponse<T = any> = {
 };
 
 export async function getSalesReportAction(
-  businessId: string,
+  businessId?: string,
   filter?: ReportFilter
 ): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedFilter = filter ? reportDateFilterSchema.parse(filter) : undefined;
-    const report = await getSalesReport(businessId, validatedFilter);
+    const report = await getSalesReport(auth.businessId, validatedFilter);
     return { success: true, data: report };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to generate sales report" };
@@ -31,13 +32,13 @@ export async function getSalesReportAction(
 }
 
 export async function getProductReportAction(
-  businessId: string,
+  businessId?: string,
   filter?: ReportFilter
 ): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedFilter = filter ? reportDateFilterSchema.parse(filter) : undefined;
-    const report = await getProductReport(businessId, validatedFilter);
+    const report = await getProductReport(auth.businessId, validatedFilter);
     return { success: true, data: report };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to generate product report" };
@@ -45,13 +46,13 @@ export async function getProductReportAction(
 }
 
 export async function getBatchReportAction(
-  businessId: string,
+  businessId?: string,
   filter?: ReportFilter
 ): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedFilter = filter ? reportDateFilterSchema.parse(filter) : undefined;
-    const report = await getBatchReport(businessId, validatedFilter);
+    const report = await getBatchReport(auth.businessId, validatedFilter);
     return { success: true, data: report };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to generate batch report" };
@@ -59,13 +60,13 @@ export async function getBatchReportAction(
 }
 
 export async function getExpenseReportAction(
-  businessId: string,
+  businessId?: string,
   filter?: ReportFilter
 ): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedFilter = filter ? reportDateFilterSchema.parse(filter) : undefined;
-    const report = await getExpenseReport(businessId, validatedFilter);
+    const report = await getExpenseReport(auth.businessId, validatedFilter);
     return { success: true, data: report };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to generate expense report" };
@@ -73,13 +74,13 @@ export async function getExpenseReportAction(
 }
 
 export async function getProfitReportAction(
-  businessId: string,
+  businessId?: string,
   filter?: ReportFilter
 ): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedFilter = filter ? reportDateFilterSchema.parse(filter) : undefined;
-    const report = await getProfitReport(businessId, validatedFilter);
+    const report = await getProfitReport(auth.businessId, validatedFilter);
     return { success: true, data: report };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to generate profit report" };

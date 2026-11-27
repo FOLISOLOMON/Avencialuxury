@@ -8,7 +8,16 @@ import { Button } from "@/components/ui/Button";
 
 export function SyncStatusBadge() {
   const { state, pendingCount, lastSyncedAt, triggerSync } = useSyncStatus();
-  const { pendingSales, pendingCustomers } = usePendingQueue();
+  const {
+    pendingSales,
+    pendingCustomers,
+    pendingDebtPayments,
+    retryFailedSale,
+    discardPendingSale,
+    retryFailedDebt,
+    discardPendingDebt,
+    discardPendingCustomer,
+  } = usePendingQueue();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -146,40 +155,157 @@ export function SyncStatusBadge() {
                 </Button>
               </div>
             ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto">
+              <div className="space-y-2 max-h-64 overflow-y-auto">
                 {pendingCustomers.map((c) => (
                   <div
                     key={c.offlineId}
-                    className="p-3 rounded-lg bg-card/60 border border-amber-500/30 flex items-center justify-between"
+                    className="p-3 rounded-lg bg-card/60 border border-amber-500/30 space-y-2"
                   >
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">
-                        Customer: {c.name}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">{c.phone || "No phone"}</p>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Customer: {c.name}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">{c.phone || "No phone"}</p>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                          c.status === "failed"
+                            ? "bg-red-500/20 text-red-400"
+                            : "bg-amber-500/20 text-amber-300"
+                        }`}
+                      >
+                        {c.status === "failed" ? "Sync failed" : "Waiting to sync"}
+                      </span>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-medium">
-                      Waiting to sync
-                    </span>
+                    {c.errorMessage && (
+                      <div className="text-[11px] text-red-400 bg-red-500/10 p-2 rounded flex items-center justify-between gap-2">
+                        <span>{c.errorMessage}</span>
+                        <button
+                          type="button"
+                          onClick={() => discardPendingCustomer(c.offlineId)}
+                          className="underline font-semibold shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
 
                 {pendingSales.map((s) => (
                   <div
                     key={s.offlineId}
-                    className="p-3 rounded-lg bg-card/60 border border-amber-500/30 flex items-center justify-between"
+                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
+                      s.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
+                    }`}
                   >
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">
-                        Sale: GH₵{s.totalAmount.toFixed(2)}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {s.items.length} item(s) • {s.paymentMethod}
-                      </p>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Sale: GH₵{s.totalAmount.toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {s.items.length} item(s) • {s.paymentMethod}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                          s.status === "failed"
+                            ? "bg-red-500/20 text-red-400"
+                            : "bg-amber-500/20 text-amber-300"
+                        }`}
+                      >
+                        {s.status === "failed" ? "Needs attention" : "Waiting to sync"}
+                      </span>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-medium">
-                      Waiting to sync
-                    </span>
+
+                    {s.status === "failed" && (
+                      <div className="p-2 rounded bg-red-500/10 border border-red-500/20 space-y-2">
+                        <p className="text-[11px] text-red-400">
+                          {s.errorMessage || "Failed to sync with server."}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => retryFailedSale(s)}
+                            disabled={state === "offline" || syncing}
+                            className="h-7 text-[11px] px-2.5"
+                          >
+                            Retry Sale
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => discardPendingSale(s.offlineId)}
+                            className="h-7 text-[11px] px-2.5 text-red-400 border-red-500/30"
+                          >
+                            Discard Failed Sale
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {pendingDebtPayments.map((d) => (
+                  <div
+                    key={d.offlineId}
+                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
+                      d.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Debt Payment: GH₵{d.amount.toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {d.customerName || "Customer"} • {d.paymentMethod}
+                        </p>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                          d.status === "failed"
+                            ? "bg-red-500/20 text-red-400"
+                            : "bg-amber-500/20 text-amber-300"
+                        }`}
+                      >
+                        {d.status === "failed" ? "Needs attention" : "Waiting to sync"}
+                      </span>
+                    </div>
+
+                    {d.status === "failed" && (
+                      <div className="p-2 rounded bg-red-500/10 border border-red-500/20 space-y-2">
+                        <p className="text-[11px] text-red-400">
+                          {d.errorMessage || "Failed to sync debt payment."}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => retryFailedDebt(d)}
+                            disabled={state === "offline" || syncing}
+                            className="h-7 text-[11px] px-2.5"
+                          >
+                            Retry Payment
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => discardPendingDebt(d.offlineId)}
+                            className="h-7 text-[11px] px-2.5 text-red-400 border-red-500/30"
+                          >
+                            Discard Failed Payment
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

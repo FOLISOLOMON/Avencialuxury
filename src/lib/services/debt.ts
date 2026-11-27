@@ -5,6 +5,36 @@ import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
 
+export interface ReverseDebtPaymentInput {
+  businessId: string;
+  paymentId: string;
+  reviewerId?: string | null;
+  reason: string;
+}
+
+export function isDebtPaymentReversed(dp: {
+  amount?: Prisma.Decimal | number | null;
+  notes?: string | null;
+  allocationBreakdown?: any;
+}): boolean {
+  const numAmt =
+    typeof dp.amount === "number"
+      ? dp.amount
+      : dp.amount && typeof (dp.amount as any).toNumber === "function"
+      ? (dp.amount as any).toNumber()
+      : Number(dp.amount || 0);
+  if (numAmt <= 0) return true;
+  if (dp.notes && dp.notes.includes("[REVERSED")) return true;
+  if (
+    dp.allocationBreakdown &&
+    !Array.isArray(dp.allocationBreakdown) &&
+    dp.allocationBreakdown.reversed === true
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export interface RecordDebtPaymentInput {
   businessId: string;
   collectorId?: string | null;
@@ -120,12 +150,24 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
   }
 
   // 1. Idempotency Check: Return existing payment if idempotencyKey was already processed
-  if (idempotencyKey) {
+  const cleanIdempotencyKey = idempotencyKey && idempotencyKey.trim() ? idempotencyKey.trim() : null;
+  if (cleanIdempotencyKey) {
     const existingPayment = await prisma.debtPayment.findUnique({
-      where: { idempotencyKey },
+      where: { idempotencyKey: cleanIdempotencyKey },
+      include: {
+        customer: true,
+        collector: { select: { id: true, name: true, email: true } },
+      },
     });
     if (existingPayment) {
-      return existingPayment;
+      return {
+        debtPayment: existingPayment,
+        allocationBreakdown: Array.isArray(existingPayment.allocationBreakdown)
+          ? existingPayment.allocationBreakdown
+          : [],
+        previousBalance: 0,
+        isIdempotentReplay: true,
+      };
     }
   }
 
@@ -142,6 +184,32 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
   // 2. Interactive Database Transaction with Concurrency Control
   const result = await prisma.$transaction(
     async (tx) => {
+      if (cleanIdempotencyKey) {
+        try {
+          const lockKey = `debt_idemp:${businessId}:${cleanIdempotencyKey}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        } catch {
+          // Ignore advisory lock if running on mock adapter
+        }
+
+        const existingInTx = await tx.debtPayment.findUnique({
+          where: { idempotencyKey: cleanIdempotencyKey },
+          include: {
+            customer: true,
+            collector: { select: { id: true, name: true, email: true } },
+          },
+        });
+        if (existingInTx) {
+          return {
+            debtPayment: existingInTx,
+            allocationBreakdown: Array.isArray(existingInTx.allocationBreakdown)
+              ? (existingInTx.allocationBreakdown as any)
+              : [],
+            previousBalance: 0,
+            isIdempotentReplay: true,
+          };
+        }
+      }
       // Re-fetch all unpaid/partial sales inside the transaction
       const unpaidSales = await tx.sale.findMany({
         where: {
@@ -229,7 +297,7 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           saleId: saleId || null,
           amount: new Prisma.Decimal(cleanAmount),
           paymentMethod,
-          idempotencyKey: idempotencyKey || null,
+          idempotencyKey: cleanIdempotencyKey,
           allocationBreakdown: allocationBreakdown as any,
           notes: notes || `Debt repayment from ${customer.name}`,
         },
@@ -239,10 +307,14 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
         },
       });
 
-      return { debtPayment, allocationBreakdown, previousBalance: totalOutstanding };
+      return { debtPayment, allocationBreakdown, previousBalance: totalOutstanding, isIdempotentReplay: false };
     },
     { maxWait: 10000, timeout: 20000 }
   );
+
+  if (result.isIdempotentReplay) {
+    return result;
+  }
 
   const activeSalesAfter = await prisma.sale.findMany({
     where: { businessId, customerId, status: { notIn: ["VOIDED", "REFUNDED"] } },
@@ -333,6 +405,218 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
   }
 
   return result;
+}
+
+/**
+ * Auditable Owner-Only Debt Payment Reversal.
+ *
+ * Atomically restores `amountPaid`, `balanceDue`, `paymentStatus`, and `status` across all
+ * affected sales (single-sale or multi-sale FIFO), preserves the historical DebtPayment record
+ * with amount = 0 and a complete reversal snapshot in `allocationBreakdown` and `notes`,
+ * prevents repeated reversals, blocks reversal if already locked in a BankDeposit allocation,
+ * and records an immutable AuditLog entry.
+ */
+export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.paymentId || !input.paymentId.trim()) {
+    throw new Error("Debt payment ID is required");
+  }
+  if (!input.reason || !input.reason.trim()) {
+    throw new Error("A reversal reason is required for financial accountability");
+  }
+
+  const cleanReason = input.reason.trim();
+
+  const reversalResult = await prisma.$transaction(
+    async (tx) => {
+      const payment = await tx.debtPayment.findFirst({
+        where: {
+          id: input.paymentId.trim(),
+          businessId: input.businessId,
+        },
+        include: {
+          customer: true,
+        },
+      });
+
+      if (!payment) {
+        throw new Error("Debt payment record not found");
+      }
+
+      if (isDebtPaymentReversed(payment)) {
+        throw new Error("This debt payment has already been reversed");
+      }
+
+      // Check if this debt payment was already allocated to a recorded BankDeposit
+      try {
+        const depositAllocs = await (tx as any).depositAllocation.count({
+          where: {
+            businessId: input.businessId,
+            collectionType: "DEBT_PAYMENT",
+            collectionId: payment.id,
+          },
+        });
+        if (depositAllocs > 0) {
+          throw new Error(
+            "Cannot reverse this debt payment because its funds have already been allocated to a recorded Bank Deposit."
+          );
+        }
+      } catch (err: any) {
+        if (err?.message?.includes("recorded Bank Deposit")) {
+          throw err;
+        }
+        // Ignore if DepositAllocation table is not present
+      }
+
+      const originalAmount = payment.amount.toNumber();
+      const rawBreakdown = payment.allocationBreakdown;
+      const allocationsToReverse: Array<{ saleId: string; amountApplied: number }> = [];
+
+      if (Array.isArray(rawBreakdown) && rawBreakdown.length > 0) {
+        for (const entry of rawBreakdown as any[]) {
+          if (entry && entry.saleId && Number(entry.amountApplied) > 0) {
+            allocationsToReverse.push({
+              saleId: String(entry.saleId),
+              amountApplied: Math.round(Number(entry.amountApplied) * 100) / 100,
+            });
+          }
+        }
+      } else if (payment.saleId) {
+        allocationsToReverse.push({
+          saleId: payment.saleId,
+          amountApplied: originalAmount,
+        });
+      } else {
+        // Fallback if legacy record had neither saleId nor breakdown:
+        // reverse against most recently paid customer sales
+        const customerSales = await tx.sale.findMany({
+          where: {
+            businessId: input.businessId,
+            customerId: payment.customerId,
+            status: { notIn: ["VOIDED", "REFUNDED"] },
+            amountPaid: { gt: 0 },
+          },
+          orderBy: { saleDate: "desc" },
+        });
+
+        let rem = originalAmount;
+        for (const s of customerSales) {
+          if (rem <= 0) break;
+          const paid = s.amountPaid.toNumber();
+          const rev = Math.min(rem, paid);
+          if (rev > 0) {
+            allocationsToReverse.push({ saleId: s.id, amountApplied: rev });
+            rem = Math.round((rem - rev) * 100) / 100;
+          }
+        }
+      }
+
+      const restoredSales: Array<{
+        saleId: string;
+        amountReversed: number;
+        previousBalanceDue: number;
+        restoredBalanceDue: number;
+      }> = [];
+
+      for (const item of allocationsToReverse) {
+        const sale = await tx.sale.findFirst({
+          where: { id: item.saleId, businessId: input.businessId },
+        });
+        if (!sale) continue;
+
+        const currentPaid = sale.amountPaid.toNumber();
+        const currentBalance = sale.balanceDue.toNumber();
+        const totalSaleAmount = sale.totalAmount.toNumber();
+
+        const newPaid = Math.max(0, Math.round((currentPaid - item.amountApplied) * 100) / 100);
+        const newBalance = Math.max(0, Math.round((totalSaleAmount - newPaid) * 100) / 100);
+
+        const newPaymentStatus: PaymentStatus =
+          newBalance === 0
+            ? PaymentStatus.PAID
+            : newPaid > 0
+            ? PaymentStatus.PARTIAL
+            : PaymentStatus.UNPAID;
+
+        const newSaleStatus =
+          sale.status === "VOIDED" || sale.status === "REFUNDED"
+            ? sale.status
+            : newBalance === 0
+            ? "COMPLETED"
+            : newPaid > 0
+            ? "PARTIAL"
+            : "UNPAID";
+
+        await tx.sale.update({
+          where: { id: sale.id },
+          data: {
+            amountPaid: new Prisma.Decimal(newPaid),
+            balanceDue: new Prisma.Decimal(newBalance),
+            paymentStatus: newPaymentStatus,
+            status: newSaleStatus,
+          },
+        });
+
+        restoredSales.push({
+          saleId: sale.id,
+          amountReversed: item.amountApplied,
+          previousBalanceDue: currentBalance,
+          restoredBalanceDue: newBalance,
+        });
+      }
+
+      const reversalMetadata = {
+        reversed: true,
+        originalAmount,
+        reversedAt: new Date().toISOString(),
+        reversedById: input.reviewerId || null,
+        reversalReason: cleanReason,
+        originalAllocations: allocationsToReverse,
+        restoredSales,
+      };
+
+      const reversalStamp = `[REVERSED ${new Date().toISOString().slice(0, 10)}: ${cleanReason} | Original: GH₵${originalAmount.toFixed(2)}]`;
+      const updatedNotes = `${reversalStamp} ${payment.notes || ""}`.trim();
+
+      const updatedPayment = await tx.debtPayment.update({
+        where: { id: payment.id },
+        data: {
+          amount: new Prisma.Decimal(0),
+          allocationBreakdown: reversalMetadata as any,
+          notes: updatedNotes,
+        },
+        include: {
+          customer: true,
+          collector: { select: { id: true, name: true, email: true } },
+        },
+      });
+
+      return {
+        debtPayment: updatedPayment,
+        originalAmount,
+        restoredSales,
+      };
+    },
+    { maxWait: 10000, timeout: 20000 }
+  );
+
+  await logAudit({
+    businessId: input.businessId,
+    userId: input.reviewerId || null,
+    action: "DEBT_PAYMENT_REVERSED",
+    entityType: "DEBT_PAYMENT",
+    entityId: reversalResult.debtPayment.id,
+    details: {
+      customerId: reversalResult.debtPayment.customerId,
+      customerName: reversalResult.debtPayment.customer.name,
+      originalAmount: reversalResult.originalAmount,
+      reason: cleanReason,
+      restoredSales: reversalResult.restoredSales,
+    },
+  });
+
+  return reversalResult;
 }
 
 export async function getDebtorsList(businessId: string) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import {
   runDailySummary,
   runWeeklySummary,
@@ -9,30 +10,34 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function safeCompareSecret(candidate: string, expected: string): boolean {
+  const candidateBuf = Buffer.from(candidate, "utf-8");
+  const expectedBuf = Buffer.from(expected, "utf-8");
+  if (candidateBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(candidateBuf, expectedBuf);
+}
+
 /**
  * Validate incoming request authorization against CRON_SECRET.
- * Ensures the privileged scheduler endpoint cannot be publicly triggered without permission.
+ * Fails closed when CRON_SECRET is missing and never trusts spoofable headers.
  */
 function verifyCronAuth(req: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET;
+  const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret) {
-    // If not set in environment, only allow in development
-    return process.env.NODE_ENV !== "production";
+    return false;
   }
 
   const authHeader = req.headers.get("authorization");
-  if (authHeader) {
+  if (authHeader && /^Bearer\s+/i.test(authHeader)) {
     const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (token === cronSecret) return true;
+    if (token && safeCompareSecret(token, cronSecret)) return true;
   }
 
   const { searchParams } = new URL(req.url);
-  const querySecret = searchParams.get("secret");
-  if (querySecret && querySecret === cronSecret) return true;
-
-  // Also check Vercel Cron header if running on Vercel
-  const vercelCronHeader = req.headers.get("x-vercel-cron");
-  if (vercelCronHeader) return true;
+  const querySecret = searchParams.get("secret")?.trim();
+  if (querySecret && safeCompareSecret(querySecret, cronSecret)) return true;
 
   return false;
 }

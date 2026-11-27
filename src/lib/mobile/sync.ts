@@ -22,6 +22,8 @@ type SyncListener = (status: {
   message?: string;
 }) => void;
 
+const MAX_AUTO_RETRIES = 3;
+
 class MobileSyncManager {
   private isSyncing = false;
   private listeners: Set<SyncListener> = new Set();
@@ -118,11 +120,22 @@ class MobileSyncManager {
     this.notify("Sync in progress...");
 
     try {
+      const isAutoTrigger =
+        triggerSource === "Periodic sync" || triggerSource === "Connection restored";
+
       // 1. Process Pending Customers first
       const pendingCustomers = await getPendingCustomers();
       const customerIdMapping: Record<string, string> = {};
 
       for (const pendingCust of pendingCustomers) {
+        if (
+          isAutoTrigger &&
+          pendingCust.status === "failed" &&
+          (pendingCust.retryCount || 0) >= MAX_AUTO_RETRIES
+        ) {
+          continue;
+        }
+
         try {
           const res = await fetch("/api/customers", {
             method: "POST",
@@ -156,6 +169,14 @@ class MobileSyncManager {
       // 2. Process Pending Sales
       const pendingSales = await getPendingSales();
       for (const pendingSale of pendingSales) {
+        if (
+          isAutoTrigger &&
+          pendingSale.status === "failed" &&
+          (pendingSale.retryCount || 0) >= MAX_AUTO_RETRIES
+        ) {
+          continue;
+        }
+
         try {
           // Remap customer ID if customer was created offline
           let actualCustomerId = pendingSale.customerId;
@@ -170,6 +191,7 @@ class MobileSyncManager {
               "X-Offline-Idempotency-Key": pendingSale.offlineId,
             },
             body: JSON.stringify({
+              idempotencyKey: pendingSale.offlineId,
               customerId: actualCustomerId || undefined,
               saleDate: pendingSale.saleDate,
               dueDate: pendingSale.dueDate || undefined,
@@ -191,13 +213,18 @@ class MobileSyncManager {
           } else {
             console.error("Sale sync rejected by backend:", json.error);
             pendingSale.status = "failed";
-            pendingSale.retryCount = (pendingSale.retryCount || 0) + 1;
+            // If 4xx client validation error (e.g. insufficient stock), cap auto-retries immediately so it awaits user inspection
+            const isValidationRejection = res.status >= 400 && res.status < 500;
+            pendingSale.retryCount = isValidationRejection
+              ? MAX_AUTO_RETRIES
+              : (pendingSale.retryCount || 0) + 1;
             pendingSale.errorMessage = json.error || "Server rejected sale";
             await updatePendingSale(pendingSale);
           }
         } catch (saleErr: any) {
           console.error("Sale sync network failure:", saleErr);
           pendingSale.status = "failed";
+          pendingSale.retryCount = (pendingSale.retryCount || 0) + 1;
           pendingSale.errorMessage = saleErr.message || "Network error";
           await updatePendingSale(pendingSale);
         }
@@ -206,6 +233,14 @@ class MobileSyncManager {
       // 3. Process Pending Debt Payments
       const pendingDebts = await getPendingDebtPayments();
       for (const pendingDebt of pendingDebts) {
+        if (
+          isAutoTrigger &&
+          pendingDebt.status === "failed" &&
+          (pendingDebt.retryCount || 0) >= MAX_AUTO_RETRIES
+        ) {
+          continue;
+        }
+
         try {
           let actualCustomerId = pendingDebt.customerId;
           if (actualCustomerId && customerIdMapping[actualCustomerId]) {
@@ -214,8 +249,12 @@ class MobileSyncManager {
 
           const res = await fetch("/api/debt", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "X-Idempotency-Key": pendingDebt.offlineId,
+            },
             body: JSON.stringify({
+              idempotencyKey: pendingDebt.offlineId,
               customerId: actualCustomerId,
               amount: pendingDebt.amount,
               paymentMethod: pendingDebt.paymentMethod,
@@ -229,13 +268,17 @@ class MobileSyncManager {
           } else {
             console.error("Debt payment sync rejected:", json.error);
             pendingDebt.status = "failed";
-            pendingDebt.retryCount = (pendingDebt.retryCount || 0) + 1;
+            const isValidationRejection = res.status >= 400 && res.status < 500;
+            pendingDebt.retryCount = isValidationRejection
+              ? MAX_AUTO_RETRIES
+              : (pendingDebt.retryCount || 0) + 1;
             pendingDebt.errorMessage = json.error || "Server rejected debt payment";
             await updatePendingDebtPayment(pendingDebt);
           }
         } catch (debtErr: any) {
           console.error("Debt payment sync failure:", debtErr);
           pendingDebt.status = "failed";
+          pendingDebt.retryCount = (pendingDebt.retryCount || 0) + 1;
           pendingDebt.errorMessage = debtErr.message || "Network error";
           await updatePendingDebtPayment(pendingDebt);
         }

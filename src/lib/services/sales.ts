@@ -41,7 +41,14 @@ export interface CreateSaleInput {
   paymentMethod?: PaymentMethod | string | null;
   amountPaid?: number | null;
   notes?: string | null;
+  idempotencyKey?: string | null;
   items: SaleProductInput[];
+}
+
+function buildIdempotencyMarker(idempotencyKey?: string | null): string | null {
+  if (!idempotencyKey || typeof idempotencyKey !== "string") return null;
+  const clean = idempotencyKey.trim().slice(0, 128);
+  return clean ? `[idemp:${clean}]` : null;
 }
 
 export async function createSale(input: CreateSaleInput) {
@@ -51,9 +58,54 @@ export async function createSale(input: CreateSaleInput) {
     throw new Error("A sale must contain at least one item");
   }
 
+  const idempMarker = buildIdempotencyMarker(input.idempotencyKey);
+
+  // Fast pre-transaction idempotency check
+  if (idempMarker) {
+    const existingSale = await prisma.sale.findFirst({
+      where: {
+        businessId: input.businessId,
+        notes: { contains: idempMarker },
+      },
+      include: {
+        customer: true,
+        creator: { select: { id: true, name: true, email: true } },
+        saleItems: { include: { product: true, batch: true } },
+      },
+    });
+    if (existingSale) {
+      return existingSale;
+    }
+  }
+
   // Interactive transaction with extended 20-second timeout for cloud database resilience
   const createdSale = await prisma.$transaction(
     async (tx) => {
+      // Concurrency-safe idempotency check inside transaction
+      if (idempMarker) {
+        try {
+          const lockKey = `sale_idemp:${input.businessId}:${idempMarker}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        } catch {
+          // Ignore advisory lock if running on mock/non-PG test adapter
+        }
+
+        const existingInTx = await tx.sale.findFirst({
+          where: {
+            businessId: input.businessId,
+            notes: { contains: idempMarker },
+          },
+          include: {
+            customer: true,
+            creator: { select: { id: true, name: true, email: true } },
+            saleItems: { include: { product: true, batch: true } },
+          },
+        });
+        if (existingInTx) {
+          return existingInTx;
+        }
+      }
+
       const saleItemAllocations: Array<{
         productId: string;
         batchId: string;
@@ -85,7 +137,7 @@ export async function createSale(input: CreateSaleInput) {
             quantityRemaining: { gt: 0 },
             batch: {
               businessId: input.businessId,
-              status: { not: "ARCHIVED" },
+              status: "ACTIVE",
             },
           },
           include: {
@@ -112,6 +164,17 @@ export async function createSale(input: CreateSaleInput) {
         }));
 
         const fifoResult = allocateStockFIFO(fifoBatches, item.quantity);
+
+        if (!fifoResult.isFullyAllocated) {
+          const product = await tx.product.findUnique({
+            where: { id: item.productId },
+            select: { name: true },
+          });
+          const productName = product?.name || item.productId;
+          throw new Error(
+            `Insufficient stock for "${productName}". Available: ${fifoResult.totalQuantityAllocated}, Requested: ${item.quantity}.`
+          );
+        }
 
         for (const alloc of fifoResult.allocations) {
           const matchingBatchItem = activeBatchItems.find((bi) => bi.batchId === alloc.batchId);
@@ -147,77 +210,6 @@ export async function createSale(input: CreateSaleInput) {
             });
           }
         }
-
-        // If FIFO was not fully allocated (e.g. newly added product or extra store inventory),
-        // gracefully allocate remainder using an auto-inventory batch so POS / mobile sales never fail:
-        if (!fifoResult.isFullyAllocated) {
-          const shortage = item.quantity - fifoResult.totalQuantityAllocated;
-          if (shortage > 0) {
-            let autoBatch = await tx.batch.findFirst({
-              where: { businessId: input.businessId, status: "ACTIVE" },
-              orderBy: { createdAt: "desc" },
-            });
-
-            if (!autoBatch) {
-              autoBatch = await tx.batch.create({
-                data: {
-                  businessId: input.businessId,
-                  reference: `BATCH-DIRECT-${new Date().getFullYear()}`,
-                  purchaseDate: new Date(),
-                  status: "ACTIVE",
-                  purchaseCost: new Prisma.Decimal(0),
-                  additionalCosts: new Prisma.Decimal(0),
-                  totalInvestment: new Prisma.Decimal(0),
-                  notes: "Auto-generated batch for direct perfume inventory",
-                },
-              });
-            }
-
-            const product = await tx.product.findUnique({ where: { id: item.productId } });
-            const unitCost = product ? product.defaultCostPrice.toNumber() : 0;
-
-            let autoBatchItem = await tx.batchItem.findFirst({
-              where: { batchId: autoBatch.id, productId: item.productId },
-            });
-
-            if (!autoBatchItem) {
-              autoBatchItem = await tx.batchItem.create({
-                data: {
-                  batchId: autoBatch.id,
-                  productId: item.productId,
-                  quantityPurchased: shortage,
-                  quantityRemaining: 0,
-                  unitCost: new Prisma.Decimal(unitCost),
-                  totalCost: new Prisma.Decimal(shortage * unitCost),
-                },
-              });
-            }
-
-            const revenue = Math.round(shortage * item.unitPrice * 100) / 100;
-            const cost = Math.round(shortage * unitCost * 100) / 100;
-            const profit = Math.round((revenue - cost) * 100) / 100;
-
-            grandTotalRevenue += revenue;
-            grandTotalCost += cost;
-
-            saleItemAllocations.push({
-              productId: item.productId,
-              batchId: autoBatch.id,
-              quantity: shortage,
-              unitPrice: item.unitPrice,
-              unitCost,
-              revenue,
-              cost,
-              profit,
-            });
-
-            inventoryTxns.push({
-              productId: item.productId,
-              batchId: autoBatch.id,
-              quantity: shortage,
-            });
-          }
-        }
       }
 
       const discount = Math.round((input.discount || 0) * 100) / 100;
@@ -249,6 +241,11 @@ export async function createSale(input: CreateSaleInput) {
         saleStatus = amountPaid > 0 ? "PARTIAL" : "UNPAID";
       }
 
+      const baseNote = input.notes?.trim() || "";
+      const finalNote = idempMarker
+        ? `${baseNote} ${idempMarker}`.trim()
+        : baseNote || null;
+
       // 1. Create Sale Record
       const sale = await tx.sale.create({
         data: {
@@ -267,7 +264,7 @@ export async function createSale(input: CreateSaleInput) {
           status: saleStatus,
           amountPaid: new Prisma.Decimal(amountPaid),
           balanceDue: new Prisma.Decimal(balanceDue),
-          notes: input.notes?.trim() || null,
+          notes: finalNote,
           saleItems: {
             create: saleItemAllocations.map((sa) => ({
               productId: sa.productId,
@@ -295,19 +292,28 @@ export async function createSale(input: CreateSaleInput) {
         },
       });
 
-      // 2. Perform Batch Deductions Concurrently
-      await Promise.all(
-        batchDeductions.map((d) =>
-          tx.batchItem.update({
-            where: { id: d.batchItemId },
-            data: {
-              quantityRemaining: {
-                decrement: d.deductQuantity,
-              },
+      // 2. Perform Atomic Batch Deductions with Non-Negative Stock Guard
+      for (const d of batchDeductions) {
+        const updated = await tx.batchItem.updateMany({
+          where: {
+            id: d.batchItemId,
+            quantityRemaining: {
+              gte: d.deductQuantity,
             },
-          })
-        )
-      );
+          },
+          data: {
+            quantityRemaining: {
+              decrement: d.deductQuantity,
+            },
+          },
+        });
+
+        if (updated.count === 0) {
+          throw new Error(
+            "Concurrent stock conflict: Available stock changed during checkout. Please review cart quantities and try again."
+          );
+        }
+      }
 
       // 3. Log Inventory Transactions Concurrently
       await Promise.all(
@@ -446,9 +452,60 @@ export async function createSale(input: CreateSaleInput) {
   return createdSale;
 }
 
-export async function voidSale(saleId: string, reason?: string) {
-  const sale = await prisma.sale.findUnique({
-    where: { id: saleId },
+/**
+ * Checks whether a sale has any active (non-reversed) DebtPayment allocations.
+ * Checks both direct `saleId` linkage and multi-sale `allocationBreakdown` JSON.
+ */
+async function hasActiveDebtPaymentsForSale(
+  txOrPrisma: Prisma.TransactionClient | typeof prisma,
+  businessId: string,
+  saleId: string,
+  customerId?: string | null
+): Promise<boolean> {
+  const whereClause: Prisma.DebtPaymentWhereInput = {
+    businessId,
+    ...(customerId ? { customerId } : {}),
+  };
+
+  const payments = await txOrPrisma.debtPayment.findMany({
+    where: whereClause,
+    select: {
+      id: true,
+      saleId: true,
+      amount: true,
+      notes: true,
+      allocationBreakdown: true,
+    },
+  });
+
+  for (const dp of payments) {
+    if (dp.amount.toNumber() <= 0) continue;
+    if (dp.notes && dp.notes.includes("[REVERSED")) continue;
+    const breakdown = dp.allocationBreakdown as any;
+    if (breakdown && !Array.isArray(breakdown) && breakdown.reversed === true) continue;
+
+    if (dp.saleId === saleId) {
+      return true;
+    }
+
+    if (Array.isArray(breakdown)) {
+      for (const entry of breakdown) {
+        if (entry && entry.saleId === saleId && Number(entry.amountApplied) > 0) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export async function voidSale(saleId: string, reason?: string, businessId?: string) {
+  const sale = await prisma.sale.findFirst({
+    where: {
+      id: saleId,
+      ...(businessId ? { businessId } : {}),
+    },
     include: {
       saleItems: true,
     },
@@ -459,6 +516,18 @@ export async function voidSale(saleId: string, reason?: string) {
   }
   if (sale.status === "VOIDED") {
     throw new Error("This sale is already voided");
+  }
+
+  const hasActiveDebts = await hasActiveDebtPaymentsForSale(
+    prisma,
+    sale.businessId,
+    sale.id,
+    sale.customerId
+  );
+  if (hasActiveDebts) {
+    throw new Error(
+      `Cannot void Sale #${sale.id.slice(-6)} because customer debt payment(s) have been collected against it. Reverse the associated debt payment(s) first to preserve cash and customer balance integrity.`
+    );
   }
 
   const updatedSale = await prisma.$transaction(
@@ -851,6 +920,18 @@ export async function reviewSaleCancellation(params: {
   const sale = request.sale;
   if (sale.status === "VOIDED") {
     throw new Error("The associated sale is already voided.");
+  }
+
+  const hasActiveDebts = await hasActiveDebtPaymentsForSale(
+    prisma,
+    sale.businessId,
+    sale.id,
+    sale.customerId
+  );
+  if (hasActiveDebts) {
+    throw new Error(
+      `Cannot approve cancellation for Sale #${sale.id.slice(-6)} while active customer debt payment(s) are allocated to it. Reverse the debt payment(s) first before approving cancellation.`
+    );
   }
 
   const result = await prisma.$transaction(

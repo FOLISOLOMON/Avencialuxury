@@ -284,3 +284,75 @@ export async function requireAuth(
     };
   }
 }
+
+/**
+ * Authoritative session and role guard for Next.js Server Actions ("use server").
+ * Validates the HTTP-only session cookie against PostgreSQL and enforces allowedRoles.
+ */
+export async function requireServerActionAuth(options?: {
+  allowedRoles?: Role[];
+}): Promise<AuthContext> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+
+  if (!token) {
+    throw new Error("Unauthorized: Please sign in.");
+  }
+
+  const payload = await verifySessionToken(token);
+  if (!payload) {
+    throw new Error("Unauthorized: Invalid or expired session.");
+  }
+
+  const dbSession = await prisma.session.findUnique({
+    where: { id: payload.sessionId },
+    include: {
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          businessId: true,
+        },
+      },
+    },
+  });
+
+  if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
+    throw new Error("Unauthorized: Session has been revoked or expired.");
+  }
+
+  const now = Date.now();
+  const lastActive = new Date(dbSession.lastActiveAt).getTime();
+  if (now - lastActive > INACTIVITY_TIMEOUT_MS) {
+    await revokeSession(dbSession.id);
+    throw new Error("Unauthorized: Session expired due to inactivity.");
+  }
+
+  const user = dbSession.user;
+  if (!user || !user.isActive) {
+    throw new Error("Forbidden: Account has been deactivated.");
+  }
+
+  if (options?.allowedRoles && !options.allowedRoles.includes(user.role)) {
+    throw new Error(
+      `Forbidden: Access requires ${options.allowedRoles.join(" or ")} privileges.`
+    );
+  }
+
+  const effectiveBusinessId = user.businessId || DEFAULT_BUSINESS_ID;
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      isActive: user.isActive,
+      businessId: effectiveBusinessId,
+    },
+    sessionId: dbSession.id,
+    businessId: effectiveBusinessId,
+  };
+}

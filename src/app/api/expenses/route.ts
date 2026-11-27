@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createExpense, getExpenses } from "@/lib/services/expenses";
+import { createExpense, getExpenses, updateExpense, voidExpense } from "@/lib/services/expenses";
 import { ExpenseCategory } from "@prisma/client";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
@@ -79,5 +79,102 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error("POST /api/expenses error:", error);
     return NextResponse.json({ success: false, error: error.message || "Failed to create expense" }, { status: 400 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const body = await request.json();
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
+    }
+
+    const { id, reason, category, description, amount, expenseDate, batchId, notes } = body;
+
+    if (!id || typeof id !== "string" || !id.trim()) {
+      return NextResponse.json({ success: false, error: "Expense ID is required" }, { status: 400 });
+    }
+
+    if (!reason || typeof reason !== "string" || !reason.trim()) {
+      return NextResponse.json({ success: false, error: "Correction reason is required" }, { status: 400 });
+    }
+
+    if (category && !VALID_EXPENSE_CATEGORIES.has(category)) {
+      return NextResponse.json({ success: false, error: "Invalid expense category" }, { status: 400 });
+    }
+
+    let parsedAmount: number | undefined = undefined;
+    if (amount !== undefined && amount !== null) {
+      parsedAmount = parseFloat(amount);
+      if (isNaN(parsedAmount) || parsedAmount <= 0) {
+        return NextResponse.json({ success: false, error: "Expense amount must be a positive number (> 0)" }, { status: 400 });
+      }
+    }
+
+    let parsedDate: Date | undefined = undefined;
+    if (expenseDate) {
+      parsedDate = new Date(expenseDate);
+      if (isNaN(parsedDate.getTime())) {
+        return NextResponse.json({ success: false, error: "Invalid expense date format" }, { status: 400 });
+      }
+    }
+
+    const updated = await updateExpense({
+      id: id.trim(),
+      businessId: auth!.businessId,
+      userId: auth!.user.id,
+      reason: reason.trim(),
+      category,
+      description: description !== undefined ? String(description).trim() : undefined,
+      amount: parsedAmount,
+      expenseDate: parsedDate,
+      batchId: batchId !== undefined ? (batchId ? String(batchId).trim() : null) : undefined,
+      notes: notes !== undefined ? (notes ? String(notes).trim() : null) : undefined,
+    });
+
+    return NextResponse.json({ success: true, data: serializePlainObject(updated) });
+  } catch (error: any) {
+    console.error("PATCH /api/expenses error:", error);
+    return NextResponse.json({ success: false, error: error.message || "Failed to update expense" }, { status: 400 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const { searchParams } = new URL(request.url);
+    let id = searchParams.get("id") || undefined;
+    let reason = searchParams.get("reason") || undefined;
+
+    if (!id || !reason) {
+      const body = await request.json().catch(() => ({}));
+      id = id || body.id;
+      reason = reason || body.reason;
+    }
+
+    if (!id || typeof id !== "string" || !id.trim()) {
+      return NextResponse.json({ success: false, error: "Expense ID is required" }, { status: 400 });
+    }
+
+    if (!reason || typeof reason !== "string" || !reason.trim()) {
+      return NextResponse.json({ success: false, error: "A void reason is required for financial accountability" }, { status: 400 });
+    }
+
+    const voided = await voidExpense({
+      id: id.trim(),
+      businessId: auth!.businessId,
+      userId: auth!.user.id,
+      reason: reason.trim(),
+    });
+
+    return NextResponse.json({ success: true, data: serializePlainObject(voided) });
+  } catch (error: any) {
+    console.error("DELETE /api/expenses error:", error);
+    return NextResponse.json({ success: false, error: error.message || "Failed to void expense" }, { status: 400 });
   }
 }

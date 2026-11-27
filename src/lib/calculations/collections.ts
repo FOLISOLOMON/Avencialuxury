@@ -155,10 +155,21 @@ export function extractCollectionItems(
     }
   });
 
-  // Calculate sum of debt payments applied per sale
+  // Calculate sum of debt payments applied per sale, excluding reversed payments and voided sales
   const debtAppliedPerSale: Record<string, number> = {};
+  const effectiveDebtPaymentAmounts: Record<string, number> = {};
 
   const validDebtPayments = debtPayments.filter((dp) => {
+    const rawAmt = roundToTwoDecimals(Number(dp.amount) || 0);
+    if (rawAmt <= 0) return false;
+    if (dp.notes && dp.notes.includes("[REVERSED")) return false;
+    if (
+      dp.allocationBreakdown &&
+      !Array.isArray(dp.allocationBreakdown) &&
+      (dp.allocationBreakdown as any).reversed === true
+    ) {
+      return false;
+    }
     // If explicitly linked to a voided sale, exclude
     if (dp.saleId && voidedSaleIds.has(dp.saleId)) return false;
     if (dp.sale && (dp.sale.status === "VOIDED" || dp.sale.status === "REFUNDED")) return false;
@@ -170,18 +181,24 @@ export function extractCollectionItems(
     if (dpAmount <= 0) continue;
 
     if (Array.isArray(dp.allocationBreakdown) && dp.allocationBreakdown.length > 0) {
+      let nonVoidedAllocatedSum = 0;
       for (const item of dp.allocationBreakdown) {
         if (item.saleId && !voidedSaleIds.has(item.saleId)) {
           const applied = roundToTwoDecimals(Number(item.amountApplied) || 0);
           debtAppliedPerSale[item.saleId] = roundToTwoDecimals(
             (debtAppliedPerSale[item.saleId] || 0) + applied
           );
+          nonVoidedAllocatedSum = roundToTwoDecimals(nonVoidedAllocatedSum + applied);
         }
       }
+      effectiveDebtPaymentAmounts[dp.id] = nonVoidedAllocatedSum;
     } else if (dp.saleId && !voidedSaleIds.has(dp.saleId)) {
       debtAppliedPerSale[dp.saleId] = roundToTwoDecimals(
         (debtAppliedPerSale[dp.saleId] || 0) + dpAmount
       );
+      effectiveDebtPaymentAmounts[dp.id] = dpAmount;
+    } else {
+      effectiveDebtPaymentAmounts[dp.id] = dpAmount;
     }
   }
 
@@ -210,9 +227,12 @@ export function extractCollectionItems(
     }
   }
 
-  // 2. Subsequent customer debt payments
+  // 2. Subsequent customer debt payments (excluding any portion tied to voided sales)
   for (const dp of validDebtPayments) {
-    const dpAmount = roundToTwoDecimals(Number(dp.amount) || 0);
+    const dpAmount =
+      effectiveDebtPaymentAmounts[dp.id] !== undefined
+        ? effectiveDebtPaymentAmounts[dp.id]
+        : roundToTwoDecimals(Number(dp.amount) || 0);
     if (dpAmount > 0) {
       items.push({
         id: dp.id,

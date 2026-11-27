@@ -96,6 +96,18 @@ export async function getCustomers(businessId: string, search?: string) {
     where,
     orderBy: { createdAt: "desc" },
     include: {
+      debtPayments: {
+        orderBy: { paymentDate: "desc" },
+        select: {
+          id: true,
+          amount: true,
+          paymentMethod: true,
+          paymentDate: true,
+          notes: true,
+          saleId: true,
+          allocationBreakdown: true,
+        },
+      },
       sales: {
         where: { status: { notIn: ["VOIDED", "REFUNDED"] } },
         orderBy: { saleDate: "desc" },
@@ -151,9 +163,15 @@ export async function getCustomers(businessId: string, search?: string) {
       })),
     }));
 
+    const formattedDebtPayments = (c.debtPayments || []).map((dp) => ({
+      ...dp,
+      amount: dp.amount.toNumber(),
+    }));
+
     return {
       ...c,
       sales: formattedSales,
+      debtPayments: formattedDebtPayments,
       totalOrders,
       totalSpend,
       totalSpent: totalSpend,
@@ -172,6 +190,18 @@ export async function getCustomerById(id: string, businessId: string) {
   const customer = await prisma.customer.findFirst({
     where: { id, businessId },
     include: {
+      debtPayments: {
+        orderBy: { paymentDate: "desc" },
+        select: {
+          id: true,
+          amount: true,
+          paymentMethod: true,
+          paymentDate: true,
+          notes: true,
+          saleId: true,
+          allocationBreakdown: true,
+        },
+      },
       sales: {
         where: { status: { notIn: ["VOIDED", "REFUNDED"] } },
         orderBy: { saleDate: "desc" },
@@ -210,6 +240,13 @@ export async function getCustomerById(id: string, businessId: string) {
 export async function updateCustomer(input: UpdateCustomerInput) {
   await ensureDefaultBusiness(input.businessId);
 
+  const existing = await prisma.customer.findFirst({
+    where: { id: input.id, businessId: input.businessId },
+  });
+  if (!existing) {
+    throw new Error("Customer not found");
+  }
+
   const data: any = {};
   if (input.name) data.name = input.name.trim();
   if (input.phone !== undefined) data.phone = input.phone?.trim() || null;
@@ -218,7 +255,7 @@ export async function updateCustomer(input: UpdateCustomerInput) {
   if (input.isActive !== undefined && input.isActive !== null) data.isActive = input.isActive;
 
   return await prisma.customer.update({
-    where: { id: input.id },
+    where: { id: existing.id },
     data,
   });
 }
@@ -226,8 +263,15 @@ export async function updateCustomer(input: UpdateCustomerInput) {
 export async function deleteCustomer(id: string, businessId: string) {
   await ensureDefaultBusiness(businessId);
 
+  const existing = await prisma.customer.findFirst({
+    where: { id, businessId },
+  });
+  if (!existing) {
+    throw new Error("Customer not found");
+  }
+
   return await prisma.customer.update({
-    where: { id },
+    where: { id: existing.id },
     data: { isActive: false },
   });
 }

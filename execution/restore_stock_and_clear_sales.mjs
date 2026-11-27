@@ -8,8 +8,14 @@
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
+const CONFIRM = process.argv.includes("--confirm");
 
 async function main() {
+  if (!CONFIRM) {
+    const count = await prisma.sale.count();
+    console.log(`DRY RUN: Found ${count} sale(s) in database. Pass --confirm to restore stock and delete sales.`);
+    return;
+  }
   console.log("Starting stock restoration and sales removal...");
 
   const sales = await prisma.sale.findMany({

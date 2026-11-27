@@ -44,7 +44,8 @@ interface Expense {
   amount: number;
   expenseDate: string;
   notes: string | null;
-  batch: { reference: string } | null;
+  batchId?: string | null;
+  batch: { id?: string; reference: string } | null;
 }
 
 const expenseCategories = [
@@ -80,6 +81,96 @@ export default function ExpensesPage() {
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().split("T")[0]);
   const [batchId, setBatchId] = useState("");
   const [notes, setNotes] = useState("");
+
+  // Edit / Void Expense Sheet State
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [editMode, setEditMode] = useState<"CORRECT" | "VOID">("CORRECT");
+  const [editCategory, setEditCategory] = useState("TRANSPORT");
+  const [editDescription, setEditDescription] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editBatchId, setEditBatchId] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const openCorrectionModal = (exp: Expense, mode: "CORRECT" | "VOID" = "CORRECT") => {
+    setEditingExpense(exp);
+    setEditMode(mode);
+    setEditCategory(exp.category);
+    setEditDescription(exp.description);
+    setEditAmount(String(exp.amount));
+    setEditDate(new Date(exp.expenseDate).toISOString().split("T")[0]);
+    setEditBatchId(exp.batchId || exp.batch?.id || "");
+    setEditNotes(exp.notes || "");
+    setEditReason("");
+    setEditError(null);
+  };
+
+  const handleCorrectOrVoidExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingExpense) return;
+    setEditError(null);
+
+    if (!editReason.trim()) {
+      setEditError("A reason is required for audit accountability.");
+      return;
+    }
+
+    setEditSubmitting(true);
+    try {
+      if (editMode === "VOID") {
+        const res = await fetch("/api/expenses", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editingExpense.id,
+            reason: editReason.trim(),
+          }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          setEditingExpense(null);
+          fetchData();
+        } else {
+          setEditError(json.error || "Failed to void expense");
+        }
+      } else {
+        const val = parseFloat(editAmount);
+        if (isNaN(val) || val <= 0) {
+          setEditError("Corrected amount must be greater than GH₵0.");
+          setEditSubmitting(false);
+          return;
+        }
+        const res = await fetch("/api/expenses", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editingExpense.id,
+            reason: editReason.trim(),
+            category: editCategory,
+            description: editDescription.trim(),
+            amount: val,
+            expenseDate: editDate,
+            batchId: editBatchId || null,
+            notes: editNotes.trim() || null,
+          }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          setEditingExpense(null);
+          fetchData();
+        } else {
+          setEditError(json.error || "Failed to correct expense");
+        }
+      }
+    } catch (err: any) {
+      setEditError(err.message || "Server error updating expense");
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -312,6 +403,7 @@ export default function ExpensesPage() {
                   <th className="py-3 px-4 font-medium">Category</th>
                   <th className="py-3 px-4 font-medium">Linked Batch</th>
                   <th className="py-3 px-4 font-medium text-right">Amount</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -321,18 +413,26 @@ export default function ExpensesPage() {
                     day: "numeric",
                     year: "numeric",
                   });
+                  const isVoided =
+                    Number(exp.amount) === 0 ||
+                    exp.description.startsWith("[VOIDED]") ||
+                    Boolean(exp.notes?.includes("[VOIDED"));
 
                   return (
                     <tr
                       key={exp.id}
-                      className="hover:bg-secondary/40 transition-colors"
+                      className={`hover:bg-secondary/40 transition-colors ${
+                        isVoided ? "opacity-60" : ""
+                      }`}
                     >
                       <td className="py-3 px-4 text-muted-foreground tabular-nums whitespace-nowrap">
                         {dateStr}
                       </td>
 
                       <td className="py-3 px-4">
-                        <span className="font-semibold text-foreground block">{exp.description}</span>
+                        <span className="font-semibold text-foreground block">
+                          {exp.description}
+                        </span>
                         {exp.notes && (
                           <span className="text-[11px] text-muted-foreground italic block mt-0.5">
                             {exp.notes}
@@ -356,6 +456,35 @@ export default function ExpensesPage() {
 
                       <td className="py-3 px-4 text-right tabular-nums font-semibold text-foreground">
                         <Money amount={exp.amount} />
+                      </td>
+
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        {isVoided ? (
+                          <Badge variant="outline" className="text-[10px]">
+                            Voided
+                          </Badge>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openCorrectionModal(exp, "CORRECT")}
+                              className="h-7 px-2 text-[11px]"
+                            >
+                              Correct
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openCorrectionModal(exp, "VOID")}
+                              className="h-7 px-2 text-[11px] text-destructive border-destructive/30"
+                            >
+                              Void
+                            </Button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -493,6 +622,110 @@ export default function ExpensesPage() {
               isLoading={addSubmitting}
             >
               Save Expense
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+
+      {/* CORRECT / VOID EXPENSE SHEET */}
+      <Sheet
+        isOpen={!!editingExpense}
+        onClose={() => setEditingExpense(null)}
+        title={editMode === "VOID" ? "Void Expense Record" : "Correct Expense Record"}
+        description={
+          editMode === "VOID"
+            ? "Voiding sets the expense amount to GH₵0.00 while preserving the historical audit record."
+            : "Update expense details with an audited correction reason."
+        }
+      >
+        <form onSubmit={handleCorrectOrVoidExpense} className="space-y-4 pt-2">
+          {editError && (
+            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{editError}</span>
+            </div>
+          )}
+
+          {editMode === "CORRECT" && (
+            <>
+              <Input
+                label="Corrected Amount (GH₵)"
+                type="number"
+                step="any"
+                min="0.01"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                required
+                className="text-lg font-black"
+              />
+
+              <Select
+                label="Category"
+                value={editCategory}
+                onChange={(e) => setEditCategory(e.target.value)}
+                options={expenseCategories
+                  .filter((c) => c.value !== "ALL")
+                  .map((c) => ({ value: c.value, label: c.label }))}
+              />
+
+              <Input
+                label="Description"
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                required
+              />
+
+              <Input
+                label="Expense Date"
+                type="date"
+                value={editDate}
+                onChange={(e) => setEditDate(e.target.value)}
+                required
+              />
+
+              {batches.length > 0 && (
+                <Select
+                  label="Link to Shipment / Batch (Optional)"
+                  value={editBatchId}
+                  onChange={(e) => setEditBatchId(e.target.value)}
+                  options={[
+                    { value: "", label: "General Overhead (No Batch)" },
+                    ...batches.map((b) => ({
+                      value: b.id,
+                      label: b.reference,
+                    })),
+                  ]}
+                />
+              )}
+            </>
+          )}
+
+          <Textarea
+            label={editMode === "VOID" ? "Void Reason (Required)" : "Correction Reason (Required)"}
+            value={editReason}
+            onChange={(e) => setEditReason(e.target.value)}
+            placeholder="Explain why this expense is being corrected or voided..."
+            required
+          />
+
+          <div className="pt-2 flex gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              className="flex-1"
+              onClick={() => setEditingExpense(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant={editMode === "VOID" ? "outline" : "primary"}
+              size="md"
+              className={`flex-1 ${editMode === "VOID" ? "text-destructive border-destructive/40" : ""}`}
+              isLoading={editSubmitting}
+            >
+              {editMode === "VOID" ? "Confirm Void" : "Save Correction"}
             </Button>
           </div>
         </form>

@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendPushNotification } from "@/lib/services/push";
-import { DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
+import { requireAuth } from "@/lib/auth/session";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const businessId = body.businessId || DEFAULT_BUSINESS_ID;
+    const { auth, errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const businessId = auth!.businessId;
 
     const dedupeKey = `TEST_PUSH:${businessId}:${Date.now()}`;
 

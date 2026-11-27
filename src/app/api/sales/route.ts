@@ -172,6 +172,23 @@ export async function POST(request: Request) {
       }
     }
 
+    // WORKER DISCOUNT RESTRICTION: Workers cannot apply invoice discounts without owner authorization
+    if (auth!.user.role === "WORKER" && discount > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Forbidden: Workers are not authorized to apply sale discounts without owner approval.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const rawIdempotencyKey =
+      request.headers.get("x-offline-idempotency-key") ||
+      request.headers.get("x-idempotency-key") ||
+      (body.idempotencyKey ? String(body.idempotencyKey) : null);
+    const idempotencyKey = rawIdempotencyKey ? rawIdempotencyKey.trim().slice(0, 128) : undefined;
+
     let amountPaid: number | undefined = undefined;
     if (body.amountPaid !== undefined && body.amountPaid !== null) {
       amountPaid = parseFloat(body.amountPaid);
@@ -207,6 +224,7 @@ export async function POST(request: Request) {
       paymentMethod: body.paymentMethod || "CASH",
       amountPaid,
       notes: body.notes ? String(body.notes).trim() : undefined,
+      idempotencyKey,
       items,
     });
 
@@ -214,5 +232,34 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error("POST /api/sales error:", error);
     return NextResponse.json({ success: false, error: error.message || "Failed to record sale" }, { status: 400 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
+    if (errorResponse) return errorResponse;
+
+    const { searchParams } = new URL(request.url);
+    let saleId = searchParams.get("id") || undefined;
+    let reason = searchParams.get("reason") || undefined;
+
+    if (!saleId) {
+      const body = await request.json().catch(() => ({}));
+      saleId = body.saleId || body.id;
+      reason = body.reason || reason;
+    }
+
+    if (!saleId || typeof saleId !== "string" || !saleId.trim()) {
+      return NextResponse.json({ success: false, error: "Sale ID is required to void a sale" }, { status: 400 });
+    }
+
+    const { voidSale } = await import("@/lib/services/sales");
+    const voided = await voidSale(saleId.trim(), reason ? String(reason).trim() : undefined, auth!.businessId);
+
+    return NextResponse.json({ success: true, data: serializePlainObject(voided) });
+  } catch (error: any) {
+    console.error("DELETE /api/sales error:", error);
+    return NextResponse.json({ success: false, error: error.message || "Failed to void sale" }, { status: 400 });
   }
 }

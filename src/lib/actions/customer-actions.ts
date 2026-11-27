@@ -13,6 +13,7 @@ import {
   CreateCustomerInput,
   UpdateCustomerInput,
 } from "@/lib/services/customers";
+import { requireServerActionAuth } from "@/lib/auth/session";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -22,7 +23,11 @@ export type ActionResponse<T = any> = {
 
 export async function createCustomerAction(input: CreateCustomerInput): Promise<ActionResponse> {
   try {
-    const validatedData = createCustomerSchema.parse(input);
+    const auth = await requireServerActionAuth();
+    const validatedData = createCustomerSchema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const customer = await createCustomer(validatedData);
 
     revalidatePath("/customers");
@@ -37,7 +42,11 @@ export async function createCustomerAction(input: CreateCustomerInput): Promise<
 
 export async function updateCustomerAction(input: UpdateCustomerInput): Promise<ActionResponse> {
   try {
-    const validatedData = updateCustomerSchema.parse(input);
+    const auth = await requireServerActionAuth();
+    const validatedData = updateCustomerSchema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const customer = await updateCustomer(validatedData);
 
     revalidatePath("/customers");
@@ -50,10 +59,10 @@ export async function updateCustomerAction(input: UpdateCustomerInput): Promise<
   }
 }
 
-export async function getCustomersAction(businessId: string, search?: string): Promise<ActionResponse> {
+export async function getCustomersAction(businessId?: string, search?: string): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
-    const customers = await getCustomers(businessId, search);
+    const auth = await requireServerActionAuth();
+    const customers = await getCustomers(auth.businessId, search);
     return { success: true, data: customers };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customers" };
@@ -62,11 +71,12 @@ export async function getCustomersAction(businessId: string, search?: string): P
 
 export async function getCustomerByIdAction(
   customerId: string,
-  businessId: string
+  businessId?: string
 ): Promise<ActionResponse> {
   try {
-    if (!customerId || !businessId) throw new Error("Customer ID and Business ID are required");
-    const customer = await getCustomerById(customerId, businessId);
+    const auth = await requireServerActionAuth();
+    if (!customerId) throw new Error("Customer ID is required");
+    const customer = await getCustomerById(customerId, auth.businessId);
     return { success: true, data: customer };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customer" };
@@ -75,11 +85,12 @@ export async function getCustomerByIdAction(
 
 export async function deleteCustomerAction(
   customerId: string,
-  businessId: string
+  businessId?: string
 ): Promise<ActionResponse> {
   try {
-    if (!customerId || !businessId) throw new Error("Customer ID and Business ID are required");
-    await deleteCustomer(customerId, businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    if (!customerId) throw new Error("Customer ID is required");
+    await deleteCustomer(customerId, auth.businessId);
 
     revalidatePath("/customers");
     revalidatePath("/dashboard");
@@ -92,11 +103,12 @@ export async function deleteCustomerAction(
 
 export async function getCustomerPurchaseHistoryAction(
   customerId: string,
-  businessId: string
+  businessId?: string
 ): Promise<ActionResponse> {
   try {
-    if (!customerId || !businessId) throw new Error("Customer ID and Business ID are required");
-    const history = await getCustomerPurchaseHistory(customerId, businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    if (!customerId) throw new Error("Customer ID is required");
+    const history = await getCustomerPurchaseHistory(customerId, auth.businessId);
     return { success: true, data: history };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customer purchase history" };
@@ -105,11 +117,12 @@ export async function getCustomerPurchaseHistoryAction(
 
 export async function getCustomerSpendingMetricsAction(
   customerId: string,
-  businessId: string
+  businessId?: string
 ): Promise<ActionResponse> {
   try {
-    if (!customerId || !businessId) throw new Error("Customer ID and Business ID are required");
-    const metrics = await getCustomerSpendingMetrics(customerId, businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    if (!customerId) throw new Error("Customer ID is required");
+    const metrics = await getCustomerSpendingMetrics(customerId, auth.businessId);
     return { success: true, data: metrics };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customer spending metrics" };

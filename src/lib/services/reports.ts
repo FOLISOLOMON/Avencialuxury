@@ -222,9 +222,13 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
 // ----------------------------------------------------------------------
 export async function getProductReport(businessId: string, filter?: ReportFilter) {
   const products = await prisma.product.findMany({
-    where: { businessId },
+    where: { businessId, isActive: true },
     include: {
       batchItems: {
+        where: {
+          batch: { status: "ACTIVE" },
+          quantityRemaining: { gt: 0 },
+        },
         select: {
           quantityRemaining: true,
           unitCost: true,

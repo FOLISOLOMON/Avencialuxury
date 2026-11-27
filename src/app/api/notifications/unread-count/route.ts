@@ -5,8 +5,9 @@ import { requireAuth } from "@/lib/auth/session";
 
 export async function GET(req: NextRequest) {
   try {
-    const { auth } = await requireAuth(req);
-    const businessId = auth?.businessId || DEFAULT_BUSINESS_ID;
+    const { auth, errorResponse } = await requireAuth(req);
+    if (errorResponse) return errorResponse;
+    const businessId = auth!.businessId;
     const count = await getUnreadCount(businessId);
     return NextResponse.json({ success: true, count });
   } catch (error: any) {

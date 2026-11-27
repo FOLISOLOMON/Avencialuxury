@@ -9,6 +9,7 @@ import {
   CreateAllocationInput,
   Allocate503020Input,
 } from "@/lib/services/profit";
+import { requireServerActionAuth } from "@/lib/auth/session";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -18,7 +19,11 @@ export type ActionResponse<T = any> = {
 
 export async function allocateProfitAction(input: CreateAllocationInput): Promise<ActionResponse> {
   try {
-    const validatedData = allocateProfitSchema.parse(input);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const validatedData = allocateProfitSchema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const allocation = await allocateProfit(validatedData);
 
     revalidatePath("/profit");
@@ -33,7 +38,11 @@ export async function allocateProfitAction(input: CreateAllocationInput): Promis
 
 export async function allocateProfit503020Action(input: Allocate503020Input): Promise<ActionResponse> {
   try {
-    const validatedData = allocateProfit503020Schema.parse(input);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const validatedData = allocateProfit503020Schema.parse({
+      ...input,
+      businessId: auth.businessId,
+    });
     const result = await allocateProfit50_30_20(validatedData);
 
     revalidatePath("/profit");
@@ -46,10 +55,10 @@ export async function allocateProfit503020Action(input: Allocate503020Input): Pr
   }
 }
 
-export async function getFinancialSummaryAction(businessId: string): Promise<ActionResponse> {
+export async function getFinancialSummaryAction(businessId?: string): Promise<ActionResponse> {
   try {
-    if (!businessId) throw new Error("Business ID is required");
-    const summary = await getFinancialSummary(businessId);
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
+    const summary = await getFinancialSummary(auth.businessId);
     return { success: true, data: summary };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch financial summary" };
