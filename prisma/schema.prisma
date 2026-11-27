@@ -194,6 +194,8 @@ model Batch {
   purchaseCost    Decimal                @db.Decimal(12, 2)
   additionalCosts Decimal                @default(0) @db.Decimal(12, 2)
   totalInvestment Decimal                @db.Decimal(12, 2)
+  hasCommencedSales Boolean              @default(false)
+  firstSaleAt     DateTime?
   notes           String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt

@@ -1,5 +1,6 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { allocateStockFIFO, AvailableBatchStock } from "@/lib/inventory/fifo";
+import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 import { syncBatchStatus } from "./batches";
 import { PaymentMethod, Prisma, CancellationStatus, Role } from "@prisma/client";
 import { createNotification, evaluateInventoryTransitions } from "./notifications";
@@ -117,11 +118,19 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
     async (tx: any) => {
       // Concurrency-safe idempotency check inside transaction
       if (idempMarker) {
-        try {
-          const lockKey = `sale_idemp:${input.businessId}:${idempMarker}`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        } catch {
-          // Ignore advisory lock if running on mock/non-PG test adapter
+        const lockKey = `sale_idemp:${input.businessId}:${idempMarker}`;
+        if (typeof tx.$queryRaw === "function") {
+          try {
+            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+          } catch (lockErr: any) {
+            throw new Error(`Sale Advisory Lock Error: ${lockErr?.message || lockErr}`);
+          }
+        } else if (typeof tx.$executeRaw === "function") {
+          try {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+          } catch (lockErr: any) {
+            throw new Error(`Sale Advisory Lock Error: ${lockErr?.message || lockErr}`);
+          }
         }
 
         const existingInTx = await tx.sale.findFirst({
@@ -137,6 +146,37 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         });
         if (existingInTx) {
           return { sale: existingInTx, isIdempotentReplay: true };
+        }
+      }
+
+      // Concurrency hardening (Phase 2B.4 Stage 1): Deterministic Two-Phase Inventory Lock Hierarchy
+      // Product rows ascending by ID -> Batch rows ascending by ID
+      // If the tx client supports raw queries (PostgreSQL), acquire pessimistic row locks (FOR UPDATE)
+      // to serialize concurrent transactions touching overlapping products/batches without deadlocks.
+      const candidateProductIds = sortDeterministicIds(input.items.map((i) => i.productId));
+      if (typeof tx.$queryRaw === "function" && candidateProductIds.length > 0) {
+        // First acquire Product row locks ascending by ID
+        await acquireInventoryLocks(tx, { productIds: candidateProductIds });
+
+        // Discover active batch IDs for these products to lock them deterministically ascending
+        const candidateBatches = await tx.batch.findMany({
+          where: {
+            businessId: input.businessId,
+            status: "ACTIVE",
+            batchItems: {
+              some: {
+                productId: { in: candidateProductIds },
+                quantityRemaining: { gt: 0 },
+              },
+            },
+          },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        });
+
+        const candidateBatchIds = sortDeterministicIds(candidateBatches.map((b: any) => b.id));
+        if (candidateBatchIds.length > 0) {
+          await acquireInventoryLocks(tx, { batchIds: candidateBatchIds });
         }
       }
 
@@ -366,11 +406,29 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         )
       );
 
-      // 4. Sync batch status (mark COMPLETED if batch items ran out of stock)
-      const uniqueBatchIds = Array.from(new Set(batchDeductions.map((b) => b.batchId)));
-      await Promise.all(uniqueBatchIds.map((bId) => syncBatchStatus(tx, bId)));
+      // 4. Phase 2B.4 Stage 1: Batch First-Sale Tracking
+      // Permanently identify when sales have commenced from a batch.
+      // Update hasCommencedSales and firstSaleAt for batches that haven't commenced sales yet.
+      // Never overwrite existing firstSaleAt timestamp.
+      const uniqueBatchIds: string[] = Array.from(new Set(batchDeductions.map((b) => b.batchId)));
+      const nowSaleTimestamp = input.saleDate ? new Date(input.saleDate) : new Date();
+      for (const bId of uniqueBatchIds) {
+        await tx.batch.updateMany({
+          where: {
+            id: bId,
+            hasCommencedSales: false,
+          },
+          data: {
+            hasCommencedSales: true,
+            firstSaleAt: nowSaleTimestamp,
+          },
+        });
+      }
 
-      // 5. Phase 2B.3.1: Record authoritative SalePayment and Double-Entry Ledger Postings
+      // 5. Sync batch status (mark COMPLETED if batch items ran out of stock)
+      await Promise.all(uniqueBatchIds.map((bId: string) => syncBatchStatus(tx, bId)));
+
+      // 6. Phase 2B.3.1: Record authoritative SalePayment and Double-Entry Ledger Postings
       if (amountPaid > 0) {
         try {
           const splitPayments: SplitTenderItem[] =
