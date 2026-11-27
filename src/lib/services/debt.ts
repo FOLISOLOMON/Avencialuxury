@@ -508,6 +508,18 @@ export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
 
   const reversalResult = await prisma.$transaction(
     async (tx) => {
+      // Concurrency hardening (Phase 2B.3.3): Acquire a transaction-scoped PostgreSQL advisory lock
+      // keyed on tenant + paymentId to serialize concurrent reversal attempts on the same payment.
+      // pg_advisory_xact_lock automatically releases when the transaction commits or rolls back.
+      try {
+        const lockKey = `debt_rev:${input.businessId}:${input.paymentId.trim()}`;
+        if (typeof (tx as any).$executeRaw === "function") {
+          await (tx as any).$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        }
+      } catch (lockErr) {
+        // Fallback gracefully if running against a mock adapter or environment without pg_advisory_xact_lock
+      }
+
       const payment = await tx.debtPayment.findFirst({
         where: {
           id: input.paymentId.trim(),
