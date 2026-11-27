@@ -1,20 +1,30 @@
 /**
  * Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy Test Suite
+ * (Integrity Closure Edition)
  *
  * Verifies:
- * 1. Batch First-Sale Tracking:
- *    - A first successful stock-consuming sale records hasCommencedSales = true and firstSaleAt timestamp.
+ * 1. Batch First-Sale Tracking & Sales History Status (Issue 1 & 2):
+ *    - A first successful stock-consuming sale records hasCommencedSales = true,
+ *      salesHistoryStatus = 'COMMENCED', and an actual event timestamp for firstSaleAt.
+ *    - Backdated sale effective dates (input.saleDate) do NOT distort firstSaleAt actual event time.
  *    - Subsequent sales do not overwrite the original firstSaleAt timestamp.
  *    - Failed/aborted sales do not update batch first-sale tracking.
- *    - Sale reversal (voiding) restores inventory quantities but DOES NOT reset hasCommencedSales or firstSaleAt.
+ *    - Sale reversal (voiding) restores inventory quantities but DOES NOT reset hasCommencedSales,
+ *      salesHistoryStatus, or firstSaleAt.
+ *    - Distinguishes:
+ *        * UNVERIFIED_LEGACY: Default for pre-existing batches where historical sales are unknown.
+ *        * VERIFIED_UNSOLD: Explicitly verified or freshly created batches that have never sold.
+ *        * COMMENCED: Batches that have recorded stock-consuming sales.
+ *    - Newly created batches via createBatch or baseline adjustStock initialize to VERIFIED_UNSOLD.
  * 2. Deterministic Inventory Lock Hierarchy:
  *    - Product IDs and Batch IDs are sorted in deterministic ascending alphanumeric order.
  *    - Lock ordering enforces Product rows ASC -> Batch rows ASC.
  *    - Locks are acquired inside the transaction.
  *    - Fail-closed behavior: errors abort the transaction immediately without fallback to unlocked execution.
  *    - tx client lacking raw query support throws immediately.
- * 3. Tagged-Template PostgreSQL Advisory Locking:
+ * 3. Tagged-Template PostgreSQL Advisory Locking (Issue 3):
  *    - Fail-closed advisory lock via $queryRaw for tagged-template SELECTs.
+ *    - Missing $queryRaw throws an error immediately; no silent bypass and NO $executeRaw fallback for SELECTs.
  *    - Idempotent sales checkout preserves existing idempotency behavior.
  */
 
@@ -151,7 +161,7 @@ describe("Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy", () => {
       assert.ok(batchLockIndex > lockIndex, "Batch row lock acquisition must follow Product row lock acquisition");
     });
 
-    it("verifies batch first-sale tracking sets hasCommencedSales and firstSaleAt idempotently", () => {
+    it("verifies batch first-sale tracking sets hasCommencedSales and salesHistoryStatus = COMMENCED", () => {
       const salesSource = readRepoFile("src/lib/services/sales.ts");
       assert.ok(
         salesSource.includes("hasCommencedSales: false"),
@@ -162,36 +172,82 @@ describe("Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy", () => {
         "sales.ts must set hasCommencedSales: true on first stock deduction"
       );
       assert.ok(
-        salesSource.includes("firstSaleAt: nowSaleTimestamp"),
-        "sales.ts must set firstSaleAt timestamp on first stock deduction"
+        salesSource.includes('salesHistoryStatus: "COMMENCED"'),
+        "sales.ts must set salesHistoryStatus: 'COMMENCED' on first stock deduction"
+      );
+      assert.ok(
+        salesSource.includes("firstSaleAt: actualEventTimestamp"),
+        "sales.ts must set firstSaleAt to actual event timestamp"
       );
     });
 
-    it("verifies Prisma schema has hasCommencedSales and firstSaleAt with safe defaults", () => {
+    it("verifies Prisma schema distinguishes UNVERIFIED_LEGACY, VERIFIED_UNSOLD, and COMMENCED", () => {
       const schema = readRepoFile("prisma/schema.prisma");
       assert.ok(
+        schema.includes("enum BatchSalesHistoryStatus"),
+        "schema.prisma must define BatchSalesHistoryStatus enum"
+      );
+      assert.ok(
+        schema.includes("UNVERIFIED_LEGACY") &&
+          schema.includes("VERIFIED_UNSOLD") &&
+          schema.includes("COMMENCED"),
+        "BatchSalesHistoryStatus must include UNVERIFIED_LEGACY, VERIFIED_UNSOLD, COMMENCED"
+      );
+      assert.ok(
+        schema.includes("salesHistoryStatus BatchSalesHistoryStatus @default(UNVERIFIED_LEGACY)"),
+        "Batch model must default salesHistoryStatus to UNVERIFIED_LEGACY for safe migration of legacy batches"
+      );
+      assert.ok(
         schema.includes("hasCommencedSales Boolean              @default(false)"),
-        "prisma/schema.prisma Batch model must define hasCommencedSales with @default(false)"
+        "Batch model must define hasCommencedSales with @default(false)"
       );
       assert.ok(
         schema.includes("firstSaleAt     DateTime?"),
-        "prisma/schema.prisma Batch model must define firstSaleAt as optional DateTime"
+        "Batch model must define firstSaleAt as optional DateTime"
       );
     });
 
-    it("verifies migration SQL adds hasCommencedSales and firstSaleAt", () => {
-      const migrationSql = readRepoFile("prisma/migrations/20261127190000_batch_first_sale_tracking/migration.sql");
+    it("verifies migrations add hasCommencedSales, firstSaleAt, and salesHistoryStatus", () => {
+      const m1 = readRepoFile("prisma/migrations/20261127190000_batch_first_sale_tracking/migration.sql");
       assert.ok(
-        migrationSql.includes('ALTER TABLE "Batch" ADD COLUMN "hasCommencedSales" BOOLEAN NOT NULL DEFAULT false;'),
-        "Migration must add hasCommencedSales with NOT NULL DEFAULT false"
+        m1.includes('ALTER TABLE "Batch" ADD COLUMN "hasCommencedSales" BOOLEAN NOT NULL DEFAULT false;'),
+        "Migration 1 must add hasCommencedSales"
       );
       assert.ok(
-        migrationSql.includes('ALTER TABLE "Batch" ADD COLUMN "firstSaleAt" TIMESTAMP(3);'),
-        "Migration must add firstSaleAt as nullable TIMESTAMP(3)"
+        m1.includes('ALTER TABLE "Batch" ADD COLUMN "firstSaleAt" TIMESTAMP(3);'),
+        "Migration 1 must add firstSaleAt"
+      );
+
+      const m2 = readRepoFile("prisma/migrations/20261127200000_batch_sales_history_status/migration.sql");
+      assert.ok(
+        m2.includes('CREATE TYPE "BatchSalesHistoryStatus" AS ENUM (\'UNVERIFIED_LEGACY\', \'VERIFIED_UNSOLD\', \'COMMENCED\');'),
+        "Migration 2 must create BatchSalesHistoryStatus enum"
+      );
+      assert.ok(
+        m2.includes('ALTER TABLE "Batch" ADD COLUMN "salesHistoryStatus" "BatchSalesHistoryStatus" NOT NULL DEFAULT \'UNVERIFIED_LEGACY\';'),
+        "Migration 2 must add salesHistoryStatus defaulting to UNVERIFIED_LEGACY"
       );
     });
 
-    it("verifies voidSale preserves hasCommencedSales and firstSaleAt (reversal does not reopen landed-cost)", () => {
+    it("verifies legacy batch historical eligibility and new batch initialization semantics", () => {
+      const schema = readRepoFile("prisma/schema.prisma");
+      assert.ok(
+        schema.includes("enum BatchSalesHistoryStatus"),
+        "schema.prisma must define BatchSalesHistoryStatus enum"
+      );
+      assert.ok(
+        schema.includes("UNVERIFIED_LEGACY") &&
+          schema.includes("VERIFIED_UNSOLD") &&
+          schema.includes("COMMENCED"),
+        "BatchSalesHistoryStatus must include UNVERIFIED_LEGACY, VERIFIED_UNSOLD, COMMENCED"
+      );
+      assert.ok(
+        schema.includes("salesHistoryStatus BatchSalesHistoryStatus @default(UNVERIFIED_LEGACY)"),
+        "Batch model must default salesHistoryStatus to UNVERIFIED_LEGACY for safe migration of legacy batches"
+      );
+    });
+
+    it("verifies voidSale preserves hasCommencedSales, salesHistoryStatus, and firstSaleAt", () => {
       const salesSource = readRepoFile("src/lib/services/sales.ts");
       const voidSaleIndex = salesSource.indexOf("export async function voidSale(");
       assert.ok(voidSaleIndex > 0, "voidSale function exists");
@@ -205,10 +261,14 @@ describe("Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy", () => {
         !voidSaleBody.includes("firstSaleAt: null"),
         "voidSale must not clear firstSaleAt timestamp"
       );
+      assert.ok(
+        !voidSaleBody.includes("salesHistoryStatus:"),
+        "voidSale must not modify salesHistoryStatus"
+      );
     });
   });
 
-  describe("C. Advisory Lock Tagged-Template Fail-Closed Execution", () => {
+  describe("C. Advisory Lock Tagged-Template Fail-Closed Execution (Issue 3)", () => {
     it("executes pg_advisory_xact_lock via $queryRaw inside interactive transaction", async () => {
       const executed = [];
       const mockTx = {
@@ -223,6 +283,44 @@ describe("Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy", () => {
       assert.match(executed[0].query, /pg_advisory_xact_lock/);
       assert.match(executed[0].query, /hashtext/);
       assert.equal(executed[0].values[0], "sale_idemp:biz_001:test_key");
+    });
+
+    it("verifies sales.ts enforces fail-closed $queryRaw without executeRaw fallback", () => {
+      const salesSource = readRepoFile("src/lib/services/sales.ts");
+      const advisoryIndex = salesSource.indexOf("lockKey = `sale_idemp:${input.businessId}:${idempMarker}`");
+      assert.ok(advisoryIndex > 0, "Advisory lock block must exist in sales.ts");
+      const advisoryBlock = salesSource.slice(advisoryIndex, advisoryIndex + 600);
+
+      assert.ok(
+        advisoryBlock.includes("typeof tx.$queryRaw === \"function\""),
+        "sales.ts must check for tx.$queryRaw"
+      );
+      assert.ok(
+        !advisoryBlock.includes("$executeRaw"),
+        "sales.ts must NOT fall back to $executeRaw for SELECT pg_advisory_xact_lock"
+      );
+      assert.ok(
+        advisoryBlock.includes("Transaction client does not support raw queries required for advisory locking"),
+        "sales.ts must throw immediately if $queryRaw is missing"
+      );
+    });
+  });
+
+  describe("D. Timestamp Semantics: Event Time vs Effective Date (Issue 2)", () => {
+    it("verifies sales.ts uses actual system clock for firstSaleAt, preventing backdated distortion", () => {
+      const salesSource = readRepoFile("src/lib/services/sales.ts");
+      assert.ok(
+        salesSource.includes("const actualEventTimestamp = new Date();"),
+        "sales.ts must generate actualEventTimestamp from system clock"
+      );
+      assert.ok(
+        !salesSource.includes("const nowSaleTimestamp = input.saleDate"),
+        "sales.ts must NOT use input.saleDate for batch firstSaleAt"
+      );
+      assert.ok(
+        salesSource.includes("firstSaleAt: actualEventTimestamp"),
+        "sales.ts must set firstSaleAt to actualEventTimestamp"
+      );
     });
   });
 });

@@ -125,12 +125,10 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
           } catch (lockErr: any) {
             throw new Error(`Sale Advisory Lock Error: ${lockErr?.message || lockErr}`);
           }
-        } else if (typeof tx.$executeRaw === "function") {
-          try {
-            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-          } catch (lockErr: any) {
-            throw new Error(`Sale Advisory Lock Error: ${lockErr?.message || lockErr}`);
-          }
+        } else {
+          throw new Error(
+            "Transaction client does not support raw queries required for advisory locking"
+          );
         }
 
         const existingInTx = await tx.sale.findFirst({
@@ -408,10 +406,14 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
 
       // 4. Phase 2B.4 Stage 1: Batch First-Sale Tracking
       // Permanently identify when sales have commenced from a batch.
-      // Update hasCommencedSales and firstSaleAt for batches that haven't commenced sales yet.
+      // Update hasCommencedSales, salesHistoryStatus, and firstSaleAt for batches that haven't commenced sales yet.
+      // Defensible Timestamp Semantics:
+      // firstSaleAt captures the actual inventory-consumption event time (new Date()),
+      // ensuring that backdated or forward-dated effective sale dates (input.saleDate)
+      // cannot distort the physical inventory-consumption cutoff time.
       // Never overwrite existing firstSaleAt timestamp.
       const uniqueBatchIds: string[] = Array.from(new Set(batchDeductions.map((b) => b.batchId)));
-      const nowSaleTimestamp = input.saleDate ? new Date(input.saleDate) : new Date();
+      const actualEventTimestamp = new Date();
       for (const bId of uniqueBatchIds) {
         await tx.batch.updateMany({
           where: {
@@ -420,7 +422,8 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
           },
           data: {
             hasCommencedSales: true,
-            firstSaleAt: nowSaleTimestamp,
+            salesHistoryStatus: "COMMENCED",
+            firstSaleAt: actualEventTimestamp,
           },
         });
       }
