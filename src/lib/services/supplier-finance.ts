@@ -32,12 +32,17 @@ export function fromPesewas(pesewas: bigint): number {
  * Authoritative COA Verification for Supplier Invoices and Accounts Payable:
  * - 2110: Liability: Accounts Payable (Supplier/Freight) | Category: LIABILITY | NormalBalance: CREDIT
  *
- * Supported Debit Line Account Codes:
+ * Supported Operating Expense Debit Account Codes:
  * - 6110: Transport & Customer Delivery
  * - 6120: Packaging & Supplies
  * - 6130: Marketing & Influencers
  * - 6140: Store Operations & Utilities
- * - 1310: Asset: Merchandise Inventory (Perfumes)
+ *
+ * POLICY GUARD (Issue A - Inventory Recognition):
+ * Direct debit to Account 1310 (Merchandise Inventory) is STRICTLY BLOCKED for standalone supplier invoices.
+ * An invoice alone does not prove physical receipt or create FIFO batches.
+ * Goods inventory capitalization requires physical batch receipt verification, which is coordinated with Stage 4 landed-cost clearing.
+ * Attempting to debit 1310 on a standalone invoice fails closed.
  */
 export const ACCOUNTS_PAYABLE_CODE = "2110";
 
@@ -46,7 +51,6 @@ export const PERMITTED_DEBIT_ACCOUNT_CODES = new Set([
   "6120",
   "6130",
   "6140",
-  "1310",
 ]);
 
 export const PERMITTED_PAYMENT_TENDER_CODES = new Set([
@@ -57,11 +61,41 @@ export const PERMITTED_PAYMENT_TENDER_CODES = new Set([
 
 export function validateInvoiceDebitAccountCode(code: string): string {
   const clean = code.trim();
+  if (clean === "1310") {
+    throw new Error(
+      "Inventory Recognition Policy Violation: Direct posting of supplier invoices to Account 1310 (Merchandise Inventory) without verified physical goods receipt is prohibited. An invoice alone must never create inventory asset balances or FIFO batches. Operating expense lines (6110, 6120, 6130, 6140) are permitted."
+    );
+  }
+  if (clean === "1390") {
+    throw new Error(
+      "Landed Cost Clearing Boundary: Account 1390 is reserved exclusively for Stage 4 Landed Cost Clearing."
+    );
+  }
   if (PERMITTED_DEBIT_ACCOUNT_CODES.has(clean)) {
     return clean;
   }
   throw new Error(
-    `COA Account Error: Account code '${clean}' is not an authorized debit account for supplier invoices. Permitted accounts: 6110, 6120, 6130, 6140, 1310.`
+    `COA Account Error: Account code '${clean}' is not an authorized debit account for supplier invoices. Permitted operating accounts: 6110, 6120, 6130, 6140.`
+  );
+}
+
+export function validateCreditOffsetAccountCode(code: string): string {
+  const clean = code.trim();
+  if (clean === "1310") {
+    throw new Error(
+      "Inventory Credit Policy Violation: Automatic credit to Account 1310 (Merchandise Inventory) without physical return or batch adjustment verification is prohibited. Operating expense credits (6110, 6120, 6130, 6140) are permitted."
+    );
+  }
+  if (clean === "1390") {
+    throw new Error(
+      "Landed Cost Clearing Boundary: Account 1390 is reserved exclusively for Stage 4 Landed Cost Clearing."
+    );
+  }
+  if (PERMITTED_DEBIT_ACCOUNT_CODES.has(clean)) {
+    return clean;
+  }
+  throw new Error(
+    `COA Account Error: Account code '${clean}' is not an authorized offset account for supplier credits. Permitted operating accounts: 6110, 6120, 6130, 6140.`
   );
 }
 
@@ -869,7 +903,7 @@ export async function createSupplierCredit(input: CreateSupplierCreditInput, cli
     if (line.amount <= 0) {
       throw new Error(`Credit line ${line.lineNumber || idx + 1}: Amount must be positive`);
     }
-    const validatedAccount = validateInvoiceDebitAccountCode(line.creditAccountCode);
+    const validatedAccount = validateCreditOffsetAccountCode(line.creditAccountCode);
     const linePesewas = toPesewas(line.amount);
     totalPesewas += linePesewas;
 
@@ -1132,5 +1166,310 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
     });
 
     return applicationRecord;
+  });
+}
+
+export interface ReverseSupplierCreditApplicationInput {
+  businessId: string;
+  applicationId: string;
+  userId: string;
+  reason: string;
+}
+
+/**
+ * Reverses a subledger credit application from an invoice.
+ * Subledger-only zero-GL operation: restores available credit balance on the credit note
+ * and restores unpaid balance on the supplier invoice without altering General Ledger balances.
+ */
+export async function reverseSupplierCreditApplication(
+  input: ReverseSupplierCreditApplicationInput,
+  client?: any
+) {
+  const db = client || prisma;
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.reason || input.reason.trim() === "") {
+    throw new Error("A reason is required to reverse a credit application");
+  }
+
+  return await db.$transaction(async (tx: any) => {
+    const application = await tx.supplierCreditApplication.findFirst({
+      where: { id: input.applicationId.trim(), businessId: input.businessId },
+      include: { credit: true, invoice: true },
+    });
+
+    if (!application) {
+      throw new Error("Credit application record not found");
+    }
+
+    // Advisory lock on credit note
+    const lockKey = `sup_crd_app:${input.businessId}:${application.creditId}`;
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    } else {
+      throw new Error("Transaction client does not support raw queries required for advisory locking");
+    }
+
+    const credit = application.credit;
+    const invoice = application.invoice;
+
+    // 1. Roll back credit note applied amount
+    const updatedAppliedCreditPesewas = credit.appliedAmountPesewas - application.amountPesewas;
+    const updatedAppliedCreditDecimal = new Prisma.Decimal(Number(updatedAppliedCreditPesewas) / 100);
+
+    let updatedCreditStatus: SupplierCreditStatus = SupplierCreditStatus.POSTED;
+    if (updatedAppliedCreditPesewas > BigInt(0)) {
+      updatedCreditStatus = SupplierCreditStatus.PARTIALLY_APPLIED;
+    }
+
+    await tx.supplierCredit.update({
+      where: { id: credit.id },
+      data: {
+        appliedAmount: updatedAppliedCreditDecimal,
+        appliedAmountPesewas: updatedAppliedCreditPesewas,
+        status: updatedCreditStatus,
+      },
+    });
+
+    // 2. Roll back invoice credited amount
+    const updatedCreditedInvoicePesewas = invoice.creditedAmountPesewas - application.amountPesewas;
+    const updatedCreditedInvoiceDecimal = new Prisma.Decimal(Number(updatedCreditedInvoicePesewas) / 100);
+
+    let updatedInvoiceStatus: SupplierInvoiceStatus = SupplierInvoiceStatus.POSTED;
+    if (invoice.paidAmountPesewas > BigInt(0) || updatedCreditedInvoicePesewas > BigInt(0)) {
+      updatedInvoiceStatus = SupplierInvoiceStatus.PARTIALLY_PAID;
+    }
+
+    await tx.supplierInvoice.update({
+      where: { id: invoice.id },
+      data: {
+        creditedAmount: updatedCreditedInvoiceDecimal,
+        creditedAmountPesewas: updatedCreditedInvoicePesewas,
+        status: updatedInvoiceStatus,
+      },
+    });
+
+    // 3. Delete application link (subledger adjustment complete)
+    await tx.supplierCreditApplication.delete({
+      where: { id: application.id },
+    });
+
+    return {
+      success: true,
+      reversedApplicationId: application.id,
+      restoredCreditPesewas: application.amountPesewas,
+    };
+  });
+}
+
+export interface CorrectSupplierCreditAllocationInput {
+  businessId: string;
+  applicationId: string;
+  newInvoiceId: string;
+  userId: string;
+  reason: string;
+}
+
+/**
+ * Corrects a credit allocation: reallocates credit from one invoice to another.
+ * Subledger-only zero-GL operation: atomic transfer of credit coverage without GL mutation.
+ */
+export async function correctSupplierCreditAllocation(
+  input: CorrectSupplierCreditAllocationInput,
+  client?: any
+) {
+  const db = client || prisma;
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.reason || input.reason.trim() === "") {
+    throw new Error("A reason is required to correct a credit allocation");
+  }
+
+  return await db.$transaction(async (tx: any) => {
+    const existingApp = await tx.supplierCreditApplication.findFirst({
+      where: { id: input.applicationId.trim(), businessId: input.businessId },
+      include: { credit: true, invoice: true },
+    });
+
+    if (!existingApp) {
+      throw new Error("Existing credit application not found");
+    }
+
+    // Advisory lock
+    const lockKey = `sup_crd_app:${input.businessId}:${existingApp.creditId}`;
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    } else {
+      throw new Error("Transaction client does not support raw queries required for advisory locking");
+    }
+
+    const credit = existingApp.credit;
+    const oldInvoice = existingApp.invoice;
+
+    const newInvoice = await tx.supplierInvoice.findFirst({
+      where: { id: input.newInvoiceId.trim(), businessId: input.businessId },
+    });
+    if (!newInvoice) {
+      throw new Error("Target supplier invoice not found");
+    }
+    if (newInvoice.supplierId !== credit.supplierId) {
+      throw new Error("Cross-Supplier Error: Target invoice belongs to a different supplier");
+    }
+    if (newInvoice.status !== SupplierInvoiceStatus.POSTED && newInvoice.status !== SupplierInvoiceStatus.PARTIALLY_PAID) {
+      throw new Error(`Cannot allocate credit to target invoice with status ${newInvoice.status}`);
+    }
+
+    const appPesewas = existingApp.amountPesewas;
+    const targetRemainingPesewas = newInvoice.totalAmountPesewas - newInvoice.paidAmountPesewas - newInvoice.creditedAmountPesewas;
+    if (appPesewas > targetRemainingPesewas) {
+      throw new Error(
+        `Overapplication Violation: Credit amount (GH₵${Number(appPesewas) / 100}) exceeds target invoice remaining balance (GH₵${Number(targetRemainingPesewas) / 100}).`
+      );
+    }
+
+    // 1. Roll back old invoice
+    const oldInvoiceCreditedPesewas = oldInvoice.creditedAmountPesewas - appPesewas;
+    let oldInvoiceStatus: SupplierInvoiceStatus = SupplierInvoiceStatus.POSTED;
+    if (oldInvoice.paidAmountPesewas > BigInt(0) || oldInvoiceCreditedPesewas > BigInt(0)) {
+      oldInvoiceStatus = SupplierInvoiceStatus.PARTIALLY_PAID;
+    }
+    await tx.supplierInvoice.update({
+      where: { id: oldInvoice.id },
+      data: {
+        creditedAmount: new Prisma.Decimal(Number(oldInvoiceCreditedPesewas) / 100),
+        creditedAmountPesewas: oldInvoiceCreditedPesewas,
+        status: oldInvoiceStatus,
+      },
+    });
+
+    // 2. Apply to new invoice
+    const newInvoiceCreditedPesewas = newInvoice.creditedAmountPesewas + appPesewas;
+    const isNewSettled = newInvoice.paidAmountPesewas + newInvoiceCreditedPesewas >= newInvoice.totalAmountPesewas;
+    await tx.supplierInvoice.update({
+      where: { id: newInvoice.id },
+      data: {
+        creditedAmount: new Prisma.Decimal(Number(newInvoiceCreditedPesewas) / 100),
+        creditedAmountPesewas: newInvoiceCreditedPesewas,
+        status: isNewSettled ? SupplierInvoiceStatus.PAID : SupplierInvoiceStatus.PARTIALLY_PAID,
+      },
+    });
+
+    // 3. Update application link
+    const updatedApplication = await tx.supplierCreditApplication.update({
+      where: { id: existingApp.id },
+      data: {
+        invoiceId: newInvoice.id,
+      },
+    });
+
+    return updatedApplication;
+  });
+}
+
+export interface ReverseSupplierCreditInput {
+  businessId: string;
+  creditId: string;
+  userId: string;
+  reason: string;
+}
+
+/**
+ * Reverses a POSTED supplier credit note.
+ * Inverts the GL journal (Credits Accounts Payable 2110, Debits the original offset accounts).
+ * Rule B & C: Credit note reversal requires that active credit applications be reversed first.
+ */
+export async function reverseSupplierCredit(
+  input: ReverseSupplierCreditInput,
+  client?: any
+) {
+  const db = client || prisma;
+  await ensureDefaultBusiness(input.businessId);
+
+  if (!input.reason || input.reason.trim() === "") {
+    throw new Error("A reversal reason is required for financial accountability");
+  }
+
+  return await db.$transaction(async (tx: any) => {
+    // Advisory lock
+    const lockKey = `sup_crd_rev:${input.businessId}:${input.creditId.trim()}`;
+    if (typeof tx.$queryRaw === "function") {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    } else {
+      throw new Error("Transaction client does not support raw queries required for advisory locking");
+    }
+
+    const credit = await tx.supplierCredit.findFirst({
+      where: { id: input.creditId.trim(), businessId: input.businessId },
+      include: { applications: true },
+    });
+
+    if (!credit) {
+      throw new Error("Supplier credit note not found");
+    }
+
+    if (credit.status === SupplierCreditStatus.REVERSED) {
+      throw new Error("Duplicate Reversal Error: This supplier credit note has already been reversed");
+    }
+
+    if (credit.status !== SupplierCreditStatus.POSTED) {
+      throw new Error(
+        `Financial Integrity Error: Cannot reverse credit note with status ${credit.status}. Active credit applications must be reversed first before reversing the credit note.`
+      );
+    }
+
+    if (credit.appliedAmountPesewas > BigInt(0) || credit.applications.length > 0) {
+      throw new Error(
+        "Financial Integrity Error: Cannot reverse credit note while active applications remain on supplier invoices. Reverse credit applications first."
+      );
+    }
+
+    // Invert GL Journal
+    let reversalJournalId: string | null = null;
+    if (credit.journalEntryId) {
+      const reversedJournal = await reverseJournalTransaction(
+        {
+          businessId: input.businessId,
+          transactionId: credit.journalEntryId,
+          reason: input.reason.trim(),
+          reversedById: input.userId,
+        },
+        tx
+      );
+      reversalJournalId = reversedJournal.id;
+    }
+
+    // Create compensating credit audit trace record
+    const compensating = await tx.supplierCredit.create({
+      data: {
+        businessId: input.businessId,
+        supplierId: credit.supplierId,
+        creditNumber: `[REV] ${credit.creditNumber}`,
+        creditDate: new Date(),
+        totalAmount: new Prisma.Decimal(0),
+        totalAmountPesewas: BigInt(0),
+        status: SupplierCreditStatus.REVERSED,
+        notes: `Compensating audit trace reference for Credit Note #${credit.id}. Reason: ${input.reason.trim()}`,
+        createdById: input.userId,
+        reversalReason: input.reason.trim(),
+        reversedAt: new Date(),
+        reversedById: input.userId,
+        reversalJournalId,
+      },
+    });
+
+    // Mark original as REVERSED
+    const updatedOriginal = await tx.supplierCredit.update({
+      where: { id: credit.id },
+      data: {
+        status: SupplierCreditStatus.REVERSED,
+        reversalReason: input.reason.trim(),
+        reversedAt: new Date(),
+        reversedById: input.userId,
+        reversalJournalId,
+        compensatingCreditId: compensating.id,
+      },
+    });
+
+    return { original: updatedOriginal, compensating };
   });
 }

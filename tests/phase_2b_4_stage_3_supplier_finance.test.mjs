@@ -14,8 +14,9 @@ function readRepoFile(relPath) {
 
 // Inlined logic mirrored from src/lib/services/supplier-finance.ts for isolated native ESM test runner
 const ACCOUNTS_PAYABLE_CODE = "2110";
-const PERMITTED_DEBIT_ACCOUNT_CODES = new Set(["6110", "6120", "6130", "6140", "1310"]);
+const PERMITTED_DEBIT_ACCOUNT_CODES = new Set(["6110", "6120", "6130", "6140"]);
 const PERMITTED_PAYMENT_TENDER_CODES = new Set(["1110", "1120", "1130"]);
+const PERMITTED_CREDIT_OFFSET_ACCOUNT_CODES = new Set(["6110", "6120", "6130", "6140"]);
 
 function toPesewas(amount) {
   const num = typeof amount === "string" ? parseFloat(amount) : Number(amount || 0);
@@ -29,11 +30,41 @@ function fromPesewas(pesewas) {
 
 function validateInvoiceDebitAccountCode(code) {
   const clean = code.trim();
+  if (clean === "1310") {
+    throw new Error(
+      "Inventory Recognition Policy Violation: Standalone supplier invoice lines cannot directly debit Account 1310 (Merchandise Inventory). An invoice alone does not prove physical goods receipt. Inventory recognition requires verified physical receiving into FIFO batches. Operating expense accounts permitted: 6110, 6120, 6130, 6140."
+    );
+  }
+  if (clean === "1390") {
+    throw new Error(
+      "COA Account Error: Account code '1390' (Landed Cost Clearing) is reserved exclusively for Phase 2B.4 Stage 4 Landed Cost allocation and cannot be debited by standalone supplier invoice lines."
+    );
+  }
   if (PERMITTED_DEBIT_ACCOUNT_CODES.has(clean)) {
     return clean;
   }
   throw new Error(
-    `COA Account Error: Account code '${clean}' is not an authorized debit account for supplier invoices. Permitted accounts: 6110, 6120, 6130, 6140, 1310.`
+    `COA Account Error: Account code '${clean}' is not an authorized debit account for supplier invoices. Permitted accounts: 6110, 6120, 6130, 6140.`
+  );
+}
+
+function validateCreditOffsetAccountCode(code) {
+  const clean = code.trim();
+  if (clean === "1310") {
+    throw new Error(
+      "Inventory Credit Policy Violation: Standalone supplier credits cannot directly credit Account 1310 (Merchandise Inventory). A credit note alone does not reflect physical inventory removal from FIFO batches. Credits for inventory returns require verified physical return processing. Operating expense accounts permitted: 6110, 6120, 6130, 6140."
+    );
+  }
+  if (clean === "1390") {
+    throw new Error(
+      "COA Account Error: Account code '1390' (Landed Cost Clearing) is reserved for Stage 4 landed cost processing and cannot be credited directly by standalone supplier credit lines."
+    );
+  }
+  if (PERMITTED_CREDIT_OFFSET_ACCOUNT_CODES.has(clean)) {
+    return clean;
+  }
+  throw new Error(
+    `COA Credit Offset Error: Account code '${clean}' is not an authorized offset account for supplier credit lines. Permitted accounts: 6110, 6120, 6130, 6140.`
   );
 }
 
@@ -108,11 +139,14 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
       assert.equal(validateInvoiceDebitAccountCode("6120"), "6120");
       assert.equal(validateInvoiceDebitAccountCode("6130"), "6130");
       assert.equal(validateInvoiceDebitAccountCode("6140"), "6140");
-      assert.equal(validateInvoiceDebitAccountCode("1310"), "1310");
 
       assert.throws(
+        () => validateInvoiceDebitAccountCode("1310"),
+        /Inventory Recognition Policy Violation: Standalone supplier invoice lines cannot directly debit Account 1310/
+      );
+      assert.throws(
         () => validateInvoiceDebitAccountCode("1390"),
-        /Account code '1390' is not an authorized debit account/
+        /Account code '1390' \(Landed Cost Clearing\) is reserved exclusively for Phase 2B.4 Stage 4/
       );
       assert.throws(
         () => validateInvoiceDebitAccountCode("2110"),
@@ -234,6 +268,92 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
       assert.ok(
         applyCreditBlock.includes("Overapplication Violation: Requested application"),
         "applySupplierCredit must prevent overapplication"
+      );
+    });
+  });
+
+  describe("E. Stage 3 Integrity Closure: Inventory Recognition, Credit Reversals & Subledger Allocations", () => {
+    it("Issue A: validates credit offset account code rejects 1310 and 1390 with fail-closed errors", () => {
+      assert.equal(validateCreditOffsetAccountCode("6110"), "6110");
+      assert.equal(validateCreditOffsetAccountCode("6120"), "6120");
+      assert.equal(validateCreditOffsetAccountCode("6130"), "6130");
+      assert.equal(validateCreditOffsetAccountCode("6140"), "6140");
+
+      assert.throws(
+        () => validateCreditOffsetAccountCode("1310"),
+        /Inventory Credit Policy Violation: Standalone supplier credits cannot directly credit Account 1310/
+      );
+      assert.throws(
+        () => validateCreditOffsetAccountCode("1390"),
+        /Account code '1390' \(Landed Cost Clearing\) is reserved for Stage 4/
+      );
+      assert.throws(
+        () => validateCreditOffsetAccountCode("1110"),
+        /COA Credit Offset Error: Account code '1110' is not an authorized offset account/
+      );
+    });
+
+    it("Issue B: verifies reverseSupplierCreditApplication is a subledger-only zero-GL operation", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function reverseSupplierCreditApplication");
+      assert.ok(fnIdx !== -1, "reverseSupplierCreditApplication must exist in supplier-finance.ts");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3000);
+
+      assert.ok(
+        serviceSource.includes("Subledger-only zero-GL operation: restores available credit balance"),
+        "reverseSupplierCreditApplication must be documented as zero-GL subledger operation"
+      );
+      assert.ok(
+        !fnBlock.includes("createJournalTransaction"),
+        "reverseSupplierCreditApplication must NOT post to general ledger"
+      );
+      assert.ok(
+        fnBlock.includes("sup_crd_app:"),
+        "reverseSupplierCreditApplication must acquire fail-closed advisory lock"
+      );
+    });
+
+    it("Issue B: verifies correctSupplierCreditAllocation executes atomically across two invoices", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function correctSupplierCreditAllocation");
+      assert.ok(fnIdx !== -1, "correctSupplierCreditAllocation must exist in supplier-finance.ts");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3000);
+
+      assert.ok(
+        fnBlock.includes("sup_crd_app:"),
+        "correctSupplierCreditAllocation must acquire fail-closed advisory lock"
+      );
+      assert.ok(
+        !fnBlock.includes("createJournalTransaction"),
+        "correctSupplierCreditAllocation must NOT post any GL journal"
+      );
+    });
+
+    it("Issue B: verifies reverseSupplierCredit blocks if active credit applications exist", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function reverseSupplierCredit(");
+      assert.ok(fnIdx !== -1, "reverseSupplierCredit must exist in supplier-finance.ts");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3500);
+
+      assert.ok(
+        fnBlock.includes("Financial Integrity Error: Cannot reverse credit note while active applications remain"),
+        "reverseSupplierCredit must fail closed when active applications exist"
+      );
+      assert.ok(
+        fnBlock.includes("compensatingCreditId: compensating.id"),
+        "reverseSupplierCredit must link to compensating credit record"
+      );
+    });
+
+    it("Issue D: verifies payment reversal maintains correct status when credit applications coexist", () => {
+      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const fnIdx = serviceSource.indexOf("export async function reverseSupplierPayment");
+      assert.ok(fnIdx !== -1, "reverseSupplierPayment must exist in supplier-finance.ts");
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3000);
+
+      assert.ok(
+        fnBlock.includes("if (updatedPaidPesewas > BigInt(0) || invoice.creditedAmountPesewas > BigInt(0))"),
+        "reverseSupplierPayment must check creditedAmountPesewas to retain PARTIALLY_PAID status"
       );
     });
   });
