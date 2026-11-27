@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -21,16 +21,25 @@ import {
   MessageCircle,
   Calendar,
   Tag,
+  CloudOff,
 } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
-import { useMobileProducts, useMobileCustomers } from "@/lib/mobile/hooks";
+import { useMobileProducts, useMobileCustomers, useOnlineStatus } from "@/lib/mobile/hooks";
 import { MobileProduct, MobileCustomer } from "@/lib/mobile/types";
 import { InlineCustomerModal } from "@/components/mobile/InlineCustomerModal";
-import { addPendingSale, putCachedCustomer } from "@/lib/mobile/db";
+import { putCachedCustomer } from "@/lib/mobile/db";
 import { syncManager } from "@/lib/mobile/sync";
 import { getSaleReceiptWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import {
+  createDraftIdempotencyKey,
+  canUserEditPriceOrDiscount,
+  resolveAuthoritativeCartUnitPrice,
+  resolveAuthoritativeDiscount,
+  buildServerConfirmedSaleReceipt,
+  ConfirmedSaleReceiptData,
+} from "@/lib/mobile/draft-idempotency";
 
 interface CartItem {
   product: MobileProduct;
@@ -45,6 +54,29 @@ function MobileSellContent() {
 
   const { products, loading: productsLoading } = useMobileProducts();
   const { customers, loading: customersLoading } = useMobileCustomers();
+  const isOnline = useOnlineStatus();
+
+  // Authenticated user role (defaults conservatively to WORKER until /api/auth/me confirms OWNER)
+  const [userRole, setUserRole] = useState<string>("WORKER");
+  const canEditPricing = canUserEditPriceOrDiscount(userRole);
+
+  // Draft-scoped idempotency key retained across retries of the same cart transaction
+  const [draftIdempotencyKey, setDraftIdempotencyKey] = useState<string>(() =>
+    createDraftIdempotencyKey("sale")
+  );
+  const inFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        const role = json?.user?.role || json?.data?.user?.role;
+        if (role === "OWNER" || role === "WORKER") {
+          setUserRole(role);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Search queries
   const [productSearch, setProductSearch] = useState("");
@@ -65,13 +97,7 @@ function MobileSellContent() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [saleSuccessData, setSaleSuccessData] = useState<{
-    subtotal: number;
-    discount: number;
-    total: number;
-    receipt?: string;
-    isOffline: boolean;
-  } | null>(null);
+  const [saleSuccessData, setSaleSuccessData] = useState<ConfirmedSaleReceiptData | null>(null);
 
   // If URL has preselected product (?productId=xyz)
   useEffect(() => {
@@ -140,26 +166,51 @@ function MobileSellContent() {
   };
 
   const updateUnitPrice = (productId: string, newPrice: number) => {
+    if (!canEditPricing) return;
     setCart((prevCart) =>
       prevCart.map((item) =>
-        item.product.id === productId ? { ...item, unitPrice: Math.max(0, newPrice) } : item
+        item.product.id === productId
+          ? {
+              ...item,
+              unitPrice: resolveAuthoritativeCartUnitPrice({
+                requestedPrice: newPrice,
+                configuredSellingPrice: item.product.sellingPrice,
+                userRole,
+              }),
+            }
+          : item
       )
     );
   };
 
   const removeFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((i) => i.product.id !== productId));
+    setCart((prev) => {
+      const next = prev.filter((i) => i.product.id !== productId);
+      if (next.length === 0) {
+        setDraftIdempotencyKey(createDraftIdempotencyKey("sale"));
+      }
+      return next;
+    });
   };
 
-  // Calculations
+  // Calculations (Workers always use authoritative product sellingPrice and 0 discount)
   const subtotal = useMemo(() => {
-    return cart.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-  }, [cart]);
+    return cart.reduce((sum, item) => {
+      const effectivePrice = resolveAuthoritativeCartUnitPrice({
+        requestedPrice: item.unitPrice,
+        configuredSellingPrice: item.product.sellingPrice,
+        userRole,
+      });
+      return sum + item.quantity * effectivePrice;
+    }, 0);
+  }, [cart, userRole]);
 
   const discountVal = useMemo(() => {
-    const parsed = parseFloat(discountCustom);
-    return isNaN(parsed) || parsed < 0 ? 0 : parsed;
-  }, [discountCustom]);
+    return resolveAuthoritativeDiscount({
+      requestedDiscount: discountCustom,
+      userRole,
+    });
+  }, [discountCustom, userRole]);
 
   const totalAmount = useMemo(() => {
     return Math.max(0, Math.round((subtotal - discountVal) * 100) / 100);
@@ -183,8 +234,12 @@ function MobileSellContent() {
     return `${year}-${month}-${day}`;
   };
 
-  // Submit sale handler (Online + Offline fallback)
+  // Submit sale handler (Online-Authoritative with Persistent Draft Idempotency Key)
   const handleCompleteSale = async () => {
+    if (inFlightRef.current || submitting) {
+      return;
+    }
+
     if (cart.length === 0) {
       toast.error("Select at least one perfume to sell", "Cart empty");
       return;
@@ -205,27 +260,39 @@ function MobileSellContent() {
       return;
     }
 
+    if (!navigator.onLine) {
+      toast.error(
+        "Internet connection required. This sale draft and its idempotency key are preserved—tap Complete Sale again once connected.",
+        "Offline — Server Confirmation Required"
+      );
+      return;
+    }
+
+    inFlightRef.current = true;
     setSubmitting(true);
-    const idempotencyKey = "sale_idemp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+    const activeIdempotencyKey = draftIdempotencyKey;
 
     const saleItemsPayload = cart.map((item) => ({
       productId: item.product.id,
       quantity: item.quantity,
-      unitPrice: item.unitPrice,
+      unitPrice: resolveAuthoritativeCartUnitPrice({
+        requestedPrice: item.unitPrice,
+        configuredSellingPrice: item.product.sellingPrice,
+        userRole,
+      }),
     }));
 
     try {
-      if (!navigator.onLine) {
-        throw new Error(
-          "Online connection required. Sales must be verified by the authoritative server to prevent overselling and record financial authorization."
-        );
-      }
-
-      // ONLINE: Post to shared backend with idempotency key
+      // ONLINE-AUTHORITATIVE: Post to shared backend reusing the draft-scoped idempotency key
       const res = await fetch("/api/sales", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Offline-Idempotency-Key": activeIdempotencyKey,
+          "X-Idempotency-Key": activeIdempotencyKey,
+        },
         body: JSON.stringify({
+          idempotencyKey: activeIdempotencyKey,
           customerId: selectedCustomer?.id || undefined,
           items: saleItemsPayload,
           paymentMethod,
@@ -234,7 +301,6 @@ function MobileSellContent() {
           dueDate: dueDate || undefined,
           notes: saleNotes.trim() || undefined,
           saleDate: new Date().toISOString(),
-          idempotencyKey,
         }),
       });
 
@@ -243,23 +309,26 @@ function MobileSellContent() {
         throw new Error(json.error || "Server rejected sale transaction");
       }
 
-      // Immediately update customer cache with new debt & spend
+      const confirmedReceipt = buildServerConfirmedSaleReceipt({
+        serverSale: json.data,
+        fallbackCart: cart,
+        fallbackPaymentMethod: paymentMethod,
+        fallbackCustomer: selectedCustomer,
+      });
+
+      // Immediately update customer cache with authoritative server debt & spend
       if (selectedCustomer) {
         await putCachedCustomer({
           ...selectedCustomer,
-          totalDebt: (selectedCustomer.totalDebt || 0) + debtRemaining,
-          totalSpent: (selectedCustomer.totalSpent || 0) + totalAmount,
+          totalDebt: (selectedCustomer.totalDebt || 0) + confirmedReceipt.balanceDue,
+          totalSpent: (selectedCustomer.totalSpent || 0) + confirmedReceipt.total,
           lastPurchaseDate: new Date().toISOString(),
         });
       }
 
-      setSaleSuccessData({
-        subtotal,
-        discount: discountVal,
-        total: totalAmount,
-        receipt: json.data.receiptNumber || json.data.id?.substring(0, 8),
-        isOffline: false,
-      });
+      setSaleSuccessData(confirmedReceipt);
+      // Rotate draft idempotency key only after confirmed server completion
+      setDraftIdempotencyKey(createDraftIdempotencyKey("sale"));
 
       // Trigger background sync to refresh caches
       syncManager.refreshCacheFromServer();
@@ -271,11 +340,13 @@ function MobileSellContent() {
         window.dispatchEvent(new CustomEvent("avencia:sync:team"));
       }
     } catch (err: any) {
+      // Retain draftIdempotencyKey so any retry after timeout or uncertain response reuses the exact same key
       toast.error(
-        err.message || "Failed to commit sale. Check connection and retry.",
-        "Transaction Failed"
+        err.message || "Failed to commit sale. Your draft is preserved—check connection and tap Complete Sale to retry safely.",
+        "Transaction Not Confirmed"
       );
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -287,12 +358,22 @@ function MobileSellContent() {
     setPaymentType("FULL");
     setAmountPaidCustom("");
     setDiscountCustom("");
+    setDueDate("");
+    setNoAgreedDueDate(false);
     setSaleNotes("");
     setSaleSuccessData(null);
     setProductSearch("");
+    setDraftIdempotencyKey(createDraftIdempotencyKey("sale"));
   };
 
-  // SUCCESS SCREEN
+  const handleAbandonAndClearCart = () => {
+    setCart([]);
+    setDiscountCustom("");
+    setAmountPaidCustom("");
+    setDraftIdempotencyKey(createDraftIdempotencyKey("sale"));
+  };
+
+  // SUCCESS SCREEN (Uses strictly server-confirmed values)
   if (saleSuccessData) {
     return (
       <div className="space-y-6 pt-6 text-center">
@@ -303,9 +384,7 @@ function MobileSellContent() {
         <div className="space-y-1">
           <h2 className="text-xl font-bold text-foreground">Sale Completed!</h2>
           <p className="text-xs text-muted-foreground">
-            {saleSuccessData.isOffline
-              ? "Saved to phone storage • Will sync automatically"
-              : `Recorded on Avencia Server • Receipt #${saleSuccessData.receipt || "Done"}`}
+            {`Recorded on Avencia Server • Receipt #${saleSuccessData.receipt || "Done"}`}
           </p>
         </div>
 
@@ -327,13 +406,27 @@ function MobileSellContent() {
             <span className="font-bold text-foreground">GH₵{saleSuccessData.total.toFixed(2)}</span>
           </div>
           <div className="flex justify-between text-xs text-muted-foreground">
+            <span>Amount Paid:</span>
+            <span className="font-semibold text-emerald-400">GH₵{saleSuccessData.amountPaid.toFixed(2)}</span>
+          </div>
+          {saleSuccessData.balanceDue > 0 && (
+            <div className="flex justify-between text-xs text-destructive">
+              <span>Balance Due:</span>
+              <span className="font-bold">GH₵{saleSuccessData.balanceDue.toFixed(2)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-xs text-muted-foreground">
             <span>Customer:</span>
-            <span className="font-medium text-foreground">{selectedCustomer?.name || "Walk-in"}</span>
+            <span className="font-medium text-foreground">{saleSuccessData.customerName || selectedCustomer?.name || "Walk-in"}</span>
           </div>
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>Payment:</span>
             <span className="font-medium text-foreground">
-              {paymentType === "FULL" ? "Fully Paid" : paymentType === "CREDIT" ? "Credit / Unpaid" : `Partial (GH₵${finalAmountPaid.toFixed(2)})`}
+              {saleSuccessData.balanceDue === 0
+                ? "Fully Paid"
+                : saleSuccessData.amountPaid === 0
+                ? "Credit / Unpaid"
+                : `Partial (GH₵${saleSuccessData.amountPaid.toFixed(2)})`}
             </span>
           </div>
         </div>
@@ -342,18 +435,18 @@ function MobileSellContent() {
           <a
             href={getSaleReceiptWhatsAppUrl({
               receiptNo: saleSuccessData.receipt,
-              customerName: selectedCustomer?.name,
-              customerPhone: selectedCustomer?.phone,
-              items: cart.map((i) => ({
-                name: i.product.name,
+              customerName: saleSuccessData.customerName || selectedCustomer?.name,
+              customerPhone: saleSuccessData.customerPhone ?? selectedCustomer?.phone,
+              items: saleSuccessData.items.map((i) => ({
+                name: i.name,
                 quantity: i.quantity,
                 unitPrice: i.unitPrice,
               })),
               discount: saleSuccessData.discount,
               totalAmount: saleSuccessData.total,
-              amountPaid: finalAmountPaid,
-              balanceDue: Math.max(0, saleSuccessData.total - finalAmountPaid),
-              paymentMethod,
+              amountPaid: saleSuccessData.amountPaid,
+              balanceDue: saleSuccessData.balanceDue,
+              paymentMethod: saleSuccessData.paymentMethod,
             })}
             target="_blank"
             rel="noopener noreferrer"
@@ -406,13 +499,26 @@ function MobileSellContent() {
         {cart.length > 0 && (
           <button
             type="button"
-            onClick={() => setCart([])}
+            onClick={handleAbandonAndClearCart}
             className="text-xs font-semibold text-muted-foreground hover:text-destructive active:scale-95 px-2 py-1 rounded-lg"
           >
             Clear cart
           </button>
         )}
       </div>
+
+      {/* Online-Authoritative Connection Banner when Offline */}
+      {!isOnline && (
+        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-start gap-2.5">
+          <CloudOff className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold text-foreground">No Internet Connection — Draft Preserved</p>
+            <p className="text-[11px] text-muted-foreground">
+              Sales must reach the Avencia server to verify live batch stock and confirm pricing. Your current cart and idempotency token are preserved—tap Complete Sale as soon as connection returns.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 2. PRODUCT SEARCH & SELECTION */}
       <div className="space-y-2">
@@ -488,13 +594,20 @@ function MobileSellContent() {
                   <p className="text-xs font-bold text-foreground truncate">{item.product.name}</p>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className="text-[11px] text-muted-foreground">Price:</span>
-                    <input
-                      type="number"
-                      step="any"
-                      value={item.unitPrice}
-                      onChange={(e) => updateUnitPrice(item.product.id, parseFloat(e.target.value) || 0)}
-                      className="w-20 px-1 py-0.5 text-xs font-semibold bg-muted/50 rounded border border-border text-foreground"
-                    />
+                    {canEditPricing ? (
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={item.unitPrice}
+                        onChange={(e) => updateUnitPrice(item.product.id, parseFloat(e.target.value) || 0)}
+                        className="w-20 px-1 py-0.5 text-xs font-semibold bg-muted/50 rounded border border-border text-foreground"
+                      />
+                    ) : (
+                      <span className="text-xs font-semibold text-foreground">
+                        GH₵{item.product.sellingPrice.toFixed(2)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -537,8 +650,8 @@ function MobileSellContent() {
         </div>
       )}
 
-      {/* 3.1 SALES DISCOUNT (When cart has items) */}
-      {cart.length > 0 && (
+      {/* 3.1 SALES DISCOUNT (Strictly OWNER only — hidden for WORKER accounts) */}
+      {cart.length > 0 && canEditPricing && (
         <div className="p-3.5 rounded-2xl bg-card border border-border shadow-xs space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-foreground flex items-center gap-1.5">

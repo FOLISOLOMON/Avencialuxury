@@ -27,6 +27,7 @@ export async function POST(
 
     const cancellationRequest = await requestSaleCancellation({
       saleId,
+      businessId: auth!.businessId,
       requester: {
         id: auth!.user.id,
         role: auth!.user.role,

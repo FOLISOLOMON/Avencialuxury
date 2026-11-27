@@ -52,6 +52,7 @@ export async function POST(request: Request) {
 
     const result = await reviewSaleCancellation({
       requestId,
+      businessId: auth!.businessId,
       reviewerId: auth!.user.id,
       decision,
       rejectionReason,

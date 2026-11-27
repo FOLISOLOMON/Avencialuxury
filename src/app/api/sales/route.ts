@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createSale } from "@/lib/services/sales";
+import { createSale, stripIdempotencyMarker } from "@/lib/services/sales";
 import { getSalesReport } from "@/lib/services/reports";
 import { prisma, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { serializePlainObject } from "@/lib/utils";
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         paymentMethod: s.paymentMethod,
         paymentStatus: s.paymentStatus,
         status: s.status,
-        notes: s.notes,
+        notes: stripIdempotencyMarker(s.notes),
         customer: s.customer,
         creator: s.creator,
         cancellationRequest: s.cancellationRequest,
@@ -81,9 +81,14 @@ export async function GET(request: Request) {
       totalSalesCount: result.summary.totalTransactions,
     };
 
+    const ownerSales = result.sales.map((s) => ({
+      ...s,
+      notes: stripIdempotencyMarker(s.notes),
+    }));
+
     return NextResponse.json({
       success: true,
-      data: serializePlainObject(result.sales),
+      data: serializePlainObject(ownerSales),
       summary: serializePlainObject(summaryWithAliases),
       paymentMethodBreakdown: serializePlainObject(result.paymentMethodBreakdown),
       dailySalesTrend: serializePlainObject(result.dailySalesTrend),

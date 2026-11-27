@@ -176,9 +176,9 @@ Per the approved Phase 2A scope boundaries, the following structural accounting 
 
 ---
 
-## 13. Files Changed (29 Modified, 2 New)
+## 13. Files Changed (49 Modified, 2 New)
 
-### Modified Tracked Files (29)
+### Modified Tracked Files (49)
 1. `execution/restore_stock_and_clear_sales.mjs`
 2. `src/middleware.ts`
 3. `src/lib/auth/session.ts`

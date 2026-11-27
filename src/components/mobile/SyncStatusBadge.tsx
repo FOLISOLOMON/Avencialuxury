@@ -316,9 +316,9 @@ export function SyncStatusBadge() {
           <div className="p-3 rounded-xl bg-muted/40 text-xs text-muted-foreground leading-relaxed">
             <p className="font-medium text-foreground mb-0.5 flex items-center gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 text-primary" />
-              Offline Guarantee
+              Authoritative Sync &amp; Idempotency Guarantee
             </p>
-            You can continue adding customers and recording sales without internet. When your phone reconnects, everything uploads automatically without duplicates.
+            Sales and debt payments are verified online with server-side idempotency protection so retrying a timed-out transaction never creates duplicates.
           </div>
         </div>
       </Sheet>

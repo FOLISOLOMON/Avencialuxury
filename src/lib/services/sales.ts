@@ -6,6 +6,25 @@ import { createNotification, evaluateInventoryTransitions } from "./notification
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
+import {
+  buildIdempotencyMarker,
+  extractIdempotencyMarker,
+  stripIdempotencyMarker,
+  mergeNotesPreservingIdempotencyMarker,
+  hasActiveDebtPaymentsForSale,
+  validateSaleEditAuthorization,
+  validateSaleCancellationRequestAuthorization,
+} from "./sales-idempotency-auth";
+
+export {
+  buildIdempotencyMarker,
+  extractIdempotencyMarker,
+  stripIdempotencyMarker,
+  mergeNotesPreservingIdempotencyMarker,
+  hasActiveDebtPaymentsForSale,
+  validateSaleEditAuthorization,
+  validateSaleCancellationRequestAuthorization,
+};
 
 export interface SaleProductInput {
   productId: string;
@@ -45,14 +64,24 @@ export interface CreateSaleInput {
   items: SaleProductInput[];
 }
 
-function buildIdempotencyMarker(idempotencyKey?: string | null): string | null {
-  if (!idempotencyKey || typeof idempotencyKey !== "string") return null;
-  const clean = idempotencyKey.trim().slice(0, 128);
-  return clean ? `[idemp:${clean}]` : null;
+export interface SalesServiceDeps {
+  db?: any;
+  audit?: typeof logAudit;
+  notify?: typeof createNotification;
+  emitEvent?: (event: any) => void;
+  evalInventory?: typeof evaluateInventoryTransitions;
+  ensureBiz?: typeof ensureDefaultBusiness;
 }
 
-export async function createSale(input: CreateSaleInput) {
-  await ensureDefaultBusiness(input.businessId);
+export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps) {
+  const db = deps?.db || prisma;
+  const auditFn = deps?.audit || logAudit;
+  const notifyFn = deps?.notify || createNotification;
+  const emitFn = deps?.emitEvent || ((e: any) => automationEngine.emit(e));
+  const evalInvFn = deps?.evalInventory || evaluateInventoryTransitions;
+  const ensureBizFn = deps?.ensureBiz || ensureDefaultBusiness;
+
+  await ensureBizFn(input.businessId);
 
   if (!input.items || input.items.length === 0) {
     throw new Error("A sale must contain at least one item");
@@ -62,7 +91,7 @@ export async function createSale(input: CreateSaleInput) {
 
   // Fast pre-transaction idempotency check
   if (idempMarker) {
-    const existingSale = await prisma.sale.findFirst({
+    const existingSale = await db.sale.findFirst({
       where: {
         businessId: input.businessId,
         notes: { contains: idempMarker },
@@ -74,13 +103,13 @@ export async function createSale(input: CreateSaleInput) {
       },
     });
     if (existingSale) {
-      return existingSale;
+      return Object.assign(existingSale, { idempotentReplay: true });
     }
   }
 
   // Interactive transaction with extended 20-second timeout for cloud database resilience
-  const createdSale = await prisma.$transaction(
-    async (tx) => {
+  const txOutcome = await db.$transaction(
+    async (tx: any) => {
       // Concurrency-safe idempotency check inside transaction
       if (idempMarker) {
         try {
@@ -102,7 +131,7 @@ export async function createSale(input: CreateSaleInput) {
           },
         });
         if (existingInTx) {
-          return existingInTx;
+          return { sale: existingInTx, isIdempotentReplay: true };
         }
       }
 
@@ -155,7 +184,7 @@ export async function createSale(input: CreateSaleInput) {
           },
         });
 
-        const fifoBatches: AvailableBatchStock[] = activeBatchItems.map((bi) => ({
+        const fifoBatches: AvailableBatchStock[] = activeBatchItems.map((bi: any) => ({
           batchId: bi.batchId,
           batchReference: bi.batch.reference,
           unitCost: bi.unitCost.toNumber(),
@@ -177,7 +206,7 @@ export async function createSale(input: CreateSaleInput) {
         }
 
         for (const alloc of fifoResult.allocations) {
-          const matchingBatchItem = activeBatchItems.find((bi) => bi.batchId === alloc.batchId);
+          const matchingBatchItem = activeBatchItems.find((bi: any) => bi.batchId === alloc.batchId);
           if (matchingBatchItem) {
             const revenue = Math.round(alloc.quantity * item.unitPrice * 100) / 100;
             const cost = Math.round(alloc.quantity * alloc.unitCost * 100) / 100;
@@ -241,7 +270,7 @@ export async function createSale(input: CreateSaleInput) {
         saleStatus = amountPaid > 0 ? "PARTIAL" : "UNPAID";
       }
 
-      const baseNote = input.notes?.trim() || "";
+      const baseNote = stripIdempotencyMarker(input.notes) || "";
       const finalNote = idempMarker
         ? `${baseNote} ${idempMarker}`.trim()
         : baseNote || null;
@@ -336,10 +365,16 @@ export async function createSale(input: CreateSaleInput) {
       const uniqueBatchIds = Array.from(new Set(batchDeductions.map((b) => b.batchId)));
       await Promise.all(uniqueBatchIds.map((bId) => syncBatchStatus(tx, bId)));
 
-      return sale;
+      return { sale, isIdempotentReplay: false };
     },
     { maxWait: 10000, timeout: 20000 }
   );
+
+  const createdSale = txOutcome.sale;
+  if (txOutcome.isIdempotentReplay) {
+    // Concurrent idempotent replay: return existing sale without emitting duplicate notifications, events, or SALE_CREATED audit logs
+    return Object.assign(createdSale, { idempotentReplay: true });
+  }
 
   // 5. Trigger Notifications & Inventory Transition Checks & Automation Events
   try {
@@ -349,7 +384,7 @@ export async function createSale(input: CreateSaleInput) {
     let eventType = BusinessEventType.SALE_COMPLETED;
     if (isPartial) {
       eventType = BusinessEventType.SALE_PARTIAL_PAYMENT;
-      await createNotification({
+      await notifyFn({
         businessId: input.businessId,
         type: "PARTIAL_PAYMENT",
         category: "SALES",
@@ -364,7 +399,7 @@ export async function createSale(input: CreateSaleInput) {
       });
     } else if (isUnpaid) {
       eventType = BusinessEventType.SALE_UNPAID;
-      await createNotification({
+      await notifyFn({
         businessId: input.businessId,
         type: "UNPAID_SALE",
         category: "SALES",
@@ -378,7 +413,7 @@ export async function createSale(input: CreateSaleInput) {
         dedupeKey: `SALE:${createdSale.id}`,
       });
     } else {
-      await createNotification({
+      await notifyFn({
         businessId: input.businessId,
         type: "SALE_COMPLETED",
         category: "SALES",
@@ -393,7 +428,7 @@ export async function createSale(input: CreateSaleInput) {
       });
     }
 
-    automationEngine.emit({
+    emitFn({
       eventType,
       businessId: input.businessId,
       entityType: "SALE",
@@ -410,7 +445,7 @@ export async function createSale(input: CreateSaleInput) {
     });
 
     if (createdSale.customerId && Number(createdSale.balanceDue) > 0) {
-      automationEngine.emit({
+      emitFn({
         eventType: BusinessEventType.CUSTOMER_DEBT_CREATED,
         businessId: input.businessId,
         entityType: "CUSTOMER",
@@ -427,11 +462,11 @@ export async function createSale(input: CreateSaleInput) {
 
     const soldProductIds = Array.from(new Set(input.items.map((i) => i.productId)));
     await Promise.all(
-      soldProductIds.map((pId) => evaluateInventoryTransitions(pId, input.businessId))
+      soldProductIds.map((pId) => evalInvFn(pId, input.businessId))
     );
 
     // 6. Record Audit Log Entry
-    await logAudit({
+    await auditFn({
       businessId: input.businessId,
       userId: input.creatorId,
       action: "SALE_CREATED",
@@ -450,54 +485,6 @@ export async function createSale(input: CreateSaleInput) {
   }
 
   return createdSale;
-}
-
-/**
- * Checks whether a sale has any active (non-reversed) DebtPayment allocations.
- * Checks both direct `saleId` linkage and multi-sale `allocationBreakdown` JSON.
- */
-async function hasActiveDebtPaymentsForSale(
-  txOrPrisma: Prisma.TransactionClient | typeof prisma,
-  businessId: string,
-  saleId: string,
-  customerId?: string | null
-): Promise<boolean> {
-  const whereClause: Prisma.DebtPaymentWhereInput = {
-    businessId,
-    ...(customerId ? { customerId } : {}),
-  };
-
-  const payments = await txOrPrisma.debtPayment.findMany({
-    where: whereClause,
-    select: {
-      id: true,
-      saleId: true,
-      amount: true,
-      notes: true,
-      allocationBreakdown: true,
-    },
-  });
-
-  for (const dp of payments) {
-    if (dp.amount.toNumber() <= 0) continue;
-    if (dp.notes && dp.notes.includes("[REVERSED")) continue;
-    const breakdown = dp.allocationBreakdown as any;
-    if (breakdown && !Array.isArray(breakdown) && breakdown.reversed === true) continue;
-
-    if (dp.saleId === saleId) {
-      return true;
-    }
-
-    if (Array.isArray(breakdown)) {
-      for (const entry of breakdown) {
-        if (entry && entry.saleId === saleId && Number(entry.amountApplied) > 0) {
-          return true;
-        }
-      }
-    }
-  }
-
-  return false;
 }
 
 export async function voidSale(saleId: string, reason?: string, businessId?: string) {
@@ -652,14 +639,21 @@ export async function getSales(businessId: string, filter?: { creatorId?: string
  * Workers may edit their own sales strictly within 30 minutes of creation.
  * Server timestamp authoritative deadline: now - createdAt <= 30 mins.
  */
-export async function editSale(params: {
-  saleId: string;
-  editor: { id: string; role: Role };
-  notes?: string | null;
-  dueDate?: Date | string | null;
-  customerId?: string | null;
-}) {
-  const sale = await prisma.sale.findUnique({
+export async function editSale(
+  params: {
+    saleId: string;
+    businessId?: string;
+    editor: { id: string; role: Role };
+    notes?: string | null;
+    dueDate?: Date | string | null;
+    customerId?: string | null;
+  },
+  deps?: SalesServiceDeps
+) {
+  const db = deps?.db || prisma;
+  const auditFn = deps?.audit || logAudit;
+
+  const sale = await db.sale.findUnique({
     where: { id: params.saleId },
     include: {
       debtPayments: true,
@@ -667,45 +661,17 @@ export async function editSale(params: {
     },
   });
 
-  if (!sale) {
-    throw new Error("Sale record not found");
-  }
-  if (sale.status === "VOIDED") {
-    throw new Error("Voided sales cannot be edited");
-  }
-  if (sale.cancellationRequest?.status === "PENDING") {
-    throw new Error("Cannot edit a sale with a pending cancellation request");
-  }
+  await validateSaleEditAuthorization({
+    db,
+    sale,
+    businessId: params.businessId,
+    editor: params.editor,
+    newCustomerId: params.customerId,
+  });
 
-  // Worker role restrictions
-  if (params.editor.role === "WORKER") {
-    // 1. Worker can only edit their own sale
-    if (sale.creatorId !== params.editor.id) {
-      throw new Error("Unauthorized: You can only edit sales that you created.");
-    }
-
-    // 2. Server-side authoritative 30-minute window
-    const now = Date.now();
-    const createdAtMs = new Date(sale.createdAt).getTime();
-    const elapsedMinutes = (now - createdAtMs) / (1000 * 60);
-
-    if (elapsedMinutes > 30) {
-      throw new Error(
-        `Editing window expired. Sales can only be edited within 30 minutes of creation (${Math.round(elapsedMinutes)} minutes elapsed). Submit a cancellation request if corrections are required.`
-      );
-    }
-
-    // 3. Reject edits if customer payments have already been collected
-    if (sale.debtPayments.length > 0) {
-      throw new Error(
-        "This sale cannot be edited directly because payment transactions have already been recorded against it. Submit a cancellation request instead."
-      );
-    }
-  }
-
-  // Preserve edit history snapshot
+  // Preserve edit history snapshot (storing clean user-facing previous notes)
   const previousValues = {
-    notes: sale.notes,
+    notes: stripIdempotencyMarker(sale.notes),
     dueDate: sale.dueDate,
     customerId: sale.customerId,
     editedAt: new Date().toISOString(),
@@ -722,13 +688,16 @@ export async function editSale(params: {
     editHistory: updatedHistory,
   };
 
-  if (params.notes !== undefined) updateData.notes = params.notes?.trim() || null;
+  // Preserve `[idemp:<key>]` marker when editing notes
+  if (params.notes !== undefined) {
+    updateData.notes = mergeNotesPreservingIdempotencyMarker(sale.notes, params.notes);
+  }
   if (params.dueDate !== undefined) updateData.dueDate = params.dueDate ? new Date(params.dueDate) : null;
   if (params.customerId !== undefined) {
     updateData.customer = params.customerId ? { connect: { id: params.customerId } } : { disconnect: true };
   }
 
-  const updatedSale = await prisma.sale.update({
+  const updatedSale = await db.sale.update({
     where: { id: params.saleId },
     data: updateData,
     include: {
@@ -739,7 +708,7 @@ export async function editSale(params: {
     },
   });
 
-  await logAudit({
+  await auditFn({
     businessId: sale.businessId,
     userId: params.editor.id,
     action: "SALE_EDITED",
@@ -748,7 +717,7 @@ export async function editSale(params: {
     details: {
       editorRole: params.editor.role,
       changes: {
-        notes: params.notes,
+        notes: stripIdempotencyMarker(params.notes),
         dueDate: params.dueDate,
         customerId: params.customerId,
       },
@@ -762,48 +731,38 @@ export async function editSale(params: {
  * Worker submits cancellation request.
  * Sale remains active until reviewed by Owner.
  */
-export async function requestSaleCancellation(params: {
-  saleId: string;
-  requester: { id: string; role: Role };
-  reason: string;
-}) {
+export async function requestSaleCancellation(
+  params: {
+    saleId: string;
+    businessId?: string;
+    requester: { id: string; role: Role };
+    reason: string;
+  },
+  deps?: SalesServiceDeps
+) {
+  const db = deps?.db || prisma;
+  const auditFn = deps?.audit || logAudit;
+  const notifyFn = deps?.notify || createNotification;
+
   if (!params.reason || !params.reason.trim()) {
     throw new Error("A clear cancellation reason is required.");
   }
 
-  const sale = await prisma.sale.findUnique({
+  const sale = await db.sale.findUnique({
     where: { id: params.saleId },
     include: {
       cancellationRequest: true,
     },
   });
 
-  if (!sale) {
-    throw new Error("Sale record not found.");
-  }
-  if (sale.status === "VOIDED") {
-    throw new Error("This sale is already voided.");
-  }
+  validateSaleCancellationRequestAuthorization({
+    sale,
+    businessId: params.businessId,
+    requester: params.requester,
+    reason: params.reason,
+  });
 
-  // If creatorId was unassigned, attribute this sale to the requesting worker
-  if (!sale.creatorId && params.requester.role === "WORKER") {
-    await prisma.sale.update({
-      where: { id: sale.id },
-      data: { creatorId: params.requester.id },
-    });
-  }
-
-  // Check if a request already exists
-  if (sale.cancellationRequest) {
-    if (sale.cancellationRequest.status === "PENDING") {
-      throw new Error("A cancellation request is already pending review by the owner for this sale.");
-    }
-    if (sale.cancellationRequest.status === "APPROVED") {
-      throw new Error("This sale has already been approved for cancellation.");
-    }
-  }
-
-  const cancellationRequest = await prisma.saleCancellationRequest.upsert({
+  const cancellationRequest = await db.saleCancellationRequest.upsert({
     where: { saleId: params.saleId },
     create: {
       businessId: sale.businessId,
@@ -827,14 +786,14 @@ export async function requestSaleCancellation(params: {
   });
 
   // Touch the sale so that incremental sync, caches and list ordering detect the change immediately
-  await prisma.sale.update({
+  await db.sale.update({
     where: { id: sale.id },
     data: { updatedAt: new Date() },
   });
 
   // Notify the owner
   const requesterName = cancellationRequest.requester?.name || "Worker";
-  await createNotification({
+  await notifyFn({
     businessId: sale.businessId,
     type: "CANCELLATION_REQUESTED",
     category: "SALES",
@@ -848,7 +807,7 @@ export async function requestSaleCancellation(params: {
     dedupeKey: `CANCELLATION_REQ:${sale.id}`,
   });
 
-  await logAudit({
+  await auditFn({
     businessId: sale.businessId,
     userId: params.requester.id,
     action: "CANCELLATION_REQUESTED",
@@ -864,13 +823,20 @@ export async function requestSaleCancellation(params: {
  * Owner reviews pending cancellation request.
  * Approves (atomically reverses stock & reconciles debt) or Rejects.
  */
-export async function reviewSaleCancellation(params: {
-  requestId: string;
-  reviewerId: string;
-  decision: "APPROVE" | "REJECT";
-  rejectionReason?: string | null;
-}) {
-  const request = await prisma.saleCancellationRequest.findUnique({
+export async function reviewSaleCancellation(
+  params: {
+    requestId: string;
+    businessId?: string;
+    reviewerId: string;
+    decision: "APPROVE" | "REJECT";
+    rejectionReason?: string | null;
+  },
+  deps?: SalesServiceDeps
+) {
+  const db = deps?.db || prisma;
+  const auditFn = deps?.audit || logAudit;
+
+  const request = await db.saleCancellationRequest.findUnique({
     where: { id: params.requestId },
     include: {
       sale: {
@@ -883,7 +849,7 @@ export async function reviewSaleCancellation(params: {
     },
   });
 
-  if (!request) {
+  if (!request || (params.businessId && request.businessId !== params.businessId)) {
     throw new Error("Cancellation request not found.");
   }
   if (request.status !== "PENDING") {
@@ -891,7 +857,7 @@ export async function reviewSaleCancellation(params: {
   }
 
   if (params.decision === "REJECT") {
-    const updatedRequest = await prisma.saleCancellationRequest.update({
+    const updatedRequest = await db.saleCancellationRequest.update({
       where: { id: params.requestId },
       data: {
         status: "REJECTED",
@@ -901,7 +867,7 @@ export async function reviewSaleCancellation(params: {
       },
     });
 
-    await logAudit({
+    await auditFn({
       businessId: request.businessId,
       userId: params.reviewerId,
       action: "CANCELLATION_REJECTED",
@@ -923,7 +889,7 @@ export async function reviewSaleCancellation(params: {
   }
 
   const hasActiveDebts = await hasActiveDebtPaymentsForSale(
-    prisma,
+    db,
     sale.businessId,
     sale.id,
     sale.customerId
@@ -934,8 +900,8 @@ export async function reviewSaleCancellation(params: {
     );
   }
 
-  const result = await prisma.$transaction(
-    async (tx) => {
+  const result = await db.$transaction(
+    async (tx: any) => {
       // 1. Mark cancellation request as APPROVED
       const approvedRequest = await tx.saleCancellationRequest.update({
         where: { id: params.requestId },

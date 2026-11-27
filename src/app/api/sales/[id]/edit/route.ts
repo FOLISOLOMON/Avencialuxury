@@ -17,6 +17,7 @@ export async function PATCH(
 
     const updatedSale = await editSale({
       saleId,
+      businessId: auth!.businessId,
       editor: {
         id: auth!.user.id,
         role: auth!.user.role,

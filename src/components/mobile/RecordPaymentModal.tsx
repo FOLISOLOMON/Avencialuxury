@@ -1,15 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
-import { X, DollarSign, CreditCard, Banknote, Smartphone, CheckCircle2, Loader2, AlertCircle, MessageCircle } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { X, DollarSign, CreditCard, Banknote, Smartphone, CheckCircle2, Loader2, AlertCircle, MessageCircle, CloudOff } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/ToastProvider";
 import { MobileCustomer } from "@/lib/mobile/types";
-import { putCachedCustomer, addPendingDebtPayment } from "@/lib/mobile/db";
+import { putCachedCustomer } from "@/lib/mobile/db";
 import { syncManager } from "@/lib/mobile/sync";
 import { getPaymentReceiptWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import { useOnlineStatus } from "@/lib/mobile/hooks";
+import {
+  createDraftIdempotencyKey,
+  buildServerConfirmedDebtReceipt,
+} from "@/lib/mobile/draft-idempotency";
 
 interface RecordPaymentModalProps {
   isOpen: boolean;
@@ -25,11 +30,30 @@ export function RecordPaymentModal({
   onPaymentRecorded,
 }: RecordPaymentModalProps) {
   const toast = useToast();
+  const isOnline = useOnlineStatus();
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("CASH");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [successData, setSuccessData] = useState<{ amount: number; remaining: number } | null>(null);
+  const [successData, setSuccessData] = useState<{
+    amount: number;
+    remaining: number;
+    paymentMethod: string;
+  } | null>(null);
+
+  // Draft-scoped idempotency key persisted across retries of the same payment
+  const [draftIdempotencyKey, setDraftIdempotencyKey] = useState<string>(() =>
+    createDraftIdempotencyKey("debt")
+  );
+  const inFlightRef = useRef<boolean>(false);
+
+  // Rotate draft key only when switching to a different customer
+  useEffect(() => {
+    if (customer?.id) {
+      setDraftIdempotencyKey(createDraftIdempotencyKey("debt"));
+      inFlightRef.current = false;
+    }
+  }, [customer?.id]);
 
   if (!customer) return null;
 
@@ -41,6 +65,10 @@ export function RecordPaymentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (inFlightRef.current || submitting) {
+      return;
+    }
 
     if (currentDebt <= 0) {
       toast.info(`${customer.name} has no outstanding debt to settle.`, "Account Cleared");
@@ -62,54 +90,73 @@ export function RecordPaymentModal({
       return;
     }
 
+    if (!navigator.onLine) {
+      toast.error(
+        "Internet connection required. Debt payments must reach the Avencia server to confirm allocation. Your payment draft is preserved—tap Confirm Payment again once connected.",
+        "Offline — Server Confirmation Required"
+      );
+      return;
+    }
+
+    inFlightRef.current = true;
     setSubmitting(true);
-    const idempotencyKey = "debt_idemp_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+    const activeIdempotencyKey = draftIdempotencyKey;
 
     try {
-      if (!navigator.onLine) {
-        throw new Error(
-          "Online connection required. Debt collections must be verified and authorized by the server."
-        );
-      }
-
-      // Online: call /api/debt with idempotencyKey
+      // Online-Authoritative: call /api/debt reusing the draft-scoped idempotencyKey
       const res = await fetch("/api/debt", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Idempotency-Key": activeIdempotencyKey,
+        },
         body: JSON.stringify({
           customerId: customer.id,
           amount: parsedAmount,
           paymentMethod,
           notes: notes.trim() || undefined,
-          idempotencyKey,
+          idempotencyKey: activeIdempotencyKey,
         }),
       });
 
       const json = await res.json();
-      if (!res.ok || !json.success) {
+      if (!res.ok || !json.success || !json.data) {
         throw new Error(json.error || "Server rejected payment");
       }
 
-      const newDebt = Math.max(0, currentDebt - parsedAmount);
+      const confirmed = buildServerConfirmedDebtReceipt({
+        serverData: json.data,
+        previousCustomerDebt: currentDebt,
+        fallbackPaymentMethod: paymentMethod,
+      });
+
       await putCachedCustomer({
         ...customer,
-        totalDebt: newDebt,
+        totalDebt: confirmed.remaining,
       });
 
       toast.success(
-        `Recorded GH₵${parsedAmount.toFixed(2)} payment for ${customer.name}. New balance: GH₵${newDebt.toFixed(2)}`,
+        `Recorded GH₵${confirmed.amount.toFixed(2)} payment for ${customer.name}. New balance: GH₵${confirmed.remaining.toFixed(2)}`,
         "Payment Recorded"
       );
 
       syncManager.refreshCacheFromServer();
       onPaymentRecorded();
-      setSuccessData({ amount: parsedAmount, remaining: newDebt });
+      setSuccessData({
+        amount: confirmed.amount,
+        remaining: confirmed.remaining,
+        paymentMethod: confirmed.paymentMethod,
+      });
+      // Rotate draft key only after confirmed completion
+      setDraftIdempotencyKey(createDraftIdempotencyKey("debt"));
     } catch (err: any) {
+      // Retain draftIdempotencyKey so retrying after a timeout or uncertain response is idempotent
       toast.error(
-        err.message || "Failed to record payment. Please check your connection and retry.",
-        "Payment Failed"
+        err.message || "Failed to record payment. Your draft is preserved—check connection and tap Confirm Payment to retry safely.",
+        "Payment Not Confirmed"
       );
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -119,6 +166,8 @@ export function RecordPaymentModal({
     setAmount("");
     setNotes("");
     setPaymentMethod("CASH");
+    inFlightRef.current = false;
+    setDraftIdempotencyKey(createDraftIdempotencyKey("debt"));
     onClose();
   };
 
@@ -152,7 +201,7 @@ export function RecordPaymentModal({
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">Payment Method:</span>
-              <span className="font-semibold text-foreground">{paymentMethod}</span>
+              <span className="font-semibold text-foreground">{successData.paymentMethod || paymentMethod}</span>
             </div>
           </div>
 
@@ -163,7 +212,7 @@ export function RecordPaymentModal({
                 customerPhone: customer.phone,
                 amountPaid: successData.amount,
                 remainingDebt: successData.remaining,
-                paymentMethod,
+                paymentMethod: successData.paymentMethod || paymentMethod,
               })}
               target="_blank"
               rel="noopener noreferrer"
@@ -207,6 +256,17 @@ export function RecordPaymentModal({
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+          {!isOnline && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-start gap-2">
+              <CloudOff className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold text-foreground">No Internet Connection — Draft Preserved</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Debt payments must reach the server to confirm balance allocation. Your payment draft and idempotency key are retained—tap Confirm Payment once online.
+                </p>
+              </div>
+            </div>
+          )}
           {/* Outstanding Debt Info Box */}
           <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-between">
             <div>
