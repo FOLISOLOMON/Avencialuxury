@@ -22,18 +22,18 @@ export async function adjustStock(input: AdjustStockInput) {
 
   let batchItem = batchId
     ? await prisma.batchItem.findFirst({
-        where: { batchId, productId, batch: { businessId } },
-        include: { product: true, batch: true },
-      })
+      where: { batchId, productId, batch: { businessId } },
+      include: { product: true, batch: true },
+    })
     : await prisma.batchItem.findFirst({
-        where: {
-          productId,
-          quantityRemaining: { gt: 0 },
-          batch: { businessId, status: "ACTIVE" },
-        },
-        include: { product: true, batch: true },
-        orderBy: { batch: { purchaseDate: "asc" } },
-      });
+      where: {
+        productId,
+        quantityRemaining: { gt: 0 },
+        batch: { businessId, status: "ACTIVE" },
+      },
+      include: { product: true, batch: true },
+      orderBy: { batch: { purchaseDate: "asc" } },
+    });
 
   // DEF-07 Resolution & DEF-INVENTORY-COLLISION Fix:
   // If no active batch exists for a positive adjustment, create an opening adjustment batch
@@ -53,27 +53,31 @@ export async function adjustStock(input: AdjustStockInput) {
     const randEntropy = Math.random().toString(36).substring(2, 8).toUpperCase();
     const refStamp = `ADJ-${dateStr}-${timeStr}-${randEntropy}`;
 
-    const newBatch = await prisma.batch.create({
-      data: {
-        businessId,
-        reference: refStamp,
-        purchaseDate: new Date(),
-        status: "ACTIVE",
-        purchaseCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-        totalInvestment: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-        notes: `System-generated baseline batch for ${type} stock adjustment`,
-        batchItems: {
-          create: [
-            {
-              productId,
-              quantityPurchased: quantity,
-              quantityRemaining: 0, // will be incremented in transaction below
-              unitCost: new Prisma.Decimal(defaultCost),
-              totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-            },
-          ],
-        },
+    const newBatchData: any = {
+      businessId,
+      reference: refStamp,
+      purchaseDate: new Date(),
+      status: "ACTIVE",
+      purchaseCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+      totalInvestment: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+      hasCommencedSales: false,
+      salesHistoryStatus: "VERIFIED_UNSOLD",
+      notes: `System-generated baseline batch for ${type} stock adjustment`,
+      batchItems: {
+        create: [
+          {
+            productId,
+            quantityPurchased: quantity,
+            quantityRemaining: 0, // will be incremented in transaction below
+            unitCost: new Prisma.Decimal(defaultCost),
+            totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+          },
+        ],
       },
+    };
+
+    const newBatch = await prisma.batch.create({
+      data: newBatchData,
       include: {
         batchItems: {
           include: { product: true, batch: true },

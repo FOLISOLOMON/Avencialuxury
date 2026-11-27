@@ -53,22 +53,25 @@ export async function createBatch(input: CreateBatchInput) {
   const additionalCosts = Math.round((input.additionalCosts || 0) * 100) / 100;
   const totalInvestment = Math.round((totalPurchaseCost + additionalCosts) * 100) / 100;
 
+  const batchData: any = {
+    businessId: input.businessId,
+    supplierId: input.supplierId || null,
+    reference: input.reference.trim(),
+    purchaseDate: input.purchaseDate,
+    purchaseCost: new Prisma.Decimal(totalPurchaseCost),
+    additionalCosts: new Prisma.Decimal(additionalCosts),
+    totalInvestment: new Prisma.Decimal(totalInvestment),
+    notes: input.notes?.trim() || null,
+    hasCommencedSales: false,
+    salesHistoryStatus: "VERIFIED_UNSOLD",
+    batchItems: {
+      create: processedItems,
+    },
+  };
+
   const batch = await prisma.$transaction(async (tx) => {
     const createdBatch = await tx.batch.create({
-      data: {
-        businessId: input.businessId,
-        supplierId: input.supplierId || null,
-        reference: input.reference.trim(),
-        purchaseDate: input.purchaseDate,
-        purchaseCost: new Prisma.Decimal(totalPurchaseCost),
-        additionalCosts: new Prisma.Decimal(additionalCosts),
-        totalInvestment: new Prisma.Decimal(totalInvestment),
-        notes: input.notes?.trim() || null,
-        batchItems: {
-          create: processedItems,
-        },
-      },
-
+      data: batchData,
       include: {
         supplier: true,
         batchItems: {

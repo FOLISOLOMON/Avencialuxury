@@ -247,6 +247,45 @@ describe("Phase 2B.4 Stage 1: Core Foundation & Concurrency Hierarchy", () => {
       );
     });
 
+    it("verifies all batch creation paths explicitly initialize salesHistoryStatus to VERIFIED_UNSOLD", () => {
+      const batchesSource = readRepoFile("src/lib/services/batches.ts");
+      const inventorySource = readRepoFile("src/lib/services/inventory.ts");
+      const productsSource = readRepoFile("src/lib/services/products.ts");
+
+      assert.ok(
+        batchesSource.includes('salesHistoryStatus: "VERIFIED_UNSOLD"'),
+        "createBatch() must initialize new batches to VERIFIED_UNSOLD"
+      );
+      assert.ok(
+        inventorySource.includes('salesHistoryStatus: "VERIFIED_UNSOLD"'),
+        "adjustStock() baseline batch creation must initialize new batches to VERIFIED_UNSOLD"
+      );
+      assert.ok(
+        productsSource.includes('salesHistoryStatus: "VERIFIED_UNSOLD"'),
+        "products.ts initial batch creation must initialize new batches to VERIFIED_UNSOLD"
+      );
+    });
+
+    it("verifies database consistency constraint migration for status invariants", () => {
+      const constraintSql = readRepoFile("prisma/migrations/20261127203000_batch_status_consistency_constraints/migration.sql");
+      assert.ok(
+        constraintSql.includes('CONSTRAINT "chk_batch_sales_history_status_consistency"'),
+        "Constraint migration must define chk_batch_sales_history_status_consistency"
+      );
+      assert.ok(
+        constraintSql.includes('"salesHistoryStatus" = \'COMMENCED\'') &&
+          constraintSql.includes('"hasCommencedSales" = true') &&
+          constraintSql.includes('"firstSaleAt" IS NOT NULL'),
+        "Constraint must enforce COMMENCED requires hasCommencedSales = true and firstSaleAt IS NOT NULL"
+      );
+      assert.ok(
+        constraintSql.includes('"salesHistoryStatus" = \'VERIFIED_UNSOLD\'') &&
+          constraintSql.includes('"hasCommencedSales" = false') &&
+          constraintSql.includes('"firstSaleAt" IS NULL'),
+        "Constraint must enforce VERIFIED_UNSOLD requires hasCommencedSales = false and firstSaleAt IS NULL"
+      );
+    });
+
     it("verifies voidSale preserves hasCommencedSales, salesHistoryStatus, and firstSaleAt", () => {
       const salesSource = readRepoFile("src/lib/services/sales.ts");
       const voidSaleIndex = salesSource.indexOf("export async function voidSale(");

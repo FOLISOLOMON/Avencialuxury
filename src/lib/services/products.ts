@@ -80,17 +80,21 @@ export async function createProduct(input: CreateProductInput) {
     }
 
     if (!batch) {
+      const initialBatchData: any = {
+        businessId: input.businessId,
+        reference: `BATCH-${new Date().getFullYear()}-01`,
+        purchaseDate: new Date(),
+        status: "ACTIVE",
+        purchaseCost: new Prisma.Decimal(0),
+        additionalCosts: new Prisma.Decimal(0),
+        totalInvestment: new Prisma.Decimal(0),
+        hasCommencedSales: false,
+        salesHistoryStatus: "VERIFIED_UNSOLD",
+        notes: "Initial inventory batch",
+      };
+
       batch = await prisma.batch.create({
-        data: {
-          businessId: input.businessId,
-          reference: `BATCH-${new Date().getFullYear()}-01`,
-          purchaseDate: new Date(),
-          status: "ACTIVE",
-          purchaseCost: new Prisma.Decimal(0),
-          additionalCosts: new Prisma.Decimal(0),
-          totalInvestment: new Prisma.Decimal(0),
-          notes: "Initial inventory batch",
-        },
+        data: initialBatchData,
       });
     }
 
