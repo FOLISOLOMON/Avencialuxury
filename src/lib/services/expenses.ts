@@ -487,30 +487,71 @@ export async function cancelExpense(input: CancelExpenseInput) {
  * In accordance with Policy D-03, because no official ledger cutover timestamp
  * has been approved, actual general ledger posting must remain blocked.
  */
-export async function checkPostingCutoverEligibility(businessId: string): Promise<{
+export interface CutoverSettingClient {
+  setting: {
+    findFirst: (args: {
+      where: { businessId: string };
+      select: { id: true; cutoverActivatedAt: true };
+    }) => Promise<{ id: string; cutoverActivatedAt: Date | null } | null>;
+  };
+}
+
+export async function checkPostingCutoverEligibility(
+  businessId: string,
+  client?: CutoverSettingClient | unknown
+): Promise<{
   eligible: boolean;
   cutoverDate: Date | null;
   reason?: string;
 }> {
-  // Check if an explicit approved cutover activation date exists in settings
-  const setting = await prisma.setting.findFirst({
-    where: { businessId },
-  });
-
-  // If no cutover activation date or setting is present, fail-closed
-  if (!setting || !(setting as any).cutoverActivatedAt) {
+  const cleanBusinessId = typeof businessId === "string" ? businessId.trim() : "";
+  if (!cleanBusinessId) {
     return {
       eligible: false,
       cutoverDate: null,
       reason:
-        "ERR_CUTOVER_NOT_APPROVED: Official general ledger cutover date has not been approved by the Product Owner and Accountant. Actual ledger posting remains strictly blocked.",
+        "ERR_CUTOVER_NOT_APPROVED: Missing businessId for general ledger cutover eligibility check.",
     };
   }
 
-  return {
-    eligible: true,
-    cutoverDate: (setting as any).cutoverActivatedAt,
-  };
+  const db = (client || prisma) as CutoverSettingClient;
+  if (!db || !db.setting || typeof db.setting.findFirst !== "function") {
+    return {
+      eligible: false,
+      cutoverDate: null,
+      reason:
+        "ERR_CUTOVER_NOT_APPROVED: Cutover eligibility check failed closed because Setting client is unavailable.",
+    };
+  }
+
+  try {
+    const setting = await db.setting.findFirst({
+      where: { businessId: cleanBusinessId },
+      select: { id: true, cutoverActivatedAt: true },
+    });
+
+    const cutoverAt = setting?.cutoverActivatedAt ?? null;
+    if (!(cutoverAt instanceof Date) || Number.isNaN(cutoverAt.getTime())) {
+      return {
+        eligible: false,
+        cutoverDate: null,
+        reason:
+          "ERR_CUTOVER_NOT_APPROVED: Official general ledger cutover date has not been approved by the Product Owner and Accountant. Actual ledger posting remains strictly blocked.",
+      };
+    }
+
+    return {
+      eligible: true,
+      cutoverDate: cutoverAt,
+    };
+  } catch {
+    return {
+      eligible: false,
+      cutoverDate: null,
+      reason:
+        "ERR_CUTOVER_NOT_APPROVED: Cutover eligibility check failed closed due to database or state error.",
+    };
+  }
 }
 
 /**

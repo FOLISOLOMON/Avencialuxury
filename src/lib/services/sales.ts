@@ -1,5 +1,10 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
-import { allocateStockFIFO, AvailableBatchStock } from "@/lib/inventory/fifo";
+import {
+  allocateStockFIFO,
+  AvailableBatchStock,
+  consumeBatchItemCostPesewas,
+} from "@/lib/inventory/fifo";
+import { formatPesewasToDecimalString } from "@/lib/financial/pesewa";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 import { syncBatchStatus } from "./batches";
 import { PaymentMethod, Prisma, CancellationStatus, Role } from "@prisma/client";
@@ -175,6 +180,20 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         const candidateBatchIds = sortDeterministicIds(candidateBatches.map((b: any) => b.id));
         if (candidateBatchIds.length > 0) {
           await acquireInventoryLocks(tx, { batchIds: candidateBatchIds });
+
+          const candidateBatchItems = await tx.batchItem.findMany({
+            where: {
+              batchId: { in: candidateBatchIds },
+              productId: { in: candidateProductIds },
+              quantityRemaining: { gt: 0 },
+            },
+            select: { id: true },
+            orderBy: { id: "asc" },
+          });
+          const candidateBatchItemIds = sortDeterministicIds(candidateBatchItems.map((bi: any) => bi.id));
+          if (candidateBatchItemIds.length > 0) {
+            await acquireInventoryLocks(tx, { batchItemIds: candidateBatchItemIds });
+          }
         }
       }
 
@@ -186,10 +205,16 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         unitCost: number;
         revenue: number;
         cost: number;
+        costPesewas: bigint | null;
         profit: number;
       }> = [];
 
-      const batchDeductions: Array<{ batchItemId: string; deductQuantity: number; batchId: string }> = [];
+      const batchDeductions: Array<{
+        batchItemId: string;
+        deductQuantity: number;
+        consumedCostPesewas: bigint | null;
+        batchId: string;
+      }> = [];
       const inventoryTxns: Array<{ productId: string; batchId: string; quantity: number }> = [];
 
       let grandTotalRevenue = 0;
@@ -252,7 +277,27 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
           const matchingBatchItem = activeBatchItems.find((bi: any) => bi.batchId === alloc.batchId);
           if (matchingBatchItem) {
             const revenue = Math.round(alloc.quantity * item.unitPrice * 100) / 100;
-            const cost = Math.round(alloc.quantity * alloc.unitCost * 100) / 100;
+
+            let costPesewas: bigint | null = null;
+            let cost: number;
+
+            if (
+              matchingBatchItem.totalCostPesewas !== null &&
+              matchingBatchItem.totalCostPesewas !== undefined &&
+              matchingBatchItem.remainingCostPesewas !== null &&
+              matchingBatchItem.remainingCostPesewas !== undefined
+            ) {
+              const pesewaResult = consumeBatchItemCostPesewas({
+                quantityRemaining: matchingBatchItem.quantityRemaining,
+                remainingCostPesewas: BigInt(matchingBatchItem.remainingCostPesewas),
+                deductQuantity: alloc.quantity,
+              });
+              costPesewas = pesewaResult.consumedCostPesewas;
+              cost = Number(formatPesewasToDecimalString(costPesewas));
+            } else {
+              cost = Math.round(alloc.quantity * alloc.unitCost * 100) / 100;
+            }
+
             const profit = Math.round((revenue - cost) * 100) / 100;
 
             grandTotalRevenue += revenue;
@@ -266,12 +311,14 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
               unitCost: alloc.unitCost,
               revenue,
               cost,
+              costPesewas,
               profit,
             });
 
             batchDeductions.push({
               batchItemId: matchingBatchItem.id,
               deductQuantity: alloc.quantity,
+              consumedCostPesewas: costPesewas,
               batchId: alloc.batchId,
             });
 
@@ -346,6 +393,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
               unitCost: new Prisma.Decimal(sa.unitCost),
               revenue: new Prisma.Decimal(sa.revenue),
               cost: new Prisma.Decimal(sa.cost),
+              costPesewas: sa.costPesewas,
               profit: new Prisma.Decimal(sa.profit),
             })),
           },
@@ -364,20 +412,35 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         },
       });
 
-      // 2. Perform Atomic Batch Deductions with Non-Negative Stock Guard
-      for (const d of batchDeductions) {
+      // 2. Perform Atomic Batch Deductions in deterministic BatchItem ID ASC order
+      const sortedDeductions = [...batchDeductions].sort((a, b) =>
+        a.batchItemId < b.batchItemId ? -1 : a.batchItemId > b.batchItemId ? 1 : 0
+      );
+      for (const d of sortedDeductions) {
+        const whereClause: any = {
+          id: d.batchItemId,
+          quantityRemaining: {
+            gte: d.deductQuantity,
+          },
+        };
+        const dataClause: any = {
+          quantityRemaining: {
+            decrement: d.deductQuantity,
+          },
+        };
+
+        if (d.consumedCostPesewas !== null) {
+          whereClause.remainingCostPesewas = {
+            gte: d.consumedCostPesewas,
+          };
+          dataClause.remainingCostPesewas = {
+            decrement: d.consumedCostPesewas,
+          };
+        }
+
         const updated = await tx.batchItem.updateMany({
-          where: {
-            id: d.batchItemId,
-            quantityRemaining: {
-              gte: d.deductQuantity,
-            },
-          },
-          data: {
-            quantityRemaining: {
-              decrement: d.deductQuantity,
-            },
-          },
+          where: whereClause,
+          data: dataClause,
         });
 
         if (updated.count === 0) {
@@ -617,54 +680,92 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
   }
 
   const updatedSale = await prisma.$transaction(
-    async (tx) => {
+    async (tx: any) => {
+      // Stage 4A: Deterministic inventory lock acquisition (Product ASC -> Batch ASC -> BatchItem ASC)
+      const lockProductIds = sortDeterministicIds(sale.saleItems.map((i) => i.productId));
+      const lockBatchIds = sortDeterministicIds(sale.saleItems.map((i) => i.batchId));
+      await acquireInventoryLocks(tx, { productIds: lockProductIds, batchIds: lockBatchIds });
+
+      const resolvedBatchItems = await tx.batchItem.findMany({
+        where: {
+          OR: sale.saleItems.map((i) => ({ batchId: i.batchId, productId: i.productId })),
+        },
+        select: { id: true, batchId: true, productId: true, remainingCostPesewas: true },
+        orderBy: { id: "asc" },
+      });
+      const lockBatchItemIds = sortDeterministicIds(resolvedBatchItems.map((bi: any) => bi.id));
+      await acquireInventoryLocks(tx, { batchItemIds: lockBatchItemIds });
+
+      // Re-verify Sale status inside transaction after acquiring locks
+      const lockedSale = await tx.sale.findUniqueOrThrow({
+        where: { id: saleId },
+      });
+      if (lockedSale.status === "VOIDED") {
+        throw new Error("This sale is already voided");
+      }
+
       // 1. Mark Sale as VOIDED
       const updatedSale = await tx.sale.update({
         where: { id: saleId },
         data: {
           status: "VOIDED",
-          notes: reason ? `[VOIDED: ${reason}] ${sale.notes || ""}`.trim() : sale.notes,
+          notes: reason ? `[VOIDED: ${reason}] ${lockedSale.notes || ""}`.trim() : lockedSale.notes,
         },
       });
 
-      // 2. Restore BatchItem quantities & log RETURN inventory transactions concurrently
+      // 2. Restore BatchItem quantities & log RETURN inventory transactions in deterministic BatchItem ID ASC order
       const restoredBatchIds = new Set<string>();
+      const batchItemMap = new Map<string, { id: string; remainingCostPesewas: bigint | null }>();
+      for (const bi of resolvedBatchItems) {
+        batchItemMap.set(`${bi.batchId}:${bi.productId}`, {
+          id: bi.id,
+          remainingCostPesewas: bi.remainingCostPesewas ?? null,
+        });
+      }
+      const orderedSaleItems = [...sale.saleItems].sort((a, b) => {
+        const idA = batchItemMap.get(`${a.batchId}:${a.productId}`)?.id || "";
+        const idB = batchItemMap.get(`${b.batchId}:${b.productId}`)?.id || "";
+        return idA < idB ? -1 : idA > idB ? 1 : 0;
+      });
 
-      await Promise.all(
-        sale.saleItems.map(async (item) => {
-          restoredBatchIds.add(item.batchId);
+      for (const item of orderedSaleItems) {
+        restoredBatchIds.add(item.batchId);
+        const itemCostPesewas = (item as any).costPesewas;
 
-          const batchItem = await tx.batchItem.findFirst({
-            where: {
-              batchId: item.batchId,
-              productId: item.productId,
+        const targetBatchItem = batchItemMap.get(`${item.batchId}:${item.productId}`);
+        if (targetBatchItem) {
+          const restoreData: any = {
+            quantityRemaining: {
+              increment: item.quantity,
             },
-          });
-
-          if (batchItem) {
-            await tx.batchItem.update({
-              where: { id: batchItem.id },
-              data: {
-                quantityRemaining: {
-                  increment: item.quantity,
-                },
-              },
-            });
+          };
+          if (
+            itemCostPesewas !== null &&
+            itemCostPesewas !== undefined &&
+            targetBatchItem.remainingCostPesewas !== null
+          ) {
+            restoreData.remainingCostPesewas = {
+              increment: BigInt(itemCostPesewas),
+            };
           }
-
-          await tx.inventoryTransaction.create({
-            data: {
-              businessId: sale.businessId,
-              productId: item.productId,
-              batchId: item.batchId,
-              type: "RETURN",
-              quantity: item.quantity,
-              referenceId: sale.id,
-              note: `Voided Sale #${sale.id.slice(-6)}${reason ? `: ${reason}` : ""}`,
-            },
+          await tx.batchItem.update({
+            where: { id: targetBatchItem.id },
+            data: restoreData,
           });
-        })
-      );
+        }
+
+        await tx.inventoryTransaction.create({
+          data: {
+            businessId: sale.businessId,
+            productId: item.productId,
+            batchId: item.batchId,
+            type: "RETURN",
+            quantity: item.quantity,
+            referenceId: sale.id,
+            note: `Voided Sale #${sale.id.slice(-6)}${reason ? `: ${reason}` : ""}`,
+          },
+        });
+      }
 
       // 3. Sync batch status (reactivate batch if stock restored)
       await Promise.all(Array.from(restoredBatchIds).map((bId) => syncBatchStatus(tx, bId)));
@@ -1001,6 +1102,33 @@ export async function reviewSaleCancellation(
 
   const result = await db.$transaction(
     async (tx: any) => {
+      // Stage 4A: Deterministic inventory lock acquisition (Product ASC -> Batch ASC -> BatchItem ASC)
+      const lockProductIds = sortDeterministicIds(sale.saleItems.map((i: any) => i.productId));
+      const lockBatchIds = sortDeterministicIds(sale.saleItems.map((i: any) => i.batchId));
+      await acquireInventoryLocks(tx, { productIds: lockProductIds, batchIds: lockBatchIds });
+
+      const resolvedBatchItems = await tx.batchItem.findMany({
+        where: {
+          OR: sale.saleItems.map((i: any) => ({ batchId: i.batchId, productId: i.productId })),
+        },
+        select: { id: true, batchId: true, productId: true, remainingCostPesewas: true },
+        orderBy: { id: "asc" },
+      });
+      const lockBatchItemIds = sortDeterministicIds(resolvedBatchItems.map((bi: any) => bi.id));
+      await acquireInventoryLocks(tx, { batchItemIds: lockBatchItemIds });
+
+      // Re-verify request and sale status inside transaction after acquiring locks
+      const lockedRequest = await tx.saleCancellationRequest.findUniqueOrThrow({
+        where: { id: params.requestId },
+        include: { sale: true },
+      });
+      if (lockedRequest.status !== "PENDING") {
+        throw new Error(`This request has already been ${lockedRequest.status.toLowerCase()}.`);
+      }
+      if (lockedRequest.sale.status === "VOIDED") {
+        throw new Error("The associated sale is already voided.");
+      }
+
       // 1. Mark cancellation request as APPROVED
       const approvedRequest = await tx.saleCancellationRequest.update({
         where: { id: params.requestId },
@@ -1020,27 +1148,44 @@ export async function reviewSaleCancellation(
         },
       });
 
-      // 3. Restore BatchItem stock & log RETURN inventory transactions exactly once
+      // 3. Restore BatchItem stock & log RETURN inventory transactions in deterministic BatchItem ID ASC order
       const restoredBatchIds = new Set<string>();
-
-      for (const item of sale.saleItems) {
-        restoredBatchIds.add(item.batchId);
-
-        const batchItem = await tx.batchItem.findFirst({
-          where: {
-            batchId: item.batchId,
-            productId: item.productId,
-          },
+      const batchItemMap = new Map<string, { id: string; remainingCostPesewas: bigint | null }>();
+      for (const bi of resolvedBatchItems) {
+        batchItemMap.set(`${bi.batchId}:${bi.productId}`, {
+          id: bi.id,
+          remainingCostPesewas: bi.remainingCostPesewas ?? null,
         });
+      }
+      const orderedSaleItems = [...sale.saleItems].sort((a: any, b: any) => {
+        const idA = batchItemMap.get(`${a.batchId}:${a.productId}`)?.id || "";
+        const idB = batchItemMap.get(`${b.batchId}:${b.productId}`)?.id || "";
+        return idA < idB ? -1 : idA > idB ? 1 : 0;
+      });
 
-        if (batchItem) {
-          await tx.batchItem.update({
-            where: { id: batchItem.id },
-            data: {
-              quantityRemaining: {
-                increment: item.quantity,
-              },
+      for (const item of orderedSaleItems) {
+        restoredBatchIds.add(item.batchId);
+        const itemCostPesewas = (item as any).costPesewas;
+
+        const targetBatchItem = batchItemMap.get(`${item.batchId}:${item.productId}`);
+        if (targetBatchItem) {
+          const restoreData: any = {
+            quantityRemaining: {
+              increment: item.quantity,
             },
+          };
+          if (
+            itemCostPesewas !== null &&
+            itemCostPesewas !== undefined &&
+            targetBatchItem.remainingCostPesewas !== null
+          ) {
+            restoreData.remainingCostPesewas = {
+              increment: BigInt(itemCostPesewas),
+            };
+          }
+          await tx.batchItem.update({
+            where: { id: targetBatchItem.id },
+            data: restoreData,
           });
         }
 

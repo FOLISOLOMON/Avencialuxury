@@ -117,12 +117,13 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
 
     it("verifies fail-closed advisory locking in invoice posting, payment, credit, and reversals", () => {
       const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
-      assert.ok(serviceSource.includes("sup_inv_post:"), "postSupplierInvoice acquires advisory lock");
-      assert.ok(serviceSource.includes("sup_inv_rev:"), "reverseSupplierInvoice acquires advisory lock");
-      assert.ok(serviceSource.includes("sup_pay:"), "recordSupplierPayment acquires advisory lock");
-      assert.ok(serviceSource.includes("sup_pay_rev:"), "reverseSupplierPayment acquires advisory lock");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
+      const combined = serviceSource + "\n" + coreSource;
+      assert.ok(combined.includes("sup_inv:"), "postSupplierInvoice and reverseSupplierInvoice acquire unified sup_inv advisory lock");
+      assert.ok(combined.includes("sup_pay:"), "recordSupplierPayment acquires advisory lock");
+      assert.ok(combined.includes("sup_pay_rev:"), "reverseSupplierPayment acquires advisory lock");
       assert.ok(serviceSource.includes("sup_crd:"), "postSupplierCredit and credit operations acquire shared credit advisory lock");
-      assert.ok(!serviceSource.includes("$executeRaw"), "service must not fall back to $executeRaw");
+      assert.ok(!combined.includes("$executeRaw"), "service must not fall back to $executeRaw");
     });
   });
 
@@ -155,13 +156,15 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
 
     it("verifies postSupplierInvoice recognizes Accounts Payable (Credit 2110) without touching cash/bank", () => {
       const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
+      const combined = serviceSource + "\n" + coreSource;
       assert.ok(
-        serviceSource.includes('code: ACCOUNTS_PAYABLE_CODE'),
+        combined.includes('code: ACCOUNTS_PAYABLE_CODE'),
         "postSupplierInvoice must query Accounts Payable account 2110"
       );
       assert.ok(
-        serviceSource.includes('credit: invoice.totalAmount.toNumber()'),
-        "postSupplierInvoice must credit Accounts Payable for total amount"
+        coreSource.includes('accountId: apAccount.id') && coreSource.includes('credit:'),
+        "postSupplierInvoice must credit Accounts Payable for recognized AP amount"
       );
       assert.ok(
         !serviceSource.includes('postSupplierInvoice') || !serviceSource.slice(serviceSource.indexOf('postSupplierInvoice'), serviceSource.indexOf('postSupplierInvoice') + 2000).includes('credit: tenderAccount'),
@@ -178,13 +181,13 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
     });
 
     it("verifies reverseSupplierInvoice creates compensating record and reverses journal", () => {
-      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
       assert.ok(
-        serviceSource.includes("Cannot reverse invoice with applied payments or credits. Reverse allocations first."),
+        coreSource.includes("Cannot reverse invoice with applied payments or credits. Reverse allocations first."),
         "reverseSupplierInvoice must block reversing settled invoices"
       );
       assert.ok(
-        serviceSource.includes("compensatingInvoiceId: compensating.id"),
+        coreSource.includes("compensatingInvoiceId: compensating.id"),
         "reverseSupplierInvoice must link to compensating record"
       );
     });
@@ -207,33 +210,33 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
     });
 
     it("enforces single-tender per payment record and blocks unapplied payments", () => {
-      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
       assert.ok(
-        serviceSource.includes("Unapplied Payment Policy Violation: Unapplied supplier payments are blocked pending approval"),
+        coreSource.includes("Unapplied Payment Policy Violation: Unapplied supplier payments are blocked pending approval"),
         "recordSupplierPayment must reject payments without allocations"
       );
       assert.ok(
-        serviceSource.includes("Allocation Mismatch Violation: Total allocated"),
+        coreSource.includes("Allocation Mismatch Violation: Total allocated"),
         "recordSupplierPayment must enforce allocations match total amount exactly"
       );
     });
 
     it("rejects overpayment beyond invoice unpaid balance", () => {
-      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
       assert.ok(
-        serviceSource.includes("Overpayment Violation: Allocation of"),
+        coreSource.includes("Overpayment Violation: Allocation of"),
         "recordSupplierPayment must prevent overpayment beyond unpaid balance"
       );
     });
 
     it("verifies reverseSupplierPayment rolls back invoice balances atomically", () => {
-      const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
       assert.ok(
-        serviceSource.includes("const updatedPaidPesewas = invoice.paidAmountPesewas - alloc.amountPesewas;"),
+        coreSource.includes("BigInt(invoice.paidAmountPesewas) - allocAmt"),
         "reverseSupplierPayment must decrement invoice paid amounts"
       );
       assert.ok(
-        serviceSource.includes("Duplicate Reversal Error: This supplier payment has already been reversed"),
+        coreSource.includes("Duplicate Reversal Error: This supplier payment has already been reversed"),
         "reverseSupplierPayment must prevent duplicate reversals"
       );
     });
@@ -346,12 +349,14 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
 
     it("Issue D: verifies payment reversal maintains correct status when credit applications coexist", () => {
       const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
-      const fnIdx = serviceSource.indexOf("export async function reverseSupplierPayment");
-      assert.ok(fnIdx !== -1, "reverseSupplierPayment must exist in supplier-finance.ts");
-      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3000);
+      const coreSource = readRepoFile("src/lib/services/supplier-finance-core.ts");
+      assert.ok(serviceSource.includes("reverseSupplierPayment"), "reverseSupplierPayment must exist in supplier-finance.ts");
+      const fnIdx = coreSource.indexOf("export async function reverseSupplierPaymentCore");
+      assert.ok(fnIdx !== -1, "reverseSupplierPaymentCore must exist in supplier-finance-core.ts");
+      const fnBlock = coreSource.slice(fnIdx, fnIdx + 3500);
 
       assert.ok(
-        fnBlock.includes("if (updatedPaidPesewas > BigInt(0) || invoice.creditedAmountPesewas > BigInt(0))"),
+        fnBlock.includes("if (updatedPaidPesewas > BigInt(0) || BigInt(invoice.creditedAmountPesewas) > BigInt(0))"),
         "reverseSupplierPayment must check creditedAmountPesewas to retain PARTIALLY_PAID status"
       );
     });
@@ -459,16 +464,20 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
 
     it("Concurrency & Locking: verifies fail-closed advisory locking protects concurrent applications, reversals, and corrections", () => {
       const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
-      const appLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;");
-      const revAppLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${application.creditId}`;");
-      const corrLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${existingApp.creditId}`;");
+      const lockingSource = readRepoFile("src/lib/inventory/locking.ts");
+      const appLockIdx = serviceSource.indexOf("`sup_crd:${input.businessId}:${creditId}`");
+      const revAppLockIdx = serviceSource.indexOf("`sup_crd:${input.businessId}:${appRef.creditId}`");
+      const corrLockIdx = serviceSource.lastIndexOf("`sup_crd:${input.businessId}:${appRef.creditId}`");
       const revCreditLockIdx = serviceSource.indexOf("const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;");
 
       assert.ok(appLockIdx !== -1, "applySupplierCredit acquires shared credit advisory lock");
       assert.ok(revAppLockIdx !== -1, "reverseSupplierCreditApplication acquires shared credit advisory lock");
-      assert.ok(corrLockIdx !== -1, "correctSupplierCreditAllocation acquires shared credit advisory lock");
+      assert.ok(corrLockIdx !== -1 && corrLockIdx !== revAppLockIdx, "correctSupplierCreditAllocation acquires shared credit advisory lock");
       assert.ok(revCreditLockIdx !== -1, "reverseSupplierCredit acquires shared credit advisory lock");
-      assert.ok(serviceSource.includes("SELECT pg_advisory_xact_lock(hashtext(${lockKey}))"), "locks use hash-based transaction advisory lock");
+      assert.ok(
+        lockingSource.includes("SELECT pg_advisory_xact_lock(hashtext(${lockKey.trim()}))"),
+        "locks use hash-based transaction advisory lock via acquireFailClosedAdvisoryLock"
+      );
     });
   });
 });

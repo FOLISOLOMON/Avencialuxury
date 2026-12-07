@@ -21,6 +21,14 @@ import {
   createJournalTransaction,
   FinancialEventTypeEnum,
 } from "./financial-core";
+import { acquireFailClosedAdvisoryLock } from "@/lib/inventory/locking";
+
+async function runInTransaction<T>(db: any, fn: (tx: any) => Promise<T>): Promise<T> {
+  if (typeof db?.$transaction === "function") {
+    return await db.$transaction(fn);
+  }
+  return await fn(db);
+}
 
 export async function getAccountByCode(businessId: string, code: string, client?: any) {
   const db = client || prisma;
@@ -136,16 +144,10 @@ export async function recordSalePayments(
   }
 
   // 2. Transactional execution with pessimistic advisory lock
-  return await db.$transaction(async (tx: any) => {
+  return await runInTransaction(db, async (tx: any) => {
     if (cleanIdemp) {
-      try {
-        const lockKey = `salepay_idemp:${businessId}:${cleanIdemp}`;
-        if (typeof tx.$executeRaw === "function") {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        }
-      } catch {
-        // Fallback for mock adapters
-      }
+      const lockKey = `salepay_idemp:${businessId}:${cleanIdemp}`;
+      await acquireFailClosedAdvisoryLock(tx, lockKey);
 
       const existingInTx = await tx.salePayment.findFirst({
         where: { businessId, idempotencyKey: cleanIdemp },
@@ -160,15 +162,9 @@ export async function recordSalePayments(
       }
     }
 
-    // Pessimistic advisory lock on sale to prevent concurrent overpayments
-    try {
-      const saleLockKey = `sale_balance_lock:${businessId}:${saleId}`;
-      if (typeof tx.$executeRaw === "function") {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${saleLockKey}))`;
-      }
-    } catch {
-      // Fallback for mock adapters
-    }
+    // Pessimistic advisory lock on sale to prevent concurrent overpayments (fail-closed)
+    const saleLockKey = `sale_balance_lock:${businessId}:${saleId}`;
+    await acquireFailClosedAdvisoryLock(tx, saleLockKey);
 
     const sale = await tx.sale.findFirst({
       where: { id: saleId, businessId },
@@ -375,16 +371,10 @@ export async function recordCustomerDebtSettlement(
     }
   }
 
-  return await db.$transaction(async (tx: any) => {
+  return await runInTransaction(db, async (tx: any) => {
     if (cleanIdemp) {
-      try {
-        const lockKey = `debt_settle_idemp:${businessId}:${cleanIdemp}`;
-        if (typeof tx.$executeRaw === "function") {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        }
-      } catch {
-        // Fallback for mock adapters
-      }
+      const lockKey = `debt_settle_idemp:${businessId}:${cleanIdemp}`;
+      await acquireFailClosedAdvisoryLock(tx, lockKey);
 
       const existingInTx = await tx.debtPayment.findUnique({
         where: { idempotencyKey: cleanIdemp },
@@ -398,15 +388,9 @@ export async function recordCustomerDebtSettlement(
       }
     }
 
-    // Lock customer debt to prevent concurrent over-settlements
-    try {
-      const custLockKey = `cust_debt_lock:${businessId}:${customerId}`;
-      if (typeof tx.$executeRaw === "function") {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${custLockKey}))`;
-      }
-    } catch {
-      // Fallback for mock adapters
-    }
+    // Lock customer debt to prevent concurrent over-settlements (fail-closed)
+    const custLockKey = `cust_debt_lock:${businessId}:${customerId}`;
+    await acquireFailClosedAdvisoryLock(tx, custLockKey);
 
     const customer = await tx.customer.findFirst({
       where: { id: customerId, businessId },

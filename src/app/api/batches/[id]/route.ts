@@ -70,6 +70,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ success: false, error: "Batch not found" }, { status: 404 });
     }
 
+    const existingShipmentItemId = (existing as any).shipmentItemId;
+    if (additionalCosts !== undefined && existingShipmentItemId !== null && existingShipmentItemId !== undefined) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "ERR_SHIPMENT_BATCH_COST_LOCKED: Shipment-linked batch additionalCosts cannot be modified via legacy PATCH /api/batches/[id]; use landed-cost classification and allocation.",
+        },
+        { status: 409 }
+      );
+    }
+
     if (additionalCosts !== undefined && (isNaN(Number(additionalCosts)) || Number(additionalCosts) < 0)) {
       return NextResponse.json({ success: false, error: "Additional costs must be a non-negative number" }, { status: 400 });
     }

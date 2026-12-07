@@ -5,7 +5,6 @@ datasource db {
 
 generator client {
   provider = "prisma-client-js"
-  output   = "./generated/client"
 }
 
 enum BatchStatus {
@@ -171,6 +170,15 @@ model Business {
   supplierCreditApplications SupplierCreditApplication[]
   supplierCreditAllocationCorrections SupplierCreditAllocationCorrection[]
   supplierCreditApplicationReversals SupplierCreditApplicationReversal[]
+  inboundShipments     InboundShipment[]
+  batchShipmentReceipts BatchShipmentReceipt[]
+  supplierInvoicePostingEvents SupplierInvoicePostingEvent[]
+  purchasePriceVarianceRecords PurchasePriceVarianceRecord[]
+  landedCostClassifications     LandedCostClassification[]
+  landedCostClassificationEvents LandedCostClassificationEvent[]
+  landedCostAllocations          LandedCostAllocation[]
+  landedCostAllocationReversals  LandedCostAllocationReversal[]
+  landedCostAllocationCorrections LandedCostAllocationCorrection[]
 }
 
 
@@ -195,6 +203,7 @@ model Product {
   saleItems           SaleItem[]
   inventoryTxns       InventoryTransaction[]
   feedbacks           CustomerFeedback[]
+  inboundShipmentItems InboundShipmentItem[]
 
   @@index([businessId])
   @@index([businessId, sku])
@@ -208,6 +217,8 @@ model Batch {
   business        Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
   supplierId      String?
   supplier        Supplier?              @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  shipmentItemId  String?                @unique
+  shipmentItem    InboundShipmentItem?   @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict)
   reference       String
   purchaseDate    DateTime
   status          BatchStatus            @default(ACTIVE)
@@ -225,6 +236,9 @@ model Batch {
   expenses        Expense[]
   inventoryTxns   InventoryTransaction[]
   feedbacks       CustomerFeedback[]
+  receiptItems    BatchShipmentReceiptItem[]
+  landedCostAllocations         LandedCostAllocation[]
+  landedCostAllocationReversals LandedCostAllocationReversal[]
 
   @@index([businessId])
   @@index([businessId, status])
@@ -242,8 +256,14 @@ model BatchItem {
   unitCost          Decimal  @db.Decimal(12, 2)
   totalCost         Decimal  @db.Decimal(12, 2)
   quantityRemaining Int
+  totalCostPesewas     BigInt?
+  remainingCostPesewas BigInt?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+  receiptItems      BatchShipmentReceiptItem[]
+  priceVarianceRecords PurchasePriceVarianceRecord[]
+  landedCostAllocations         LandedCostAllocation[]
+  landedCostAllocationReversals LandedCostAllocationReversal[]
 
   @@index([batchId])
   @@index([batchId, productId])
@@ -284,6 +304,7 @@ model Supplier {
   invoices      SupplierInvoice[]
   payments      SupplierPayment[]
   credits       SupplierCredit[]
+  inboundShipments InboundShipment[]
 
   @@index([businessId])
   @@index([businessId, name])
@@ -419,9 +440,10 @@ model SaleItem {
   quantity  Int
   unitPrice Decimal  @db.Decimal(12, 2)
   unitCost  Decimal  @db.Decimal(12, 2)
-  revenue   Decimal  @db.Decimal(12, 2)
-  cost      Decimal  @db.Decimal(12, 2)
-  profit    Decimal  @db.Decimal(12, 2)
+  revenue     Decimal  @db.Decimal(12, 2)
+  cost        Decimal  @db.Decimal(12, 2)
+  costPesewas BigInt?
+  profit      Decimal  @db.Decimal(12, 2)
   createdAt DateTime @default(now())
 
   @@index([saleId])
@@ -504,6 +526,7 @@ model Setting {
   lowStockThreshold    Int           @default(3)
   currency             String        @default("GHS")
   defaultPaymentMethod PaymentMethod @default(CASH)
+  cutoverActivatedAt   DateTime?
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 }
@@ -888,6 +911,7 @@ enum FinancialEventType {
   CUSTOMER_REFUND
   REVERSAL
   MIGRATION_OPENING_BALANCE
+  LANDED_COST_ALLOCATION
 }
 
 model Account {
@@ -1001,6 +1025,8 @@ model JournalReversal {
 
 enum SupplierInvoiceStatus {
   DRAFT
+  HELD
+  PARTIALLY_POSTED
   POSTED
   PARTIALLY_PAID
   PAID
@@ -1011,6 +1037,20 @@ enum SupplierInvoiceStatus {
 enum SupplierInvoiceLineType {
   OPERATING_EXPENSE
   GOODS_INVENTORY
+  LANDED_COST
+  IMPORT_VAT_BLOCKED
+}
+
+enum SupplierInvoiceLinePostingStatus {
+  LINE_DRAFT
+  LINE_BLOCKED
+  LINE_POSTED
+  LINE_REVERSED
+}
+
+enum SupplierInvoicePostingEventType {
+  POST
+  REVERSE
 }
 
 enum SupplierPaymentStatus {
@@ -1030,6 +1070,7 @@ enum SupplierCreditStatus {
 enum SupplierCreditLineType {
   OPERATING_EXPENSE_REVERSAL
   GOODS_INVENTORY_ADJUSTMENT
+  LANDED_COST_MANUAL_REVIEW
 }
 
 enum SupplierCreditApplicationStatus {
@@ -1053,6 +1094,8 @@ model SupplierInvoice {
   paidAmountPesewas   BigInt                    @default(0)
   creditedAmount      Decimal                   @default(0) @db.Decimal(12, 2)
   creditedAmountPesewas BigInt                  @default(0)
+  postedAmountPesewas BigInt                    @default(0)
+  heldAmountPesewas   BigInt                    @default(0)
   status              SupplierInvoiceStatus     @default(DRAFT)
   notes               String?
   createdById         String?
@@ -1070,6 +1113,9 @@ model SupplierInvoice {
   lines               SupplierInvoiceLine[]
   paymentAllocations  SupplierInvoicePayment[]
   creditApplications  SupplierCreditApplication[]
+  postingEvents       SupplierInvoicePostingEvent[]
+  varianceRecords     PurchasePriceVarianceRecord[]
+  landedCostAllocations LandedCostAllocation[]
 
   @@unique([businessId, invoiceNumber])
   @@index([businessId, status])
@@ -1087,10 +1133,99 @@ model SupplierInvoiceLine {
   amountPesewas       BigInt                    @default(0)
   lineType            SupplierInvoiceLineType   @default(OPERATING_EXPENSE)
   debitAccountCode    String                    // e.g. "6110", "6120", "6140", "1310"
+  postingStatus       SupplierInvoiceLinePostingStatus @default(LINE_DRAFT)
+  blockingReason      String?
+  matchedReceiptItemId String?
+  matchedReceiptItem  BatchShipmentReceiptItem? @relation(fields: [matchedReceiptItemId], references: [id], onDelete: Restrict)
+  matchedUnits        Int?
+  targetShipmentId    String?
+  targetShipment      InboundShipment?          @relation("LandedCostTargetShipment", fields: [targetShipmentId], references: [id], onDelete: Restrict)
+  postingEventId      String?
+  postingEvent        SupplierInvoicePostingEvent? @relation("PostedInvoiceLines", fields: [postingEventId], references: [id], onDelete: SetNull)
+  reversalEventId     String?
+  reversalEvent       SupplierInvoicePostingEvent? @relation("ReversedInvoiceLines", fields: [reversalEventId], references: [id], onDelete: SetNull)
   createdAt           DateTime                  @default(now())
+
+  receiptMatches      SupplierInvoiceLineReceiptMatch[]
+  varianceRecords     PurchasePriceVarianceRecord[]
+  landedCostClassification LandedCostClassification?
+  landedCostAllocations LandedCostAllocation[]
+  landedCostAllocationReversals LandedCostAllocationReversal[]
 
   @@unique([invoiceId, lineNumber])
   @@index([invoiceId])
+  @@index([matchedReceiptItemId])
+  @@index([targetShipmentId])
+  @@index([postingStatus])
+}
+
+model SupplierInvoiceLineReceiptMatch {
+  id                     String                   @id @default(cuid())
+  invoiceLineId          String
+  invoiceLine            SupplierInvoiceLine      @relation(fields: [invoiceLineId], references: [id], onDelete: Cascade)
+  receiptItemId          String
+  receiptItem            BatchShipmentReceiptItem @relation(fields: [receiptItemId], references: [id], onDelete: Restrict)
+  matchedUnits           Int
+  allocatedAmountPesewas BigInt?
+  createdAt              DateTime                 @default(now())
+
+  @@unique([invoiceLineId, receiptItemId])
+  @@index([receiptItemId])
+}
+
+model SupplierInvoicePostingEvent {
+  id                   String                          @id @default(cuid())
+  businessId           String
+  business             Business                        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoiceId            String
+  invoice              SupplierInvoice                 @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  eventType            SupplierInvoicePostingEventType
+  postedAmountPesewas  BigInt
+  financialEventId     String?
+  journalTransactionId String?
+  actorId              String?
+  reason               String?
+  lineIdsJson          String?
+  createdAt            DateTime                        @default(now())
+
+  postedLines          SupplierInvoiceLine[]           @relation("PostedInvoiceLines")
+  reversedLines        SupplierInvoiceLine[]           @relation("ReversedInvoiceLines")
+
+  @@index([businessId, invoiceId])
+  @@index([invoiceId, eventType])
+}
+
+model PurchasePriceVarianceRecord {
+  id                         String                   @id @default(cuid())
+  businessId                 String
+  business                   Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoiceId                  String
+  invoice                    SupplierInvoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoiceLineId              String
+  invoiceLine                SupplierInvoiceLine      @relation(fields: [invoiceLineId], references: [id], onDelete: Cascade)
+  receiptItemId              String
+  receiptItem                BatchShipmentReceiptItem @relation(fields: [receiptItemId], references: [id], onDelete: Restrict)
+  batchItemId                String
+  batchItem                  BatchItem                @relation(fields: [batchItemId], references: [id], onDelete: Restrict)
+  matchedUnits               Int
+  acceptedUnits              Int
+  remainingUnitsAtMatch      Int
+  receiptEstimatePesewas     BigInt
+  actualInvoicePesewas       BigInt
+  totalVariancePesewas       BigInt
+  inventoryVariancePesewas   BigInt
+  cogsVariancePesewas        BigInt
+  clampedExcessToCogsPesewas BigInt                   @default(0)
+  journalTransactionId       String
+  isReversed                 Boolean                  @default(false)
+  reversalJournalId          String?
+  reversedAt                 DateTime?
+  createdAt                  DateTime                 @default(now())
+
+  @@index([businessId, invoiceId])
+  @@index([invoiceLineId])
+  @@index([receiptItemId])
+  @@index([batchItemId])
 }
 
 model SupplierPayment {
@@ -1266,6 +1401,324 @@ model SupplierCreditApplicationReversal {
   @@index([invoiceId])
   @@index([applicationId])
 }
+
+// =========================================================================
+// PHASE 2B.4 STAGE 4B.1: INBOUND SHIPMENTS & PHYSICAL RECEIPT FOUNDATION
+// =========================================================================
+
+enum ShipmentStatus {
+  DRAFT
+  IN_TRANSIT
+  PARTIALLY_RECEIVED
+  FULLY_RECEIVED
+  CANCELLED
+}
+
+enum ShipmentItemValuationStatus {
+  VALUED
+  MISSING_PO_PRICE
+  MANUAL_REVIEW_REQUIRED
+  APPROVED_FOR_POSTING
+}
+
+enum ReceiptStatus {
+  PENDING_VERIFICATION
+  POSTED
+  PARTIALLY_POSTED_WITH_HELD_LINES
+  MANUAL_REVIEW_REQUIRED
+  REVERSED
+}
+
+enum ReceiptLineValuationStatus {
+  VALUED_READY_FOR_POSTING
+  POSTED
+  BLOCKED_MISSING_PO_PRICE
+  REJECTED_AT_DELIVERY
+  REVERSED
+}
+
+model InboundShipment {
+  id                      String                 @id @default(cuid())
+  businessId              String
+  business                Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  shipmentNumber          String
+  supplierId              String?
+  supplier                Supplier?              @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status                  ShipmentStatus         @default(DRAFT)
+  expectedTotalUnits      Int
+  physicallyReceivedUnits Int                    @default(0)
+  inventoryPostedUnits    Int                    @default(0)
+  isScopeFrozen           Boolean                @default(false)
+  notes                   String?
+  createdById             String?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+
+  items                   InboundShipmentItem[]
+  receipts                BatchShipmentReceipt[]
+  landedCostInvoiceLines  SupplierInvoiceLine[]      @relation("LandedCostTargetShipment")
+  landedCostClassifications LandedCostClassification[]
+  landedCostAllocations   LandedCostAllocation[]
+
+  @@unique([businessId, shipmentNumber])
+  @@index([businessId, status])
+  @@index([businessId, supplierId])
+}
+
+model InboundShipmentItem {
+  id                      String                      @id @default(cuid())
+  shipmentId              String
+  shipment                InboundShipment             @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  lineNumber              Int
+  productId               String
+  product                 Product                     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  expectedUnits           Int
+  physicallyReceivedUnits Int                         @default(0)
+  inventoryPostedUnits    Int                         @default(0)
+  rejectedUnits           Int                         @default(0)
+  agreedPoUnitCostPesewas BigInt?
+  valuationStatus         ShipmentItemValuationStatus @default(MISSING_PO_PRICE)
+  reviewReason            String?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+
+  batch                   Batch?
+  receiptItems            BatchShipmentReceiptItem[]
+
+  @@unique([shipmentId, lineNumber])
+  @@index([shipmentId])
+  @@index([productId])
+}
+
+model BatchShipmentReceipt {
+  id                   String                     @id @default(cuid())
+  businessId           String
+  business             Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  shipmentId           String
+  shipment             InboundShipment            @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  receiptNumber        String
+  receiptDate          DateTime                   @default(now())
+  status               ReceiptStatus              @default(PENDING_VERIFICATION)
+  idempotencyKey       String?
+  notes                String?
+  receivedById         String?
+  journalTransactionId String?
+  reversedAt           DateTime?
+  reversedById         String?
+  reversalReason       String?
+  reversalJournalId    String?
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  items                BatchShipmentReceiptItem[]
+  landedCostAllocations LandedCostAllocation[]
+
+  @@unique([businessId, receiptNumber])
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, shipmentId])
+  @@index([businessId, status])
+}
+
+model BatchShipmentReceiptItem {
+  id                      String                     @id @default(cuid())
+  receiptId               String
+  receipt                 BatchShipmentReceipt       @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  shipmentItemId          String
+  shipmentItem            InboundShipmentItem        @relation(fields: [shipmentItemId], references: [id], onDelete: Restrict)
+  acceptedUnits           Int                        @default(0)
+  rejectedUnits           Int                        @default(0)
+  valuationStatus         ReceiptLineValuationStatus @default(BLOCKED_MISSING_PO_PRICE)
+  agreedPoUnitCostPesewas BigInt?
+  totalCostPesewas        BigInt?
+  batchId                 String?
+  batch                   Batch?                     @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  batchItemId             String?
+  batchItem               BatchItem?                 @relation(fields: [batchItemId], references: [id], onDelete: Restrict)
+  reviewReason            String?
+  reviewedById            String?
+  reviewedAt              DateTime?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+
+  invoiceLines            SupplierInvoiceLine[]
+  lineReceiptMatches      SupplierInvoiceLineReceiptMatch[]
+  varianceRecords         PurchasePriceVarianceRecord[]
+  landedCostAllocations   LandedCostAllocation[]
+
+  @@unique([receiptId, shipmentItemId])
+  @@index([shipmentItemId])
+  @@index([batchId])
+  @@index([batchItemId])
+}
+
+// =========================================================================
+// PHASE 2B.4 STAGE 4D.1: LANDED COST SCHEMA FOUNDATION
+// =========================================================================
+
+enum LandedCostCategory {
+  FREIGHT_INTL
+  INBOUND_WAREHOUSE_TRANSPORT
+  IMPORT_CUSTOMS_DUTY
+  CUSTOMS_BROKERAGE_CLEARANCE
+  PORT_TERMINAL_HANDLING
+  CARGO_INSURANCE
+  MANDATORY_IMPORT_INSPECTION
+  IMPORT_VAT
+  DEMURRAGE_PENALTY_STORAGE
+  WAREHOUSE_RENT_UTILITIES
+  CUSTOMER_DELIVERY
+  MARKETING_PROMO
+  RETAIL_PACKAGING
+  GENERAL_OPEX
+  UNCLASSIFIED
+}
+
+enum LandedCostClassificationStatus {
+  PENDING_CLASSIFICATION
+  ELIGIBLE_FOR_CAPITALIZATION
+  BLOCKED_NON_CAPITALIZABLE
+  BLOCKED_IMPORT_VAT
+  MANUAL_REVIEW_REQUIRED
+}
+
+enum LandedCostAllocationStatus {
+  ALLOCATED
+  REVERSED
+  CORRECTED_REVERSED
+}
+
+model LandedCostClassification {
+  id               String                         @id @default(cuid())
+  businessId       String
+  business         Business                       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoiceLineId    String                         @unique
+  invoiceLine      SupplierInvoiceLine            @relation(fields: [invoiceLineId], references: [id], onDelete: Restrict)
+  targetShipmentId String
+  targetShipment   InboundShipment                @relation(fields: [targetShipmentId], references: [id], onDelete: Restrict)
+  category         LandedCostCategory             @default(UNCLASSIFIED)
+  status           LandedCostClassificationStatus @default(PENDING_CLASSIFICATION)
+  rationale        String?
+  classifiedById   String?
+  classifiedAt     DateTime                       @default(now())
+  createdAt        DateTime                       @default(now())
+  updatedAt        DateTime                       @updatedAt
+
+  events           LandedCostClassificationEvent[]
+
+  @@index([businessId, status])
+  @@index([targetShipmentId])
+}
+
+model LandedCostClassificationEvent {
+  id               String                          @id @default(cuid())
+  businessId       String
+  business         Business                        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  classificationId String
+  classification   LandedCostClassification        @relation(fields: [classificationId], references: [id], onDelete: Restrict)
+  previousStatus   LandedCostClassificationStatus?
+  newStatus        LandedCostClassificationStatus
+  previousCategory LandedCostCategory?
+  newCategory      LandedCostCategory
+  reason           String?
+  actorId          String?
+  createdAt        DateTime                        @default(now())
+
+  @@index([businessId, classificationId])
+  @@index([classificationId, createdAt])
+}
+
+model LandedCostAllocation {
+  id                     String                     @id @default(cuid())
+  businessId             String
+  business               Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoiceId              String
+  invoice                SupplierInvoice            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceLineId          String
+  invoiceLine            SupplierInvoiceLine        @relation(fields: [invoiceLineId], references: [id], onDelete: Restrict)
+  shipmentId             String
+  shipment               InboundShipment            @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  receiptId              String
+  receipt                BatchShipmentReceipt       @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  receiptItemId          String
+  receiptItem            BatchShipmentReceiptItem   @relation(fields: [receiptItemId], references: [id], onDelete: Restrict)
+  batchId                String
+  batch                  Batch                      @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  batchItemId            String
+  batchItem              BatchItem                  @relation(fields: [batchItemId], references: [id], onDelete: Restrict)
+  allocatedUnits         Int
+  frozenDenominatorUnits Int
+  allocatedAmountPesewas BigInt
+  status                 LandedCostAllocationStatus @default(ALLOCATED)
+  financialEventId       String?
+  journalTransactionId   String?
+  idempotencyKey         String
+  allocatedById          String?
+  allocatedAt            DateTime                   @default(now())
+  createdAt              DateTime                   @default(now())
+
+  reversal               LandedCostAllocationReversal?
+  sourceCorrections      LandedCostAllocationCorrection[] @relation("CorrectionSourceAllocation")
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, invoiceLineId])
+  @@index([shipmentId])
+  @@index([receiptId])
+  @@index([receiptItemId])
+  @@index([batchId])
+  @@index([batchItemId])
+}
+
+model LandedCostAllocationReversal {
+  id                    String               @id @default(cuid())
+  businessId            String
+  business              Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  allocationId          String               @unique
+  allocation            LandedCostAllocation @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  invoiceLineId         String
+  invoiceLine           SupplierInvoiceLine  @relation(fields: [invoiceLineId], references: [id], onDelete: Restrict)
+  batchId               String
+  batch                 Batch                @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  batchItemId           String
+  batchItem             BatchItem            @relation(fields: [batchItemId], references: [id], onDelete: Restrict)
+  reversedUnits         Int
+  reversedAmountPesewas BigInt
+  reason                String
+  financialEventId      String?
+  journalReversalId     String?
+  idempotencyKey        String
+  reversedById          String?
+  reversedAt            DateTime             @default(now())
+  createdAt             DateTime             @default(now())
+
+  correction            LandedCostAllocationCorrection?
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, invoiceLineId])
+  @@index([batchId])
+  @@index([batchItemId])
+}
+
+model LandedCostAllocationCorrection {
+  id                           String                       @id @default(cuid())
+  businessId                   String
+  business                     Business                     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sourceAllocationId           String
+  sourceAllocation             LandedCostAllocation         @relation("CorrectionSourceAllocation", fields: [sourceAllocationId], references: [id], onDelete: Restrict)
+  reversalId                   String                       @unique
+  reversal                     LandedCostAllocationReversal @relation(fields: [reversalId], references: [id], onDelete: Restrict)
+  replacementAllocationIdsJson String
+  reason                       String
+  actorId                      String?
+  idempotencyKey               String
+  correctedAt                  DateTime                     @default(now())
+  createdAt                    DateTime                     @default(now())
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, sourceAllocationId])
+}
+
 
 
 

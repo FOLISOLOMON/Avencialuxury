@@ -3,6 +3,7 @@ import { BatchStatus, Prisma } from "@prisma/client";
 import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
+import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 
 export interface BatchItemInput {
   productId: string;
@@ -70,6 +71,13 @@ export async function createBatch(input: CreateBatchInput) {
   };
 
   const batch = await prisma.$transaction(async (tx) => {
+    // Stage 4A: Lock referenced Product rows in deterministic ascending ID order
+    // before inserting Batch/BatchItem so concurrent FIFO reads serialize on Product.
+    const lockProductIds = sortDeterministicIds(processedItems.map((i) => i.productId));
+    if (lockProductIds.length > 0) {
+      await acquireInventoryLocks(tx, { productIds: lockProductIds });
+    }
+
     const createdBatch = await tx.batch.create({
       data: batchData,
       include: {
@@ -376,6 +384,13 @@ export async function updateBatchAdditionalCosts(
 
     if (!batch) {
       throw new Error("Batch not found");
+    }
+
+    const shipmentItemId = (batch as any).shipmentItemId;
+    if (shipmentItemId !== null && shipmentItemId !== undefined) {
+      throw new Error(
+        "ERR_SHIPMENT_BATCH_COST_LOCKED: Shipment-linked batch additionalCosts cannot be modified via legacy updateBatchAdditionalCosts; use landed-cost classification and allocation."
+      );
     }
 
     const purchaseCost = batch.batchItems.reduce(

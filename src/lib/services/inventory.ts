@@ -1,6 +1,7 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { Prisma, InventoryTransactionType, ExpenseCategory } from "@prisma/client";
 import { syncBatchStatus } from "./batches";
+import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 
 export interface AdjustStockInput {
   businessId: string;
@@ -20,85 +21,135 @@ export async function adjustStock(input: AdjustStockInput) {
     throw new Error("Adjustment quantity must be greater than 0");
   }
 
-  let batchItem = batchId
-    ? await prisma.batchItem.findFirst({
-      where: { batchId, productId, batch: { businessId } },
-      include: { product: true, batch: true },
-    })
-    : await prisma.batchItem.findFirst({
-      where: {
-        productId,
-        quantityRemaining: { gt: 0 },
-        batch: { businessId, status: "ACTIVE" },
-      },
-      include: { product: true, batch: true },
-      orderBy: { batch: { purchaseDate: "asc" } },
-    });
-
-  // DEF-07 Resolution & DEF-INVENTORY-COLLISION Fix:
-  // If no active batch exists for a positive adjustment, create an opening adjustment batch
-  // with a collision-resistant, traceable reference format: ADJ-YYYYMMDD-HHMMSS-XXXX
-  if (!batchItem && !["DAMAGE", "TESTER", "LOSS", "ADJUSTMENT_OUT"].includes(type)) {
-    const product = await prisma.product.findFirst({
-      where: { id: productId, businessId },
-    });
-    if (!product) {
-      throw new Error("Product not found");
-    }
-
-    const defaultCost = product.defaultCostPrice.toNumber() || 0;
-    const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
-    const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, "");
-    const randEntropy = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const refStamp = `ADJ-${dateStr}-${timeStr}-${randEntropy}`;
-
-    const newBatchData: any = {
-      businessId,
-      reference: refStamp,
-      purchaseDate: new Date(),
-      status: "ACTIVE",
-      purchaseCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-      totalInvestment: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-      hasCommencedSales: false,
-      salesHistoryStatus: "VERIFIED_UNSOLD",
-      notes: `System-generated baseline batch for ${type} stock adjustment`,
-      batchItems: {
-        create: [
-          {
-            productId,
-            quantityPurchased: quantity,
-            quantityRemaining: 0, // will be incremented in transaction below
-            unitCost: new Prisma.Decimal(defaultCost),
-            totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
-          },
-        ],
-      },
-    };
-
-    const newBatch = await prisma.batch.create({
-      data: newBatchData,
-      include: {
-        batchItems: {
-          include: { product: true, batch: true },
-        },
-      },
-    });
-
-    batchItem = newBatch.batchItems[0];
-  }
-
-  if (!batchItem) {
-    throw new Error("Product is not present in the specified active batch");
-  }
-
   const isDeduction = ["DAMAGE", "TESTER", "LOSS", "ADJUSTMENT_OUT"].includes(type);
 
-  if (isDeduction && batchItem.quantityRemaining < quantity) {
-    throw new Error(`Cannot adjust ${quantity} units. Only ${batchItem.quantityRemaining} units remaining in this batch.`);
-  }
-
   return await prisma.$transaction(async (tx) => {
+    // Stage 4A: Acquire Product lock first in canonical Product ASC -> Batch ASC order
+    await acquireInventoryLocks(tx, { productIds: [productId] });
+
+    if (batchId) {
+      await acquireInventoryLocks(tx, { batchIds: [batchId] });
+      const candidateItems = await tx.batchItem.findMany({
+        where: { batchId, productId, batch: { businessId } },
+        select: { id: true },
+        orderBy: { id: "asc" },
+      });
+      const itemIds = sortDeterministicIds(candidateItems.map((bi) => bi.id));
+      if (itemIds.length > 0) {
+        await acquireInventoryLocks(tx, { batchItemIds: itemIds });
+      }
+    } else {
+      const candidateBatches = await tx.batch.findMany({
+        where: {
+          businessId,
+          status: "ACTIVE",
+          batchItems: {
+            some: {
+              productId,
+              quantityRemaining: { gt: 0 },
+            },
+          },
+        },
+        select: { id: true },
+        orderBy: { id: "asc" },
+      });
+      const candidateBatchIds = sortDeterministicIds(candidateBatches.map((b) => b.id));
+      if (candidateBatchIds.length > 0) {
+        await acquireInventoryLocks(tx, { batchIds: candidateBatchIds });
+        const candidateItems = await tx.batchItem.findMany({
+          where: {
+            batchId: { in: candidateBatchIds },
+            productId,
+            quantityRemaining: { gt: 0 },
+          },
+          select: { id: true },
+          orderBy: { id: "asc" },
+        });
+        const itemIds = sortDeterministicIds(candidateItems.map((bi) => bi.id));
+        if (itemIds.length > 0) {
+          await acquireInventoryLocks(tx, { batchItemIds: itemIds });
+        }
+      }
+    }
+
+    let batchItem = batchId
+      ? await tx.batchItem.findFirst({
+          where: { batchId, productId, batch: { businessId } },
+          include: { product: true, batch: true },
+        })
+      : await tx.batchItem.findFirst({
+          where: {
+            productId,
+            quantityRemaining: { gt: 0 },
+            batch: { businessId, status: "ACTIVE" },
+          },
+          include: { product: true, batch: true },
+          orderBy: { batch: { purchaseDate: "asc" } },
+        });
+
+    // DEF-07 Resolution & DEF-INVENTORY-COLLISION Fix:
+    // If no active batch exists for a positive adjustment, create an opening adjustment batch
+    // with a collision-resistant, traceable reference format: ADJ-YYYYMMDD-HHMMSS-XXXX
+    if (!batchItem && !isDeduction) {
+      const product = await tx.product.findFirst({
+        where: { id: productId, businessId },
+      });
+      if (!product) {
+        throw new Error("Product not found");
+      }
+
+      const defaultCost = product.defaultCostPrice.toNumber() || 0;
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, "");
+      const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, "");
+      const randEntropy = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const refStamp = `ADJ-${dateStr}-${timeStr}-${randEntropy}`;
+
+      const newBatchData: any = {
+        businessId,
+        reference: refStamp,
+        purchaseDate: new Date(),
+        status: "ACTIVE",
+        purchaseCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+        totalInvestment: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+        hasCommencedSales: false,
+        salesHistoryStatus: "VERIFIED_UNSOLD",
+        notes: `System-generated baseline batch for ${type} stock adjustment`,
+        batchItems: {
+          create: [
+            {
+              productId,
+              quantityPurchased: quantity,
+              quantityRemaining: 0, // will be incremented below
+              unitCost: new Prisma.Decimal(defaultCost),
+              totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+            },
+          ],
+        },
+      };
+
+      const newBatch = await tx.batch.create({
+        data: newBatchData,
+        include: {
+          batchItems: {
+            include: { product: true, batch: true },
+          },
+        },
+      });
+
+      batchItem = newBatch.batchItems[0];
+    }
+
+    if (!batchItem) {
+      throw new Error("Product is not present in the specified active batch");
+    }
+
+    if (isDeduction && batchItem.quantityRemaining < quantity) {
+      throw new Error(
+        `Cannot adjust ${quantity} units. Only ${batchItem.quantityRemaining} units remaining in this batch.`
+      );
+    }
+
     // 1. Atomic BatchItem quantityRemaining update with non-negative stock guard
     if (isDeduction) {
       const updatedCount = await tx.batchItem.updateMany({

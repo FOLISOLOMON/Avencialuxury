@@ -76,3 +76,60 @@ export function allocateStockFIFO(
     unfulfilledQuantity: remainingToAllocate,
   };
 }
+
+// =========================================================================
+// STAGE 4D.2: EXACT INTEGER-PESEWA FIFO CONSUMPTION
+// =========================================================================
+
+export interface PesewaConsumptionInput {
+  quantityRemaining: number;
+  remainingCostPesewas: bigint;
+  deductQuantity: number;
+}
+
+export interface PesewaConsumptionResult {
+  consumedCostPesewas: bigint;
+  nextRemainingCostPesewas: bigint;
+}
+
+/**
+ * Consumes exact carrying value in integer pesewas from a verified BatchItem.
+ * - Partial sale: floor((remainingCostPesewas * deductQuantity) / quantityRemaining)
+ * - Final unit(s) (deductQuantity === quantityRemaining): absorbs exact remainingCostPesewas
+ */
+export function consumeBatchItemCostPesewas(
+  input: PesewaConsumptionInput
+): PesewaConsumptionResult {
+  const { quantityRemaining, remainingCostPesewas, deductQuantity } = input;
+
+  if (!Number.isInteger(quantityRemaining) || quantityRemaining <= 0) {
+    throw new Error("INVALID_QUANTITY_REMAINING: quantityRemaining must be a positive integer.");
+  }
+  if (!Number.isInteger(deductQuantity) || deductQuantity <= 0) {
+    throw new Error("INVALID_DEDUCT_QUANTITY: deductQuantity must be a positive integer.");
+  }
+  if (deductQuantity > quantityRemaining) {
+    throw new Error(
+      `INSUFFICIENT_BATCH_QUANTITY: Requested ${deductQuantity}, remaining ${quantityRemaining}.`
+    );
+  }
+  if (typeof remainingCostPesewas !== "bigint" || remainingCostPesewas < 0n) {
+    throw new Error("INVALID_REMAINING_COST_PESEWAS: remainingCostPesewas must be a non-negative bigint.");
+  }
+
+  if (deductQuantity === quantityRemaining) {
+    return {
+      consumedCostPesewas: remainingCostPesewas,
+      nextRemainingCostPesewas: 0n,
+    };
+  }
+
+  const consumedCostPesewas =
+    (remainingCostPesewas * BigInt(deductQuantity)) / BigInt(quantityRemaining);
+  const nextRemainingCostPesewas = remainingCostPesewas - consumedCostPesewas;
+
+  return {
+    consumedCostPesewas,
+    nextRemainingCostPesewas,
+  };
+}

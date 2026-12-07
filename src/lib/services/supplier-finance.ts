@@ -20,6 +20,26 @@ import {
   FinancialEventTypeEnum,
 } from "./financial-core";
 import { checkPostingCutoverEligibility } from "./expenses";
+import {
+  acquireFailClosedAdvisoryLock,
+  acquireInventoryLocks,
+  acquireSupplierInvoiceLocks,
+  acquireSupplierPaymentLocks,
+  sortDeterministicIds,
+} from "@/lib/inventory/locking";
+import {
+  computeInvoiceRemainingPayablePesewas,
+  postSupplierInvoiceCore,
+  reverseSupplierInvoiceCore,
+  recordSupplierPaymentCore,
+  reverseSupplierPaymentCore,
+  type SupplierFinanceDeps,
+} from "./supplier-finance-core";
+import { computePurchasePriceVariance } from "@/lib/financial/price-variance";
+import {
+  formatPesewasToDecimalString,
+  parseDecimalToPesewasStrict,
+} from "@/lib/financial/pesewa";
 
 /**
  * Currency Utility: Converts currency decimal/number into authoritative integer pesewas
@@ -119,12 +139,51 @@ export function validateSupplierPaymentTenderCode(code: string): string {
 // 1. SUPPLIER INVOICE LIFECYCLE
 // =========================================================================
 
+export function validateInvoiceLineAccountForType(
+  lineType: SupplierInvoiceLineType | string | undefined,
+  code: string
+): string {
+  const clean = code.trim();
+  if (lineType === "GOODS_INVENTORY") {
+    if (clean === "1310" || clean === "2120") {
+      return clean;
+    }
+    throw new Error(
+      `COA Account Error: GOODS_INVENTORY lines must use account '1310' (or '2120'), got '${clean}'.`
+    );
+  }
+  if (lineType === "LANDED_COST") {
+    if (clean === "1390") {
+      return clean;
+    }
+    throw new Error(
+      `COA Account Error: LANDED_COST lines must use account '1390', got '${clean}'.`
+    );
+  }
+  if (lineType === "IMPORT_VAT_BLOCKED") {
+    if (!clean) {
+      throw new Error("COA Account Error: IMPORT_VAT_BLOCKED line requires an account code.");
+    }
+    return clean;
+  }
+  return validateInvoiceDebitAccountCode(clean);
+}
+
+export interface CreateSupplierInvoiceReceiptMatchInput {
+  receiptItemId: string;
+  matchedUnits: number;
+  allocatedAmount?: number | null;
+}
+
 export interface CreateSupplierInvoiceLineInput {
   lineNumber: number;
   description: string;
   amount: number;
   lineType?: SupplierInvoiceLineType;
   debitAccountCode: string;
+  matchedReceiptItemId?: string | null;
+  matchedUnits?: number | null;
+  receiptMatches?: CreateSupplierInvoiceReceiptMatchInput[];
 }
 
 export interface CreateSupplierInvoiceInput {
@@ -164,7 +223,8 @@ export async function createSupplierInvoice(input: CreateSupplierInvoiceInput, c
     if (line.amount <= 0) {
       throw new Error(`Line ${line.lineNumber || idx + 1}: Amount must be positive`);
     }
-    const validatedAccount = validateInvoiceDebitAccountCode(line.debitAccountCode);
+    const lineType = line.lineType || SupplierInvoiceLineType.OPERATING_EXPENSE;
+    const validatedAccount = validateInvoiceLineAccountForType(lineType, line.debitAccountCode);
     const linePesewas = toPesewas(line.amount);
     totalPesewas += linePesewas;
 
@@ -173,8 +233,24 @@ export async function createSupplierInvoice(input: CreateSupplierInvoiceInput, c
       description: line.description.trim() || `Invoice line ${idx + 1}`,
       amount: new Prisma.Decimal(Number(linePesewas) / 100),
       amountPesewas: linePesewas,
-      lineType: line.lineType || SupplierInvoiceLineType.OPERATING_EXPENSE,
+      lineType,
       debitAccountCode: validatedAccount,
+      matchedReceiptItemId: line.matchedReceiptItemId?.trim() || null,
+      matchedUnits: line.matchedUnits ?? null,
+      ...(line.receiptMatches && line.receiptMatches.length > 0
+        ? {
+            receiptMatches: {
+              create: line.receiptMatches.map((rm) => ({
+                receiptItemId: rm.receiptItemId.trim(),
+                matchedUnits: rm.matchedUnits,
+                allocatedAmountPesewas:
+                  rm.allocatedAmount !== null && rm.allocatedAmount !== undefined
+                    ? toPesewas(rm.allocatedAmount)
+                    : null,
+              })),
+            },
+          }
+        : {}),
     };
   });
 
@@ -249,7 +325,8 @@ export async function updateSupplierInvoice(input: UpdateSupplierInvoiceInput, c
         if (line.amount <= 0) {
           throw new Error(`Line ${line.lineNumber || idx + 1}: Amount must be positive`);
         }
-        const validatedAccount = validateInvoiceDebitAccountCode(line.debitAccountCode);
+        const lineType = line.lineType || SupplierInvoiceLineType.OPERATING_EXPENSE;
+        const validatedAccount = validateInvoiceLineAccountForType(lineType, line.debitAccountCode);
         const linePesewas = toPesewas(line.amount);
         totalPesewas += linePesewas;
 
@@ -259,8 +336,10 @@ export async function updateSupplierInvoice(input: UpdateSupplierInvoiceInput, c
           description: line.description.trim() || `Invoice line ${idx + 1}`,
           amount: new Prisma.Decimal(Number(linePesewas) / 100),
           amountPesewas: linePesewas,
-          lineType: line.lineType || SupplierInvoiceLineType.OPERATING_EXPENSE,
+          lineType,
           debitAccountCode: validatedAccount,
+          matchedReceiptItemId: line.matchedReceiptItemId?.trim() || null,
+          matchedUnits: line.matchedUnits ?? null,
         };
       });
 
@@ -296,129 +375,25 @@ export interface PostSupplierInvoiceInput {
   userId: string;
 }
 
+const SUPPLIER_FINANCE_DEPS: SupplierFinanceDeps = {
+  ensureDefaultBusiness,
+  checkPostingCutoverEligibility,
+  acquireFailClosedAdvisoryLock,
+  acquireSupplierInvoiceLocks,
+  acquireSupplierPaymentLocks,
+  acquireInventoryLocks,
+  sortDeterministicIds,
+  createFinancialEvent,
+  createJournalTransaction,
+  reverseJournalTransaction,
+  computePurchasePriceVariance,
+  formatPesewasToDecimalString,
+  parseDecimalToPesewasStrict,
+};
+
 export async function postSupplierInvoice(input: PostSupplierInvoiceInput, client?: any) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
-
-  return await db.$transaction(async (tx: any) => {
-    // 1. Transactional advisory lock on invoice to serialize concurrent posting
-    const lockKey = `sup_inv_post:${input.businessId}:${input.invoiceId.trim()}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
-    }
-
-    const invoice = await tx.supplierInvoice.findFirst({
-      where: { id: input.invoiceId.trim(), businessId: input.businessId },
-      include: { lines: { orderBy: { lineNumber: "asc" } }, supplier: true },
-    });
-
-    if (!invoice) {
-      throw new Error("Supplier invoice not found");
-    }
-
-    // Idempotent return if already posted
-    if (invoice.status === SupplierInvoiceStatus.POSTED || invoice.status === SupplierInvoiceStatus.PARTIALLY_PAID || invoice.status === SupplierInvoiceStatus.PAID) {
-      return { invoice, idempotentReplay: true };
-    }
-
-    if (invoice.status !== SupplierInvoiceStatus.DRAFT) {
-      throw new Error(`Cannot post invoice with status ${invoice.status}. Only DRAFT invoices can be posted.`);
-    }
-
-    // 2. Cutover eligibility gate
-    const gate = await checkPostingCutoverEligibility(input.businessId);
-    if (!gate.eligible) {
-      throw new Error(gate.reason || "ERR_CUTOVER_NOT_APPROVED: General Ledger cutover date has not been formally approved.");
-    }
-
-    // 3. Find Accounts Payable Account (2110)
-    const apAccount = await tx.account.findFirst({
-      where: { businessId: input.businessId, code: ACCOUNTS_PAYABLE_CODE, isActive: true },
-    });
-    if (!apAccount) {
-      throw new Error(`Posting Accounts Error: Accounts Payable account (${ACCOUNTS_PAYABLE_CODE}) not found or inactive.`);
-    }
-
-    // 4. Validate debit accounts for each line and build journal lines
-    const journalLines: any[] = [];
-    let calculatedDebitSum = 0;
-
-    for (const line of invoice.lines) {
-      const debitAccount = await tx.account.findFirst({
-        where: { businessId: input.businessId, code: line.debitAccountCode, isActive: true },
-      });
-      if (!debitAccount) {
-        throw new Error(`Posting Accounts Error: Debit account (${line.debitAccountCode}) not found or inactive.`);
-      }
-
-      const lineAmountNum = line.amount.toNumber();
-      calculatedDebitSum = Math.round((calculatedDebitSum + lineAmountNum) * 100) / 100;
-
-      journalLines.push({
-        accountId: debitAccount.id,
-        debit: lineAmountNum,
-        credit: 0,
-        description: line.description,
-      });
-    }
-
-    // 5. Add single balancing credit line to Accounts Payable (2110)
-    journalLines.push({
-      accountId: apAccount.id,
-      debit: 0,
-      credit: invoice.totalAmount.toNumber(),
-      description: `Accounts Payable: ${invoice.supplier.name} Inv #${invoice.invoiceNumber}`,
-    });
-
-    // 6. Create FinancialEvent and JournalTransaction
-    const event = await createFinancialEvent(
-      {
-        businessId: input.businessId,
-        eventType: FinancialEventTypeEnum.EXPENSE_ACCRUAL,
-        sourceType: "SUPPLIER_INVOICE",
-        sourceId: invoice.id,
-        idempotencyKey: `sup_inv_post_${invoice.id}`,
-        metadata: {
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          supplierId: invoice.supplierId,
-          totalAmountPesewas: invoice.totalAmountPesewas.toString(),
-        },
-      },
-      tx
-    );
-
-    const journal = await createJournalTransaction(
-      {
-        businessId: input.businessId,
-        description: `Supplier Invoice: ${invoice.supplier.name} (#${invoice.invoiceNumber})`,
-        transactionDate: invoice.invoiceDate,
-        eventId: event.id,
-        postedById: input.userId,
-        lines: journalLines,
-      },
-      tx
-    );
-
-    // 7. Update status to POSTED
-    const posted = await tx.supplierInvoice.update({
-      where: { id: invoice.id },
-      data: {
-        status: SupplierInvoiceStatus.POSTED,
-        postedAt: new Date(),
-        postedById: input.userId,
-        journalEntryId: journal.id,
-      },
-      include: {
-        lines: { orderBy: { lineNumber: "asc" } },
-        supplier: true,
-      },
-    });
-
-    return { invoice: posted, idempotentReplay: false };
-  });
+  return await postSupplierInvoiceCore(SUPPLIER_FINANCE_DEPS, db, input);
 }
 
 export interface ReverseSupplierInvoiceInput {
@@ -430,94 +405,7 @@ export interface ReverseSupplierInvoiceInput {
 
 export async function reverseSupplierInvoice(input: ReverseSupplierInvoiceInput, client?: any) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
-
-  if (!input.reason || input.reason.trim() === "") {
-    throw new Error("A reversal reason is required for financial accountability");
-  }
-
-  return await db.$transaction(async (tx: any) => {
-    // Advisory lock
-    const lockKey = `sup_inv_rev:${input.businessId}:${input.invoiceId.trim()}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
-    }
-
-    const original = await tx.supplierInvoice.findFirst({
-      where: { id: input.invoiceId.trim(), businessId: input.businessId },
-      include: { lines: true },
-    });
-
-    if (!original) {
-      throw new Error("Supplier invoice not found");
-    }
-
-    if (original.status === SupplierInvoiceStatus.REVERSED) {
-      throw new Error("Duplicate Reversal Error: This supplier invoice has already been reversed");
-    }
-
-    if (original.status !== SupplierInvoiceStatus.POSTED) {
-      throw new Error(
-        `Financial Integrity Error: Cannot reverse invoice with status ${original.status}. Invoices with payments or credits must reverse payment/credit allocations first.`
-      );
-    }
-
-    if (original.paidAmountPesewas > BigInt(0) || original.creditedAmountPesewas > BigInt(0)) {
-      throw new Error(
-        "Financial Integrity Error: Cannot reverse invoice with applied payments or credits. Reverse allocations first."
-      );
-    }
-
-    let reversalJournalId: string | null = null;
-    if (original.journalEntryId) {
-      const reversedJournal = await reverseJournalTransaction(
-        {
-          businessId: input.businessId,
-          transactionId: original.journalEntryId,
-          reason: input.reason.trim(),
-          reversedById: input.userId,
-        },
-        tx
-      );
-      reversalJournalId = reversedJournal.id;
-    }
-
-    // Create compensating invoice record (Audit reference)
-    const compensating = await tx.supplierInvoice.create({
-      data: {
-        businessId: input.businessId,
-        supplierId: original.supplierId,
-        invoiceNumber: `[REV] ${original.invoiceNumber}-${Date.now().toString().slice(-4)}`,
-        invoiceDate: new Date(),
-        totalAmount: new Prisma.Decimal(0),
-        totalAmountPesewas: BigInt(0),
-        status: SupplierInvoiceStatus.REVERSED,
-        createdById: input.userId,
-        notes: `Compensating audit trace reference for Invoice #${original.id}. Reason: ${input.reason.trim()}`,
-        reversalReason: input.reason.trim(),
-        reversedAt: new Date(),
-        reversedById: input.userId,
-        reversalJournalId,
-      },
-    });
-
-    // Mark original as REVERSED
-    const updatedOriginal = await tx.supplierInvoice.update({
-      where: { id: original.id },
-      data: {
-        status: SupplierInvoiceStatus.REVERSED,
-        reversalReason: input.reason.trim(),
-        reversedAt: new Date(),
-        reversedById: input.userId,
-        reversalJournalId,
-        compensatingInvoiceId: compensating.id,
-      },
-    });
-
-    return { original: updatedOriginal, compensating };
-  });
+  return await reverseSupplierInvoiceCore(SUPPLIER_FINANCE_DEPS, db, input);
 }
 
 // =========================================================================
@@ -544,210 +432,7 @@ export interface RecordSupplierPaymentInput {
 
 export async function recordSupplierPayment(input: RecordSupplierPaymentInput, client?: any) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
-
-  const cleanRef = input.paymentReference.trim();
-  if (!cleanRef) {
-    throw new Error("Payment reference is required");
-  }
-  if (input.amount <= 0) {
-    throw new Error("Payment amount must be greater than zero");
-  }
-
-  // Single-tender enforcement
-  const validatedTenderCode = validateSupplierPaymentTenderCode(input.tenderCode);
-
-  const paymentPesewas = toPesewas(input.amount);
-
-  // Unapplied payments policy: Allocations are mandatory; payments must fully allocate
-  if (!input.allocations || input.allocations.length === 0) {
-    throw new Error(
-      "Unapplied Payment Policy Violation: Unapplied supplier payments are blocked pending approval. Each supplier payment must allocate to specific posted invoices."
-    );
-  }
-
-  // Idempotency check
-  if (input.idempotencyKey && input.idempotencyKey.trim()) {
-    const existing = await db.supplierPayment.findFirst({
-      where: { idempotencyKey: input.idempotencyKey.trim(), businessId: input.businessId },
-      include: { allocations: true },
-    });
-    if (existing) {
-      return { payment: existing, idempotentReplay: true };
-    }
-  }
-
-  return await db.$transaction(async (tx: any) => {
-    // Advisory lock on supplier to serialize concurrent payments
-    const lockKey = `sup_pay:${input.businessId}:${input.supplierId.trim()}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
-    }
-
-    const supplier = await tx.supplier.findFirst({
-      where: { id: input.supplierId, businessId: input.businessId },
-    });
-    if (!supplier) {
-      throw new Error("Supplier not found or belongs to another business tenant");
-    }
-
-    // Validate cutover eligibility
-    const gate = await checkPostingCutoverEligibility(input.businessId);
-    if (!gate.eligible) {
-      throw new Error(gate.reason || "ERR_CUTOVER_NOT_APPROVED: General Ledger cutover date has not been formally approved.");
-    }
-
-    // Verify liquid tender account (1110, 1120, 1130)
-    const tenderAccount = await tx.account.findFirst({
-      where: { businessId: input.businessId, code: validatedTenderCode, isActive: true },
-    });
-    if (!tenderAccount) {
-      throw new Error(`Settlement Account Error: Tender account (${validatedTenderCode}) not found or inactive.`);
-    }
-
-    // Verify Accounts Payable account (2110)
-    const apAccount = await tx.account.findFirst({
-      where: { businessId: input.businessId, code: ACCOUNTS_PAYABLE_CODE, isActive: true },
-    });
-    if (!apAccount) {
-      throw new Error(`Posting Accounts Error: Accounts Payable account (${ACCOUNTS_PAYABLE_CODE}) not found or inactive.`);
-    }
-
-    // Sum allocations and validate against invoice balances
-    let totalAllocatedPesewas = BigInt(0);
-    const validatedAllocations: { invoice: any; allocPesewas: bigint }[] = [];
-
-    for (const alloc of input.allocations) {
-      if (alloc.amount <= 0) {
-        throw new Error(`Allocation to invoice ${alloc.invoiceId} must be positive`);
-      }
-      const allocPesewas = toPesewas(alloc.amount);
-      totalAllocatedPesewas += allocPesewas;
-
-      const invoice = await tx.supplierInvoice.findFirst({
-        where: { id: alloc.invoiceId, businessId: input.businessId },
-      });
-      if (!invoice) {
-        throw new Error(`Supplier invoice ${alloc.invoiceId} not found`);
-      }
-      if (invoice.supplierId !== input.supplierId) {
-        throw new Error(`Cross-Supplier Error: Invoice ${invoice.invoiceNumber} does not belong to supplier ${supplier.name}`);
-      }
-      if (invoice.status !== SupplierInvoiceStatus.POSTED && invoice.status !== SupplierInvoiceStatus.PARTIALLY_PAID) {
-        throw new Error(`Cannot pay invoice ${invoice.invoiceNumber} with status ${invoice.status}`);
-      }
-
-      // Check remaining unpaid balance
-      const remainingBalancePesewas = invoice.totalAmountPesewas - invoice.paidAmountPesewas - invoice.creditedAmountPesewas;
-      if (allocPesewas > remainingBalancePesewas) {
-        throw new Error(
-          `Overpayment Violation: Allocation of GH₵${Number(allocPesewas) / 100} exceeds remaining balance of GH₵${Number(remainingBalancePesewas) / 100} for invoice ${invoice.invoiceNumber}.`
-        );
-      }
-
-      validatedAllocations.push({ invoice, allocPesewas });
-    }
-
-    // Enforce total allocation equals payment amount exactly
-    if (totalAllocatedPesewas !== paymentPesewas) {
-      throw new Error(
-        `Allocation Mismatch Violation: Total allocated (GH₵${Number(totalAllocatedPesewas) / 100}) must exactly equal payment amount (GH₵${Number(paymentPesewas) / 100}). Unapplied balances are prohibited.`
-      );
-    }
-
-    // Create GL Journal: Debit AP (2110), Credit Liquid Asset (1110/1120/1130)
-    const paymentAmountDecimal = new Prisma.Decimal(Number(paymentPesewas) / 100);
-
-    const event = await createFinancialEvent(
-      {
-        businessId: input.businessId,
-        eventType: FinancialEventTypeEnum.EXPENSE_PAYMENT,
-        sourceType: "SUPPLIER_PAYMENT",
-        sourceId: cleanRef,
-        idempotencyKey: input.idempotencyKey?.trim() || `sup_pay_${Date.now()}`,
-        metadata: {
-          supplierId: input.supplierId,
-          paymentReference: cleanRef,
-          totalAmountPesewas: paymentPesewas.toString(),
-          tenderCode: validatedTenderCode,
-        },
-      },
-      tx
-    );
-
-    const journal = await createJournalTransaction(
-      {
-        businessId: input.businessId,
-        description: `Supplier Payment: ${supplier.name} (${cleanRef})`,
-        transactionDate: input.paymentDate ? new Date(input.paymentDate) : new Date(),
-        eventId: event.id,
-        postedById: input.userId || null,
-        lines: [
-          {
-            accountId: apAccount.id,
-            debit: paymentAmountDecimal.toNumber(),
-            credit: 0,
-            description: `AP Settlement: ${supplier.name}`,
-          },
-          {
-            accountId: tenderAccount.id,
-            debit: 0,
-            credit: paymentAmountDecimal.toNumber(),
-            description: `Payment via Tender ${validatedTenderCode}`,
-          },
-        ],
-      },
-      tx
-    );
-
-    // Create SupplierPayment record
-    const paymentRecord = await tx.supplierPayment.create({
-      data: {
-        businessId: input.businessId,
-        supplierId: input.supplierId,
-        paymentReference: cleanRef,
-        paymentDate: input.paymentDate ? new Date(input.paymentDate) : new Date(),
-        totalAmount: paymentAmountDecimal,
-        totalAmountPesewas: paymentPesewas,
-        tenderCode: validatedTenderCode,
-        status: SupplierPaymentStatus.POSTED,
-        notes: input.notes?.trim() || null,
-        idempotencyKey: input.idempotencyKey?.trim() || null,
-        createdById: input.userId || null,
-        journalEntryId: journal.id,
-      },
-    });
-
-    // Create allocation records and update invoice balances
-    for (const { invoice, allocPesewas } of validatedAllocations) {
-      await tx.supplierInvoicePayment.create({
-        data: {
-          businessId: input.businessId,
-          paymentId: paymentRecord.id,
-          invoiceId: invoice.id,
-          amount: new Prisma.Decimal(Number(allocPesewas) / 100),
-          amountPesewas: allocPesewas,
-        },
-      });
-
-      const newPaidPesewas = invoice.paidAmountPesewas + allocPesewas;
-      const newPaidDecimal = new Prisma.Decimal(Number(newPaidPesewas) / 100);
-      const isFullySettled = newPaidPesewas + invoice.creditedAmountPesewas >= invoice.totalAmountPesewas;
-
-      await tx.supplierInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: newPaidDecimal,
-          paidAmountPesewas: newPaidPesewas,
-          status: isFullySettled ? SupplierInvoiceStatus.PAID : SupplierInvoiceStatus.PARTIALLY_PAID,
-        },
-      });
-    }
-
-    return { payment: paymentRecord, idempotentReplay: false };
-  });
+  return await recordSupplierPaymentCore(SUPPLIER_FINANCE_DEPS, db, input);
 }
 
 export interface ReverseSupplierPaymentInput {
@@ -759,108 +444,7 @@ export interface ReverseSupplierPaymentInput {
 
 export async function reverseSupplierPayment(input: ReverseSupplierPaymentInput, client?: any) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
-
-  if (!input.reason || input.reason.trim() === "") {
-    throw new Error("A reversal reason is required for financial accountability");
-  }
-
-  return await db.$transaction(async (tx: any) => {
-    // Advisory lock
-    const lockKey = `sup_pay_rev:${input.businessId}:${input.paymentId.trim()}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
-    }
-
-    const originalPayment = await tx.supplierPayment.findFirst({
-      where: { id: input.paymentId.trim(), businessId: input.businessId },
-      include: { allocations: true },
-    });
-
-    if (!originalPayment) {
-      throw new Error("Supplier payment record not found");
-    }
-
-    if (originalPayment.status === SupplierPaymentStatus.REVERSED) {
-      throw new Error("Duplicate Reversal Error: This supplier payment has already been reversed");
-    }
-
-    // Invert GL Journal
-    let reversalJournalId: string | null = null;
-    if (originalPayment.journalEntryId) {
-      const reversedJournal = await reverseJournalTransaction(
-        {
-          businessId: input.businessId,
-          transactionId: originalPayment.journalEntryId,
-          reason: input.reason.trim(),
-          reversedById: input.userId,
-        },
-        tx
-      );
-      reversalJournalId = reversedJournal.id;
-    }
-
-    // Roll back invoice balances
-    for (const alloc of originalPayment.allocations) {
-      const invoice = await tx.supplierInvoice.findUniqueOrThrow({
-        where: { id: alloc.invoiceId },
-      });
-
-      const updatedPaidPesewas = invoice.paidAmountPesewas - alloc.amountPesewas;
-      const updatedPaidDecimal = new Prisma.Decimal(Number(updatedPaidPesewas) / 100);
-
-      let updatedStatus: SupplierInvoiceStatus = SupplierInvoiceStatus.POSTED;
-      if (updatedPaidPesewas > BigInt(0) || invoice.creditedAmountPesewas > BigInt(0)) {
-        updatedStatus = SupplierInvoiceStatus.PARTIALLY_PAID;
-      }
-
-      await tx.supplierInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: updatedPaidDecimal,
-          paidAmountPesewas: updatedPaidPesewas,
-          status: updatedStatus,
-        },
-      });
-    }
-
-    // Create compensating payment audit trace record
-    const compensating = await tx.supplierPayment.create({
-      data: {
-        businessId: input.businessId,
-        supplierId: originalPayment.supplierId,
-        paymentReference: `[REV] ${originalPayment.paymentReference}`,
-        paymentDate: new Date(),
-        totalAmount: new Prisma.Decimal(0),
-        totalAmountPesewas: BigInt(0),
-        tenderCode: originalPayment.tenderCode,
-        status: SupplierPaymentStatus.REVERSED,
-        notes: `Compensating audit trace reference for Payment #${originalPayment.id}. Reason: ${input.reason.trim()}`,
-        createdById: input.userId,
-        reversalReason: input.reason.trim(),
-        reversedAt: new Date(),
-        reversedById: input.userId,
-        reversalJournalId,
-      },
-    });
-
-    // Mark original as REVERSED
-    const updatedOriginal = await tx.supplierPayment.update({
-      where: { id: originalPayment.id },
-      data: {
-        status: SupplierPaymentStatus.REVERSED,
-        reversalReason: input.reason.trim(),
-        reversedAt: new Date(),
-        reversedById: input.userId,
-        reversalJournalId,
-        compensatingPaymentId: compensating.id,
-      },
-    });
-
-    return { original: updatedOriginal, compensating };
-  });
+  return await reverseSupplierPaymentCore(SUPPLIER_FINANCE_DEPS, db, input);
 }
 
 // =========================================================================
@@ -1086,16 +670,15 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
   const applyPesewas = toPesewas(input.amount);
 
   return await db.$transaction(async (tx: any) => {
-    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
-    const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
-    }
+    // Canonical lock order: sup_crd -> sup_inv -> SupplierInvoice FOR UPDATE
+    const creditId = input.creditId.trim();
+    const invoiceId = input.invoiceId.trim();
+    await acquireFailClosedAdvisoryLock(tx, `sup_crd:${input.businessId}:${creditId}`);
+    await acquireFailClosedAdvisoryLock(tx, `sup_inv:${input.businessId}:${invoiceId}`);
+    await acquireSupplierInvoiceLocks(tx, [invoiceId]);
 
     const credit = await tx.supplierCredit.findFirst({
-      where: { id: input.creditId.trim(), businessId: input.businessId },
+      where: { id: creditId, businessId: input.businessId },
     });
     if (!credit) {
       throw new Error("Supplier credit not found");
@@ -1106,6 +689,7 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
 
     const invoice = await tx.supplierInvoice.findFirst({
       where: { id: input.invoiceId.trim(), businessId: input.businessId },
+      include: { postingEvents: { orderBy: { createdAt: "asc" } } },
     });
     if (!invoice) {
       throw new Error("Supplier invoice not found");
@@ -1113,7 +697,11 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
     if (invoice.supplierId !== credit.supplierId) {
       throw new Error("Cross-Supplier Error: Credit note and invoice belong to different suppliers");
     }
-    if (invoice.status !== SupplierInvoiceStatus.POSTED && invoice.status !== SupplierInvoiceStatus.PARTIALLY_PAID) {
+    if (
+      invoice.status !== SupplierInvoiceStatus.POSTED &&
+      invoice.status !== SupplierInvoiceStatus.PARTIALLY_PAID &&
+      invoice.status !== ("PARTIALLY_POSTED" as SupplierInvoiceStatus)
+    ) {
       throw new Error(`Cannot apply credit to invoice with status ${invoice.status}`);
     }
 
@@ -1125,8 +713,9 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
       );
     }
 
-    // Verify invoice unpaid balance
-    const remainingInvoicePesewas = invoice.totalAmountPesewas - invoice.paidAmountPesewas - invoice.creditedAmountPesewas;
+    // Verify invoice unpaid balance against Recognized AP (Q4 Option A)
+    const { recognizedApPesewas, remainingPayablePesewas: remainingInvoicePesewas } =
+      computeInvoiceRemainingPayablePesewas(invoice, invoice.postingEvents);
     if (applyPesewas > remainingInvoicePesewas) {
       throw new Error(
         `Overapplication Violation: Requested application (GH₵${Number(applyPesewas) / 100}) exceeds remaining invoice balance (GH₵${Number(remainingInvoicePesewas) / 100}).`
@@ -1160,14 +749,15 @@ export async function applySupplierCredit(input: ApplySupplierCreditInput, clien
 
     // Update invoice balances
     const newCreditedInvoicePesewas = invoice.creditedAmountPesewas + applyPesewas;
-    const isInvoiceSettled = invoice.paidAmountPesewas + newCreditedInvoicePesewas >= invoice.totalAmountPesewas;
+    const isInvoiceSettled = invoice.paidAmountPesewas + newCreditedInvoicePesewas >= recognizedApPesewas;
+    const hasHeld = BigInt(invoice.heldAmountPesewas ?? 0) > BigInt(0);
 
     await tx.supplierInvoice.update({
       where: { id: invoice.id },
       data: {
         creditedAmount: new Prisma.Decimal(Number(newCreditedInvoicePesewas) / 100),
         creditedAmountPesewas: newCreditedInvoicePesewas,
-        status: isInvoiceSettled ? SupplierInvoiceStatus.PAID : SupplierInvoiceStatus.PARTIALLY_PAID,
+        status: isInvoiceSettled && !hasHeld ? SupplierInvoiceStatus.PAID : SupplierInvoiceStatus.PARTIALLY_PAID,
       },
     });
 
@@ -1202,8 +792,23 @@ export async function reverseSupplierCreditApplication(
   }
 
   return await db.$transaction(async (tx: any) => {
-    const application = await tx.supplierCreditApplication.findFirst({
+    // 1. Read immutable foreign keys only, then acquire canonical locks BEFORE reading mutable state
+    const appRef = await tx.supplierCreditApplication.findFirst({
       where: { id: input.applicationId.trim(), businessId: input.businessId },
+      select: { id: true, creditId: true, invoiceId: true },
+    });
+
+    if (!appRef) {
+      throw new Error("Credit application record not found");
+    }
+
+    await acquireFailClosedAdvisoryLock(tx, `sup_crd:${input.businessId}:${appRef.creditId}`);
+    await acquireFailClosedAdvisoryLock(tx, `sup_inv:${input.businessId}:${appRef.invoiceId}`);
+    await acquireSupplierInvoiceLocks(tx, [appRef.invoiceId]);
+
+    // 2. Re-read mutable application, credit, and invoice state under lock
+    const application = await tx.supplierCreditApplication.findFirst({
+      where: { id: appRef.id, businessId: input.businessId },
       include: { credit: true, invoice: true },
     });
 
@@ -1217,14 +822,6 @@ export async function reverseSupplierCreditApplication(
 
     if (application.status === SupplierCreditApplicationStatus.REALLOCATED) {
       throw new Error("Invalid Reversal Error: This credit application has been reallocated and cannot be reversed directly");
-    }
-
-    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
-    const lockKey = `sup_crd:${input.businessId}:${application.creditId}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
     }
 
     const credit = application.credit;
@@ -1332,8 +929,31 @@ export async function correctSupplierCreditAllocation(
   }
 
   return await db.$transaction(async (tx: any) => {
-    const existingApp = await tx.supplierCreditApplication.findFirst({
+    // 1. Read immutable foreign keys only, then acquire canonical locks BEFORE reading mutable state
+    const appRef = await tx.supplierCreditApplication.findFirst({
       where: { id: input.applicationId.trim(), businessId: input.businessId },
+      select: { id: true, creditId: true, invoiceId: true },
+    });
+
+    if (!appRef) {
+      throw new Error("Existing credit application not found");
+    }
+
+    const newInvoiceId = input.newInvoiceId.trim();
+    if (appRef.invoiceId === newInvoiceId) {
+      throw new Error("Target invoice cannot be identical to source invoice in allocation correction");
+    }
+
+    await acquireFailClosedAdvisoryLock(tx, `sup_crd:${input.businessId}:${appRef.creditId}`);
+    const sortedInvoiceIds = sortDeterministicIds([appRef.invoiceId, newInvoiceId]);
+    for (const invId of sortedInvoiceIds) {
+      await acquireFailClosedAdvisoryLock(tx, `sup_inv:${input.businessId}:${invId}`);
+    }
+    await acquireSupplierInvoiceLocks(tx, sortedInvoiceIds);
+
+    // 2. Re-read mutable application, credit, and invoices under lock
+    const existingApp = await tx.supplierCreditApplication.findFirst({
+      where: { id: appRef.id, businessId: input.businessId },
       include: { credit: true, invoice: true },
     });
 
@@ -1347,18 +967,6 @@ export async function correctSupplierCreditAllocation(
 
     if (existingApp.status === SupplierCreditApplicationStatus.REALLOCATED) {
       throw new Error("Duplicate Correction Error: This credit application has already been reallocated");
-    }
-
-    if (existingApp.invoiceId === input.newInvoiceId.trim()) {
-      throw new Error("Target invoice cannot be identical to source invoice in allocation correction");
-    }
-
-    // Shared credit-level advisory lock: synchronizes applications, reversals, and corrections on this credit note
-    const lockKey = `sup_crd:${input.businessId}:${existingApp.creditId}`;
-    if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    } else {
-      throw new Error("Transaction client does not support raw queries required for advisory locking");
     }
 
     const credit = existingApp.credit;

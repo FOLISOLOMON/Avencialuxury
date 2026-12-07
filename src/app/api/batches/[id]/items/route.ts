@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
+import { acquireInventoryLocks } from "@/lib/inventory/locking";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -53,24 +54,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const totalCost = Math.round(qty * cost * 100) / 100;
 
-    // Check if this product already has a line in this batch
-    const existingItem = await prisma.batchItem.findFirst({
-      where: { batchId: batch.id, productId: productId.trim() },
-    });
+    // Acquire Product ASC -> Batch ASC -> BatchItem ASC inside one atomic transaction
+    const batchItem = await prisma.$transaction(async (tx) => {
+      await acquireInventoryLocks(tx, { productIds: [productId.trim()], batchIds: [batch.id] });
 
-    let batchItem;
-    if (existingItem) {
-      // Increment the existing line using weighted-average unit cost for remaining stock
-      const newQtyPurchased = existingItem.quantityPurchased + qty;
-      const newQtyRemaining = existingItem.quantityRemaining + qty;
-      const newTotalCost = Math.round((existingItem.totalCost.toNumber() + totalCost) * 100) / 100;
-      const remainingOldCost = existingItem.quantityRemaining * existingItem.unitCost.toNumber();
-      const weightedUnitCost =
-        newQtyRemaining > 0
-          ? Math.round(((remainingOldCost + totalCost) / newQtyRemaining) * 100) / 100
-          : cost;
+      const existingItemRef = await tx.batchItem.findFirst({
+        where: { batchId: batch.id, productId: productId.trim() },
+        select: { id: true },
+      });
+      if (existingItemRef) {
+        await acquireInventoryLocks(tx, { batchItemIds: [existingItemRef.id] });
+      }
 
-      batchItem = await prisma.$transaction(async (tx) => {
+      const existingItem = existingItemRef
+        ? await tx.batchItem.findUnique({ where: { id: existingItemRef.id } })
+        : null;
+
+      if (existingItem) {
+        // Increment the existing line using weighted-average unit cost for remaining stock
+        const newQtyPurchased = existingItem.quantityPurchased + qty;
+        const newQtyRemaining = existingItem.quantityRemaining + qty;
+        const newTotalCost = Math.round((existingItem.totalCost.toNumber() + totalCost) * 100) / 100;
+        const remainingOldCost = existingItem.quantityRemaining * existingItem.unitCost.toNumber();
+        const weightedUnitCost =
+          newQtyRemaining > 0
+            ? Math.round(((remainingOldCost + totalCost) / newQtyRemaining) * 100) / 100
+            : cost;
+
         const updated = await tx.batchItem.update({
           where: { id: existingItem.id },
           data: {
@@ -107,48 +117,46 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         });
 
         return updated;
+      }
+
+      const created = await tx.batchItem.create({
+        data: {
+          batchId: batch.id,
+          productId: productId.trim(),
+          quantityPurchased: qty,
+          quantityRemaining: qty,
+          unitCost: new Prisma.Decimal(cost),
+          totalCost: new Prisma.Decimal(totalCost),
+        },
+        include: { product: true },
       });
-    } else {
-      batchItem = await prisma.$transaction(async (tx) => {
-        const created = await tx.batchItem.create({
-          data: {
-            batchId: batch.id,
-            productId: productId.trim(),
-            quantityPurchased: qty,
-            quantityRemaining: qty,
-            unitCost: new Prisma.Decimal(cost),
-            totalCost: new Prisma.Decimal(totalCost),
-          },
-          include: { product: true },
-        });
 
-        await tx.inventoryTransaction.create({
-          data: {
-            businessId,
-            productId: productId.trim(),
-            batchId: batch.id,
-            type: "PURCHASE",
-            quantity: qty,
-            referenceId: batch.id,
-            note: `Added to batch ${batch.reference}`,
-          },
-        });
-
-        const allItems = await tx.batchItem.findMany({ where: { batchId: batch.id } });
-        const newPurchaseCost = allItems.reduce((sum, i) => sum + i.totalCost.toNumber(), 0);
-        const newTotalInvestment = Math.round((newPurchaseCost + batch.additionalCosts.toNumber()) * 100) / 100;
-
-        await tx.batch.update({
-          where: { id: batch.id },
-          data: {
-            purchaseCost: new Prisma.Decimal(Math.round(newPurchaseCost * 100) / 100),
-            totalInvestment: new Prisma.Decimal(newTotalInvestment),
-          },
-        });
-
-        return created;
+      await tx.inventoryTransaction.create({
+        data: {
+          businessId,
+          productId: productId.trim(),
+          batchId: batch.id,
+          type: "PURCHASE",
+          quantity: qty,
+          referenceId: batch.id,
+          note: `Added to batch ${batch.reference}`,
+        },
       });
-    }
+
+      const allItems = await tx.batchItem.findMany({ where: { batchId: batch.id } });
+      const newPurchaseCost = allItems.reduce((sum, i) => sum + i.totalCost.toNumber(), 0);
+      const newTotalInvestment = Math.round((newPurchaseCost + batch.additionalCosts.toNumber()) * 100) / 100;
+
+      await tx.batch.update({
+        where: { id: batch.id },
+        data: {
+          purchaseCost: new Prisma.Decimal(Math.round(newPurchaseCost * 100) / 100),
+          totalInvestment: new Prisma.Decimal(newTotalInvestment),
+        },
+      });
+
+      return created;
+    });
 
     await logAudit({
       businessId,

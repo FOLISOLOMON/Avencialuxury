@@ -2,6 +2,7 @@ import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 import { createBatch } from "./batches";
 import { generateProductSku } from "@/lib/utils";
+import { acquireInventoryLocks } from "@/lib/inventory/locking";
 
 export interface CreateProductInput {
   businessId: string;
@@ -104,9 +105,19 @@ export async function createProduct(input: CreateProductInput) {
       const totalCost = Math.round(qty * cost * 100) / 100;
 
       await prisma.$transaction(async (tx) => {
-        const existingItem = await tx.batchItem.findFirst({
+        await acquireInventoryLocks(tx, { productIds: [product.id], batchIds: [batch.id] });
+
+        const existingItemRef = await tx.batchItem.findFirst({
           where: { batchId: batch.id, productId: product.id },
+          select: { id: true },
         });
+        if (existingItemRef) {
+          await acquireInventoryLocks(tx, { batchItemIds: [existingItemRef.id] });
+        }
+
+        const existingItem = existingItemRef
+          ? await tx.batchItem.findUnique({ where: { id: existingItemRef.id } })
+          : null;
 
         if (existingItem) {
           const newQtyPurchased = existingItem.quantityPurchased + qty;

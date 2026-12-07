@@ -11,6 +11,7 @@
 
 import { prisma } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
+import { acquireFailClosedAdvisoryLock } from "@/lib/inventory/locking";
 
 export enum LedgerAccountCategory {
   ASSET = "ASSET",
@@ -94,9 +95,11 @@ export const STANDARD_CHART_OF_ACCOUNTS = [
   { code: "1190", name: "Asset: Unclassified Clearing Tender", category: "ASSET", normalBalance: "DEBIT" },
   { code: "1210", name: "Asset: Accounts Receivable (Customer Debt)", category: "ASSET", normalBalance: "DEBIT" },
   { code: "1310", name: "Asset: Merchandise Inventory (Perfumes)", category: "ASSET", normalBalance: "DEBIT" },
+  { code: "1390", name: "Asset: Landed Cost Clearing", category: "ASSET", normalBalance: "DEBIT" },
 
   // 2000 - LIABILITIES
   { code: "2110", name: "Liability: Accounts Payable (Supplier/Freight)", category: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2120", name: "Liability: Goods Received Not Invoiced (GRNI)", category: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2210", name: "Liability: Customer Advance Deposits", category: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2220", name: "Liability: Unreconciled Customer Remittance Suspense", category: "LIABILITY", normalBalance: "CREDIT" },
 
@@ -224,15 +227,9 @@ export async function generateTransactionNumber(businessId: string, client?: any
   const year = new Date().getFullYear();
   const prefix = `TXN-${year}-`;
 
-  // Acquire transaction-scoped advisory lock if executing in real PostgreSQL transaction
-  try {
-    const lockKey = `txn_seq:${businessId}:${year}`;
-    if (typeof db.$executeRaw === "function") {
-      await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-    }
-  } catch {
-    // Graceful fallback for mock adapters or non-PG test engines
-  }
+  // Acquire transaction-scoped advisory lock (Tier 7 leaf lock) fail-closed via $queryRaw
+  const lockKey = `txn_seq:${businessId}:${year}`;
+  await acquireFailClosedAdvisoryLock(db, lockKey);
 
   const latest = await db.journalTransaction.findFirst({
     where: {
@@ -297,20 +294,31 @@ export function validateJournalLines(lines: JournalLineInput[]) {
 }
 
 /**
+ * Executes `fn` inside an interactive transaction if `client` is a PrismaClient (has `$transaction`),
+ * or reuses `client` directly when `client` is already an active Prisma TransactionClient (`tx`).
+ */
+async function runInTransaction(client: any, fn: (tx: any) => Promise<any>): Promise<any> {
+  if (client && typeof client.$transaction !== "function") {
+    return await fn(client);
+  }
+  const db = client || prisma;
+  return await db.$transaction(fn);
+}
+
+/**
  * Core Journal Transaction Creation & Optional Atomic Posting.
  */
 export async function createJournalTransaction(
   input: CreateJournalTransactionInput,
   client?: any
 ) {
-  const db = client || prisma;
   const { businessId, description, transactionDate, eventId, lines, postedById, autoPost = true } = input;
 
   // 1. Software Pre-Validation
   validateJournalLines(lines);
 
-  // 2. Execute in transaction
-  return await db.$transaction(async (tx: any) => {
+  // 2. Execute in transaction (reusing active tx if provided)
+  return await runInTransaction(client, async (tx: any) => {
     // Verify all accounts belong to the tenant and are active
     const accountIds = Array.from(new Set(lines.map((l) => l.accountId)));
     const verifiedAccounts = await tx.account.findMany({
@@ -377,14 +385,13 @@ export async function createJournalTransaction(
  * The original transaction is NEVER modified.
  */
 export async function reverseJournalTransaction(input: ReverseTransactionInput, client?: any) {
-  const db = client || prisma;
   const { businessId, transactionId, reason, reversedById } = input;
 
   if (!reason || !reason.trim()) {
     throw new Error("Financial Audit Error: A reversal reason is required.");
   }
 
-  return await db.$transaction(async (tx: any) => {
+  return await runInTransaction(client, async (tx: any) => {
     // 1. Fetch original transaction with lines
     const original = await tx.journalTransaction.findUnique({
       where: { id: transactionId },
