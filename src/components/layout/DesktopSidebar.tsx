@@ -18,6 +18,10 @@ import {
   MessageSquare,
   BarChart3,
   Settings,
+  Ship,
+  FileText,
+  Scale,
+  BookOpen,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -46,6 +50,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       { name: "Sales & POS", href: "/sales", icon: ShoppingBag },
       { name: "Products", href: "/products", icon: Package },
       { name: "Batches", href: "/batches", icon: Layers },
+      { name: "Inbound Shipments", href: "/shipments", icon: Ship },
       { name: "Inventory Ledger", href: "/inventory", icon: Boxes },
     ],
   },
@@ -53,6 +58,9 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "Finance",
     items: [
       { name: "Expenses", href: "/expenses", icon: Receipt },
+      { name: "Supplier Invoices", href: "/supplier-invoices", icon: FileText },
+      { name: "Landed Cost", href: "/landed-cost", icon: Scale },
+      { name: "Accounting & GL", href: "/accounting", icon: BookOpen },
       { name: "Profit Allocation", href: "/profit", icon: PiggyBank },
     ],
   },

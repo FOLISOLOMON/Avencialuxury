@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma, DEFAULT_BUSINESS_ID, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { logAudit } from "@/lib/services/audit";
+import { initializeChartOfAccounts } from "@/lib/services/financial-core";
 
 export async function POST(request: Request) {
   try {
@@ -84,6 +85,8 @@ export async function POST(request: Request) {
           ownerId: user.id,
         },
       });
+
+      await initializeChartOfAccounts(DEFAULT_BUSINESS_ID, tx);
 
       return user;
     });
