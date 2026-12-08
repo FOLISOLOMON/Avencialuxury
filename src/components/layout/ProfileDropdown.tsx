@@ -45,23 +45,31 @@ export function ProfileDropdown() {
 
   return (
     <div className="relative font-sans" ref={dropdownRef}>
-      {/* Trigger Button: Avatar + Dropdown Indicator */}
+      {/* Trigger Button: Avatar + Name/Role + Dropdown Indicator */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-1.5 p-1 rounded-full hover:bg-accent/60 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-[#2F131E] hover:bg-[#5A2A3D] border border-[#F3EBDD]/10 transition-colors cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[#B69A65]"
         aria-label="User Profile & Settings Menu"
         aria-expanded={isOpen}
       >
-        <div className="w-9 h-9 rounded-full bg-[#0D0D0D] border border-gold-500/30 p-1 flex items-center justify-center overflow-hidden shadow-xs">
+        <div className="w-8 h-8 rounded-full bg-[#451E2D] border border-[#B69A65]/40 p-1.5 flex items-center justify-center overflow-hidden">
           <Image
-            src="/logo/Avencia gold icon logo.png"
+            src="/logo/avencia-mark-ivory.png"
             alt="Avencia Profile"
-            width={32}
-            height={32}
+            width={24}
+            height={24}
             className="w-full h-full object-contain"
           />
         </div>
-        <ChevronDown className={`w-3.5 h-3.5 text-gold-600 dark:text-gold-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+        <div className="hidden sm:block text-left leading-tight">
+          <div className="text-[11px] font-semibold text-[#F3EBDD] truncate max-w-[110px]">
+            {userData?.name || "Avencia"}
+          </div>
+          <div className="text-[10px] text-[#B78A83] truncate">
+            {userData?.role || "OWNER"}
+          </div>
+        </div>
+        <ChevronDown className={`w-3.5 h-3.5 text-[#F3EBDD]/70 transition-transform ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {/* Popover Menu */}
@@ -73,7 +81,7 @@ export function ProfileDropdown() {
               <p className="text-xs font-semibold text-foreground truncate">
                 {userData?.name || "Avencia Perfumes"}
               </p>
-              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 uppercase">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border border-[#B69A65]/30 uppercase">
                 {userData?.role || "OWNER"}
               </span>
             </div>

@@ -105,7 +105,7 @@ export function AuditLogCard() {
       return "bg-red-500/10 text-red-400 border-red-500/30";
     }
     if (act.includes("EDIT") || act.includes("UPDATE") || act.includes("CANCEL_REQUEST")) {
-      return "bg-amber-500/10 text-amber-400 border-amber-500/30";
+      return "bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border-[#B69A65]/30";
     }
     return "bg-blue-500/10 text-blue-400 border-blue-500/30";
   };
@@ -329,7 +329,7 @@ export function AuditLogCard() {
                         <span
                           className={`text-[9px] font-black px-1.5 py-0.2 rounded uppercase ${
                             log.user.role === "OWNER"
-                              ? "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+                              ? "bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border border-[#B69A65]/30"
                               : "bg-blue-500/10 text-blue-400 border border-blue-500/30"
                           }`}
                         >

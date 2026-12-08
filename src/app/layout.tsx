@@ -7,7 +7,7 @@ import { ServiceWorkerRegister } from "@/components/providers/ServiceWorkerRegis
 const inter = Inter({ subsets: ["latin"] });
 
 export const viewport: Viewport = {
-  themeColor: "#C9A227",
+  themeColor: "#451E2D",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -23,8 +23,8 @@ export const metadata: Metadata = {
     title: "Avencia",
   },
   icons: {
-    icon: "/logo/Avencia gold icon logo.png",
-    shortcut: "/logo/Avencia gold icon logo.png",
+    icon: "/logo/avencia-tile-bordeaux.png",
+    shortcut: "/logo/avencia-tile-bordeaux.png",
     apple: "/apple-icon.png",
   },
 };

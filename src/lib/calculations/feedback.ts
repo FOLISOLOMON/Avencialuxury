@@ -64,7 +64,7 @@ export const FEEDBACK_STATUSES: Record<
   { label: string; color: string; badgeVariant: "default" | "secondary" | "outline" | "danger" }
 > = {
   NEW: { label: "New", color: "text-blue-500 bg-blue-500/10 border-blue-500/30", badgeVariant: "secondary" },
-  REVIEWING: { label: "Reviewing", color: "text-amber-500 bg-amber-500/10 border-amber-500/30", badgeVariant: "secondary" },
+  REVIEWING: { label: "Reviewing", color: "text-warning bg-warning/10 border-warning/30", badgeVariant: "secondary" },
   FOLLOW_UP_NEEDED: { label: "Follow-up Needed", color: "text-rose-500 bg-rose-500/10 border-rose-500/30", badgeVariant: "danger" },
   RESOLVED: { label: "Resolved", color: "text-emerald-500 bg-emerald-500/10 border-emerald-500/30", badgeVariant: "default" },
 };

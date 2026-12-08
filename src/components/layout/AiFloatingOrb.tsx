@@ -96,7 +96,7 @@ export function AiFloatingOrb() {
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Ask Avencia AI Assistant"
-          className="h-10 px-3.5 rounded-md bg-card border border-border text-foreground hover:bg-secondary active:bg-secondary transition-colors flex items-center gap-2 select-none text-xs font-medium shadow-subtle"
+          className="h-10 px-4 rounded-full bg-[#451E2D] border border-[#B69A65]/40 text-[#F3EBDD] hover:bg-[#2F131E] transition-colors flex items-center gap-2 select-none text-xs font-semibold shadow-floating"
         >
           <Sparkles className="w-3.5 h-3.5 text-primary" />
           <span className="hidden sm:inline">Ask AI</span>

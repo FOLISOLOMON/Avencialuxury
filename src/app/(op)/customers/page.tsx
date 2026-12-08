@@ -191,7 +191,7 @@ function CustomersContent() {
       return {
         label: "Due Today",
         status: "today",
-        color: "text-amber-500 bg-amber-500/10 border-amber-500/30",
+        color: "text-warning bg-warning/10 border-warning/30",
       };
     }
     return {

@@ -7,18 +7,18 @@
   "scope": "/mobile",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0B0F19",
-  "theme_color": "#C9A227",
+  "background_color": "#451E2D",
+  "theme_color": "#451E2D",
   "categories": ["business", "finance", "productivity"],
   "icons": [
     {
-      "src": "/logo/Avencia gold icon logo.png",
+      "src": "/logo/avencia-tile-bordeaux.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/logo/Avencia gold icon logo.png",
+      "src": "/logo/avencia-tile-bordeaux.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

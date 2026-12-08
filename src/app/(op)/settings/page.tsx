@@ -203,7 +203,7 @@ function SettingsContent() {
                 {activeCategoryMeta.ownerOnly && (
                   <Badge
                     variant="outline"
-                    className="text-[10px] text-amber-600 dark:text-amber-400 border-amber-500/30 shrink-0"
+                    className="text-[10px] text-[#7A6234] dark:text-[#D8C49B] border-[#B69A65]/40 shrink-0"
                   >
                     Owner Protected
                   </Badge>
@@ -226,7 +226,7 @@ function SettingsContent() {
           {/* Role Check Guard for Protected Categories */}
           {activeCategoryMeta.ownerOnly && !isOwner && !userLoading ? (
             <div className="p-8 text-center space-y-3 rounded-lg border border-dashed border-border bg-muted/20">
-              <Shield className="w-8 h-8 text-amber-500 mx-auto" />
+              <Shield className="w-8 h-8 text-[#B69A65] mx-auto" />
               <h3 className="font-bold text-sm text-foreground">Owner Privileges Required</h3>
               <p className="text-xs text-muted-foreground max-w-md mx-auto">
                 This configuration section is restricted to the business owner account to protect business finances and security rules.
@@ -407,21 +407,35 @@ function BusinessProfileSection({
   return (
     <form onSubmit={handleSave} className="space-y-6">
       {/* Brand Identity Preview */}
-      <div className="p-4 rounded-lg border border-border bg-secondary/30 flex flex-col sm:flex-row items-center sm:items-start gap-4">
-        <div className="w-14 h-14 rounded-md bg-black border border-border p-1.5 flex items-center justify-center shrink-0">
+      <div className="p-4 rounded-2xl border border-border bg-secondary/30 flex flex-col sm:flex-row items-center sm:items-start gap-4">
+        <div className="w-16 h-16 rounded-2xl bg-[#451E2D] border border-[#B69A65]/30 p-2 flex items-center justify-center shrink-0 shadow-sm">
           <Image
-            src="/logo/Avencia gold logo.png"
+            src="/logo/avencia-lockup-ivory.png"
             alt="Avencia Brand"
-            width={50}
-            height={50}
+            width={56}
+            height={56}
             className="w-full h-full object-contain"
           />
         </div>
-        <div className="text-center sm:text-left min-w-0">
+        <div className="text-center sm:text-left min-w-0 flex-1">
           <h4 className="font-bold text-sm text-foreground">{name || "Avencia Luxury Fragrances"}</h4>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Verified Fragrance Retail OS — Logo and receipt headers use official high-resolution vector assets.
+            Verified Fragrance Retail OS — Logo and receipt headers use official high-resolution brand assets.
           </p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2.5">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+              <span className="w-3 h-3 rounded-full bg-[#451E2D] border border-border" /> Bordeaux #451E2D
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+              <span className="w-3 h-3 rounded-full bg-[#F3EBDD] border border-border" /> Ivory #F3EBDD
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+              <span className="w-3 h-3 rounded-full bg-[#B69A65] border border-border" /> Champagne #B69A65
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+              <span className="w-3 h-3 rounded-full bg-[#B78A83] border border-border" /> Rose #B78A83
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1439,7 +1453,7 @@ function AppearancePreferencesSection() {
           }`}
         >
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#B69A65]/15 text-[#7A6234] flex items-center justify-center">
               <Sun className="w-4 h-4" />
             </div>
             {theme === "light" && (
@@ -1637,10 +1651,10 @@ function AboutAvenciaSection() {
   return (
     <div className="space-y-6">
       {/* Brand Header */}
-      <div className="p-6 rounded-xl border border-border bg-secondary/30 flex flex-col sm:flex-row items-center sm:items-start gap-5">
-        <div className="w-16 h-16 rounded-lg bg-black border border-border p-2 flex items-center justify-center shrink-0 shadow-sm">
+      <div className="p-6 rounded-2xl border border-border bg-secondary/30 flex flex-col sm:flex-row items-center sm:items-start gap-5">
+        <div className="w-16 h-16 rounded-2xl bg-[#451E2D] border border-[#B69A65]/30 p-2 flex items-center justify-center shrink-0 shadow-sm">
           <Image
-            src="/logo/Avencia gold logo.png"
+            src="/logo/avencia-lockup-ivory.png"
             alt="Avencia Logo"
             width={60}
             height={60}

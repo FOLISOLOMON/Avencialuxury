@@ -111,37 +111,27 @@ export function DesktopSidebar() {
   return (
     <aside
       aria-label="Sidebar navigation"
-      className="hidden md:flex flex-col w-60 bg-card border-r border-border h-full z-30 select-none flex-shrink-0"
+      className="hidden md:flex flex-col w-64 bg-[#451E2D] text-[#F3EBDD] h-full z-30 select-none flex-shrink-0"
     >
       {/* Brand Header */}
-      <div className="h-16 px-4 border-b border-border flex items-center justify-between">
+      <div className="h-16 px-5 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5 group">
-          <div className="w-8 h-8 rounded-md bg-black border border-border p-1 flex items-center justify-center overflow-hidden flex-shrink-0">
-            <Image
-              src="/logo/Avencia gold icon logo.png"
-              alt="Avencia"
-              width={26}
-              height={26}
-              className="w-full h-full object-contain"
-              priority
-            />
-          </div>
-          <div className="min-w-0">
-            <span className="font-semibold text-sm tracking-tight text-foreground block leading-none">
-              Avencia
-            </span>
-            <span className="text-[11px] text-muted-foreground block leading-tight mt-0.5">
-              Fragrance Retail OS
-            </span>
-          </div>
+          <Image
+            src="/logo/avencia-lockup-ivory.png"
+            alt="Avencia"
+            width={132}
+            height={40}
+            className="h-9 w-auto object-contain"
+            priority
+          />
         </Link>
       </div>
 
       {/* Navigation Sections */}
-      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto custom-scrollbar">
+      <nav className="flex-1 px-3 py-3 space-y-5 overflow-y-auto custom-scrollbar">
         {SIDEBAR_GROUPS.map((group) => (
           <div key={group.label} className="space-y-1">
-            <div className="px-2.5 text-[11px] font-medium text-muted-foreground/80">
+            <div className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[#F3EBDD]/45">
               {group.label}
             </div>
             <div className="space-y-0.5">
@@ -155,28 +145,28 @@ export function DesktopSidebar() {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      "flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors",
+                      "flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all",
                       isActive
-                        ? "bg-secondary text-foreground font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-secondary/60 font-normal"
+                        ? "bg-[#5A2A3D] text-[#F3EBDD] font-semibold shadow-sm"
+                        : "text-[#F3EBDD]/70 hover:text-[#F3EBDD] hover:bg-[#5A2A3D]/50 font-medium"
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Icon
                         className={cn(
                           "w-4 h-4 flex-shrink-0",
-                          isActive ? "text-foreground" : "text-muted-foreground"
+                          isActive ? "text-[#B69A65]" : "text-[#F3EBDD]/65"
                         )}
                       />
                       <span className="truncate">{item.name}</span>
                     </div>
 
                     {isSales && pendingCancellations > 0 ? (
-                      <span className="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-amber-500 text-black animate-pulse">
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-[#B69A65] text-[#2F131E] animate-pulse">
                         {pendingCancellations}
                       </span>
                     ) : item.badge ? (
-                      <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-secondary text-muted-foreground border border-border">
+                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[#2F131E] text-[#F3EBDD]/80">
                         {item.badge}
                       </span>
                     ) : null}
@@ -188,29 +178,25 @@ export function DesktopSidebar() {
         ))}
       </nav>
 
-      {/* Footer Profile Link */}
-      <div className="p-3 border-t border-border">
-        <Link
-          href="/profile"
-          className={cn(
-            "flex items-center gap-2.5 p-2 rounded-md transition-colors",
-            pathname === "/profile"
-              ? "bg-secondary text-foreground font-semibold"
-              : "hover:bg-secondary/60 text-muted-foreground hover:text-foreground"
-          )}
-        >
-          <div className="w-7 h-7 rounded-md bg-secondary border border-border flex items-center justify-center flex-shrink-0 text-xs font-semibold text-foreground">
-            A
+      {/* Bottom Featured Avencia AI Card (Reference Layout) */}
+      <div className="p-3.5">
+        <div className="rounded-2xl bg-[#2F131E] border border-[#F3EBDD]/10 p-3.5 space-y-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[#B69A65]/15 flex items-center justify-center text-[#B69A65]">
+            <Sparkles className="w-4 h-4" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-foreground truncate leading-tight">
-              Avencia Perfumes
-            </div>
-            <div className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5">
-              Business Account
-            </div>
+          <div>
+            <div className="text-xs font-bold text-[#F3EBDD]">Avencia AI Copilot</div>
+            <p className="text-[11px] text-[#F3EBDD]/65 leading-snug mt-0.5">
+              Ask live questions on revenue, stock, and supplier balances.
+            </p>
           </div>
-        </Link>
+          <Link
+            href="/ai"
+            className="block w-full text-center py-2 rounded-xl bg-[#B69A65] hover:bg-[#C3A876] text-[#2F131E] text-xs font-bold transition-colors"
+          >
+            Open Copilot →
+          </Link>
+        </div>
       </div>
     </aside>
   );

@@ -249,7 +249,7 @@ export function WeeklyCollectionsSection() {
                 Cash: {formatCurrency(report?.paymentMethodBreakdown.cash ?? 0)}
               </span>
               <span className="inline-flex items-center gap-1 text-[11px] bg-muted/40 px-1.5 py-0.5 rounded">
-                <Smartphone className="w-3 h-3 text-amber-500" />
+                <Smartphone className="w-3 h-3 text-[#B69A65]" />
                 MoMo: {formatCurrency(report?.paymentMethodBreakdown.mobileMoney ?? 0)}
               </span>
             </div>
@@ -310,7 +310,7 @@ export function WeeklyCollectionsSection() {
             </div>
             <div
               className={`text-xl sm:text-2xl font-black mt-1 tracking-tight ${
-                (report?.metrics.awaitingDeposit ?? 0) > 0 ? "text-amber-500" : "text-foreground"
+                (report?.metrics.awaitingDeposit ?? 0) > 0 ? "text-[#7A6234] dark:text-[#D8C49B]" : "text-foreground"
               }`}
             >
               <Money amount={report?.metrics.awaitingDeposit ?? 0} />
@@ -391,7 +391,7 @@ export function WeeklyCollectionsSection() {
                     </td>
                     <td className="py-3 px-3 text-right font-bold">
                       {row.awaitingDeposit > 0 ? (
-                        <span className="text-amber-500">
+                        <span className="text-[#7A6234] dark:text-[#D8C49B]">
                           <Money amount={row.awaitingDeposit} />
                         </span>
                       ) : (
@@ -406,7 +406,7 @@ export function WeeklyCollectionsSection() {
                           </span>
                         )}
                         {row.momoAmount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] font-medium">
                             MoMo: {formatCurrency(row.momoAmount)}
                           </span>
                         )}
@@ -472,7 +472,7 @@ export function WeeklyCollectionsSection() {
                   </div>
                   <div className="text-[11px] mt-0.5">
                     {w.awaitingDeposit > 0 ? (
-                      <span className="text-amber-500 font-medium">
+                      <span className="text-[#7A6234] dark:text-[#D8C49B] font-medium">
                         {formatCurrency(w.awaitingDeposit)} awaiting
                       </span>
                     ) : (
@@ -519,7 +519,7 @@ export function WeeklyCollectionsSection() {
                   </div>
                   <div className="text-[11px] mt-0.5">
                     {m.awaitingDeposit > 0 ? (
-                      <span className="text-amber-500 font-medium">
+                      <span className="text-[#7A6234] dark:text-[#D8C49B] font-medium">
                         {formatCurrency(m.awaitingDeposit)} awaiting
                       </span>
                     ) : (
@@ -685,7 +685,7 @@ export function WeeklyCollectionsSection() {
                 Deposit Full Outstanding ({formatCurrency(allTimePool)})
               </button>
             ) : (
-              <p className="text-[11px] text-amber-500">
+              <p className="text-[11px] text-[#7A6234] dark:text-[#D8C49B]">
                 All collections are currently deposited. No unallocated funds available.
               </p>
             )}

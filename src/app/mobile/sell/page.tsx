@@ -509,7 +509,7 @@ function MobileSellContent() {
 
       {/* Online-Authoritative Connection Banner when Offline */}
       {!isOnline && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-start gap-2.5">
+        <div className="p-3 rounded-2xl bg-[#B69A65]/15 border border-[#B69A65]/30 text-[#7A6234] dark:text-[#D8C49B] text-xs flex items-start gap-2.5">
           <CloudOff className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
             <p className="font-bold text-foreground">No Internet Connection — Draft Preserved</p>
@@ -564,8 +564,8 @@ function MobileSellContent() {
                       p.stockLevel <= 0
                         ? "bg-red-500/10 text-red-400"
                         : p.stockLevel <= (p.lowStockAlert || 5)
-                        ? "bg-amber-500/10 text-amber-400"
-                        : "bg-emerald-500/10 text-emerald-400"
+                        ? "bg-warning/10 text-warning"
+                        : "bg-emerald-500/10 text-emerald-500"
                     }`}
                   >
                     {p.stockLevel <= 0 ? "Out of stock" : `${p.stockLevel} in stock`}
@@ -809,7 +809,7 @@ function MobileSellContent() {
             onClick={() => setPaymentType("PARTIAL")}
             className={`py-2 px-1 text-center rounded-xl text-xs font-bold border transition-all active:scale-95 ${
               paymentType === "PARTIAL"
-                ? "bg-amber-500 text-zinc-950 border-amber-500"
+                ? "bg-[#B69A65] text-[#2F131E] border-[#B69A65]"
                 : "bg-card border-border text-muted-foreground"
             }`}
           >
@@ -831,7 +831,7 @@ function MobileSellContent() {
 
         {/* If Partial Payment: Enter Amount Paid */}
         {paymentType === "PARTIAL" && (
-          <div className="p-3 rounded-xl bg-card border border-amber-500/30 space-y-2">
+          <div className="p-3 rounded-xl bg-card border border-[#B69A65]/40 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-foreground">Amount Paid Now:</span>
               <span className="text-muted-foreground font-semibold">Total: GH₵{totalAmount.toFixed(2)}</span>

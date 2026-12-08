@@ -11,6 +11,7 @@ import {
   SearchField,
   Sheet,
   Card,
+  MetricCard,
   Badge,
   Money,
 } from "@/components/ui";
@@ -193,50 +194,39 @@ export default function InventoryPage() {
         </Button>
       </div>
 
-      {/* Summary Metrics Bar */}
-      <Card className="p-0 overflow-hidden">
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Total Stock Units
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
-              {summary?.totalUnitsInStock || 0}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Physical bottles on hand</div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Wholesale Valuation
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={summary?.totalStockCostValue || 0} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Total inventory cost</div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Potential Revenue
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={summary?.totalStockPotentialRevenue || 0} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">At retail list price</div>
-          </div>
-
-          <div className="p-4 sm:p-5 bg-muted/20">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Low Stock Alerts
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-warning mt-1 tabular-nums tracking-tight">
-              {summary?.lowStockCount || 0}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Below alert threshold</div>
-          </div>
-        </div>
-      </Card>
+      {/* Summary Metrics Grid */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          variant="hero"
+          label="Total Stock Units"
+          value={summary?.totalUnitsInStock || 0}
+          description="Physical bottles on hand"
+          icon={Boxes}
+          sparkline={[45, 52, 48, 60, 56, Math.max(10, summary?.totalUnitsInStock || 1)]}
+        />
+        <MetricCard
+          label="Wholesale Valuation"
+          value={formatCurrency(summary?.totalStockCostValue || 0)}
+          description="Total inventory cost"
+          icon={DollarSign}
+          sparkline={[30, 42, 38, 55, 64, 70]}
+        />
+        <MetricCard
+          label="Potential Revenue"
+          value={formatCurrency(summary?.totalStockPotentialRevenue || 0)}
+          description="At retail list price"
+          icon={TrendingUp}
+          sparkline={[40, 55, 50, 72, 84, 92]}
+        />
+        <MetricCard
+          label="Low Stock Alerts"
+          value={summary?.lowStockCount || 0}
+          description="Below alert threshold"
+          icon={AlertTriangle}
+          variant={summary?.lowStockCount ? "amber" : "default"}
+          sparkline={[5, 4, 6, 3, 2, Math.max(1, summary?.lowStockCount || 1)]}
+        />
+      </div>
 
       {/* Filter Toolbar */}
       <Card className="p-3">
@@ -249,13 +239,13 @@ export default function InventoryPage() {
             />
           </div>
 
-          <div className="inline-flex p-0.5 bg-muted rounded-md border border-border self-start sm:self-auto overflow-x-auto">
+          <div className="inline-flex p-1 bg-muted rounded-full border border-border self-start sm:self-auto overflow-x-auto">
             <button
               type="button"
               onClick={() => setActiveTab("ALL")}
-              className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
                 activeTab === "ALL"
-                  ? "bg-card text-foreground shadow-sm"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -264,9 +254,9 @@ export default function InventoryPage() {
             <button
               type="button"
               onClick={() => setActiveTab("LOW_STOCK")}
-              className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
                 activeTab === "LOW_STOCK"
-                  ? "bg-card text-warning shadow-sm"
+                  ? "bg-warning text-white shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -275,9 +265,9 @@ export default function InventoryPage() {
             <button
               type="button"
               onClick={() => setActiveTab("OUT_OF_STOCK")}
-              className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
                 activeTab === "OUT_OF_STOCK"
-                  ? "bg-card text-destructive shadow-sm"
+                  ? "bg-destructive text-white shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -286,9 +276,9 @@ export default function InventoryPage() {
             <button
               type="button"
               onClick={() => setActiveTab("LEDGER")}
-              className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
                 activeTab === "LEDGER"
-                  ? "bg-card text-primary shadow-sm"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >

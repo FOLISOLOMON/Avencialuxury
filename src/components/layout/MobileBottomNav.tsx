@@ -52,7 +52,7 @@ export function MobileBottomNav() {
     <>
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-border px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] select-none"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#451E2D] text-[#F3EBDD] border-t border-[#5A2A3D] px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] select-none shadow-floating"
       >
         <div className="grid grid-cols-5 items-center max-w-md mx-auto h-14">
           {navItems.map((item) => {
@@ -64,16 +64,16 @@ export function MobileBottomNav() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative flex flex-col items-center justify-center h-full min-h-[44px] rounded-md transition-colors",
+                  "relative flex flex-col items-center justify-center h-full min-h-[44px] rounded-xl transition-colors",
                   isActive
-                    ? "text-primary font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "text-[#B69A65] font-semibold"
+                    : "text-[#F3EBDD]/70 hover:text-[#F3EBDD]"
                 )}
               >
                 <div className="relative">
                   <Icon className="w-5 h-5" />
                   {item.hasBadge && (
-                    <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse border border-card" />
+                    <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#B69A65] animate-pulse border border-[#451E2D]" />
                   )}
                 </div>
                 <span className="text-[11px] tracking-tight mt-0.5 leading-none">

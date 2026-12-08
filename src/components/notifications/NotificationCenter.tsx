@@ -249,7 +249,7 @@ export function NotificationCenter({
                   <div className="flex items-center gap-1.5">
                     <h4 className="font-bold text-xs text-[#171717] dark:text-[#F5F5F5] truncate">{n.title}</h4>
                     {!n.isRead && (
-                      <span className="w-2 h-2 rounded-full bg-gold-500 flex-shrink-0" />
+                      <span className="w-2 h-2 rounded-full bg-[#B69A65] flex-shrink-0" />
                     )}
                   </div>
                   <span className="text-[10px] text-[#737373] dark:text-[#A3A3A3] font-semibold whitespace-nowrap">

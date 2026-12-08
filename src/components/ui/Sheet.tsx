@@ -83,7 +83,7 @@ export function Sheet({
         className={cn(
           // Mobile: slide up bottom sheet
           "relative w-full max-h-[92vh] max-h-[92dvh] bg-card text-foreground",
-          "rounded-t-lg md:rounded-lg border-t md:border border-border shadow-lg",
+          "rounded-t-2xl md:rounded-2xl border-t md:border border-border shadow-floating",
           "flex flex-col overflow-hidden animate-slide-up z-10",
           // Desktop: centered floating dialog
           sizeClasses[size],
