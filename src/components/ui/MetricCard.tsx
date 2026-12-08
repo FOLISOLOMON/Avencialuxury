@@ -25,35 +25,6 @@ export interface MetricCardProps {
   onClick?: () => void;
 }
 
-function CardSparkline({ data, isHero }: { data: number[]; isHero: boolean }) {
-  const pts = data.length >= 2 ? data : [12, 19, 15, 25, 21, 32];
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const range = max - min || 1;
-  const w = 68;
-  const h = 30;
-  const coords = pts.map((v, i) => ({
-    x: (i / (pts.length - 1)) * w,
-    y: h - 3 - ((v - min) / range) * (h - 6),
-  }));
-
-  let d = `M ${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
-  for (let i = 1; i < coords.length; i++) {
-    const prev = coords[i - 1];
-    const curr = coords[i];
-    const cx = ((prev.x + curr.x) / 2).toFixed(1);
-    d += ` C ${cx},${prev.y.toFixed(1)} ${cx},${curr.y.toFixed(1)} ${curr.x.toFixed(1)},${curr.y.toFixed(1)}`;
-  }
-
-  const stroke = isHero ? "#FAFAFA" : "currentColor";
-
-  return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className={cn("overflow-visible shrink-0", !isHero && "text-foreground/70")}>
-      <path d={d} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function MetricCard({
   label,
   value,
@@ -62,7 +33,6 @@ export function MetricCard({
   description,
   variant = "default",
   href,
-  sparkline,
   className,
   onClick,
 }: MetricCardProps) {
@@ -142,19 +112,16 @@ export function MetricCard({
         ) : null}
       </div>
 
-      {/* Middle Value + Sparkline */}
-      <div className="flex items-end justify-between gap-2">
+      {/* Middle Value */}
+      <div className="flex items-end justify-between">
         <div
           className={cn(
-            "text-xl sm:text-2xl font-semibold tracking-[-0.025em] tabular-nums leading-tight truncate",
+            "w-full text-xl sm:text-2xl font-semibold tracking-[-0.025em] tabular-nums leading-tight",
             isHero ? "text-white" : "text-foreground"
           )}
         >
           {value}
         </div>
-        {sparkline && sparkline.length > 0 && (
-          <CardSparkline data={sparkline} isHero={isHero} />
-        )}
       </div>
 
       {/* Bottom Meta Row */}
