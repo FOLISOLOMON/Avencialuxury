@@ -217,7 +217,7 @@ export default function AccountingPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
             <BookOpen className="w-6 h-6 text-primary" />
             <span>Accounting, GL & Cutover</span>
           </h1>
@@ -338,7 +338,7 @@ export default function AccountingPage() {
                       <td className="p-3 text-muted-foreground">{a.category}</td>
                       <td className="p-3 text-right">{formatCurrency(a.totalDebit)}</td>
                       <td className="p-3 text-right">{formatCurrency(a.totalCredit)}</td>
-                      <td className="p-3 text-right font-black">{formatCurrency(a.netBalance)}</td>
+                      <td className="p-3 text-right font-semibold">{formatCurrency(a.netBalance)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -382,7 +382,7 @@ export default function AccountingPage() {
                   {/* INCOME STATEMENT (P&L) */}
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h3 className="font-black text-sm text-foreground">Income Statement (P&amp;L)</h3>
+                      <h3 className="font-semibold text-sm text-foreground">Income Statement (P&amp;L)</h3>
                       <Badge variant={statements.incomeStatement.netIncome >= 0 ? "success" : "destructive"}>
                         Net Income: {formatCurrency(statements.incomeStatement.netIncome)}
                       </Badge>
@@ -421,7 +421,7 @@ export default function AccountingPage() {
                           <span className="font-mono">{formatCurrency(l.amount)}</span>
                         </div>
                       ))}
-                      <div className="flex justify-between font-black text-sm text-foreground pt-2 border-t border-border">
+                      <div className="flex justify-between font-semibold text-sm text-foreground pt-2 border-t border-border">
                         <span>Net Income</span>
                         <span>{formatCurrency(statements.incomeStatement.netIncome)}</span>
                       </div>
@@ -431,7 +431,7 @@ export default function AccountingPage() {
                   {/* BALANCE SHEET */}
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-border pb-2">
-                      <h3 className="font-black text-sm text-foreground">Balance Sheet</h3>
+                      <h3 className="font-semibold text-sm text-foreground">Balance Sheet</h3>
                       <Badge variant={statements.balanceSheet.isBalanced ? "success" : "destructive"}>
                         {statements.balanceSheet.isBalanced
                           ? "BALANCED"
@@ -476,7 +476,7 @@ export default function AccountingPage() {
                         <span>Current &amp; Retained Net Income</span>
                         <span className="font-mono">{formatCurrency(statements.balanceSheet.cumulativeNetIncome)}</span>
                       </div>
-                      <div className="flex justify-between font-black text-sm text-foreground pt-2 border-t border-border">
+                      <div className="flex justify-between font-semibold text-sm text-foreground pt-2 border-t border-border">
                         <span>Total Liabilities &amp; Equity</span>
                         <span>{formatCurrency(statements.balanceSheet.totalLiabilitiesAndEquity)}</span>
                       </div>
@@ -496,7 +496,7 @@ export default function AccountingPage() {
                   <Card key={j.id} className="p-4 space-y-2 text-xs">
                     <div className="flex items-center justify-between">
                       <div>
-                        <span className="font-black text-foreground">{j.transactionNumber}</span>
+                        <span className="font-semibold text-foreground">{j.transactionNumber}</span>
                         {" · "}
                         <span className="text-muted-foreground">{j.description}</span>
                       </div>
@@ -534,7 +534,7 @@ export default function AccountingPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="font-black text-foreground">{formatCurrency(b.totalInvestment)}</div>
+                    <div className="font-semibold text-foreground">{formatCurrency(b.totalInvestment)}</div>
                     <div className="text-muted-foreground">
                       Purchase: {formatCurrency(b.purchaseCost)} · Addl: {formatCurrency(b.additionalCosts)}
                     </div>

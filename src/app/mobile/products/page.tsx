@@ -175,7 +175,7 @@ export default function MobileProductsPage() {
                   </p>
 
                   <div className="flex items-center gap-2 mt-2">
-                    <span className="text-sm font-black text-primary">
+                    <span className="text-sm font-semibold text-primary">
                       GH₵{p.sellingPrice.toFixed(2)}
                     </span>
 

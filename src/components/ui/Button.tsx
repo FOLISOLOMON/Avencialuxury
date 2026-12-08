@@ -32,13 +32,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      "inline-flex items-center justify-center font-medium transition-all duration-150 select-none disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-1 ring-offset-background";
+      "inline-flex items-center justify-center whitespace-nowrap shrink-0 font-medium transition-all duration-150 select-none disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-1 ring-offset-background";
 
     const variantStyles: Record<ButtonVariant, string> = {
       primary:
-        "bg-primary text-primary-foreground hover:opacity-90 shadow-xs font-semibold",
+        "bg-primary text-primary-foreground hover:opacity-90 shadow-subtle font-semibold",
       gold:
-        "bg-primary text-primary-foreground hover:opacity-90 shadow-xs font-semibold",
+        "bg-primary text-primary-foreground hover:opacity-90 shadow-subtle font-semibold",
       secondary:
         "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border font-medium",
       outline:
@@ -46,13 +46,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ghost:
         "text-foreground hover:bg-secondary hover:text-foreground font-medium",
       destructive:
-        "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-xs font-semibold",
+        "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-subtle font-semibold",
     };
 
     const sizeStyles: Record<ButtonSize, string> = {
-      sm: "h-8 px-3.5 text-xs rounded-full gap-1.5",
-      md: "h-10 px-4.5 text-sm rounded-full gap-2",
-      lg: "h-11 sm:h-12 px-5 text-sm sm:text-base rounded-full gap-2.5 font-semibold",
+      sm: "h-8 px-4 text-xs rounded-full gap-1.5",
+      md: "h-10 px-5 text-sm rounded-full gap-2",
+      lg: "h-11 sm:h-12 px-6 text-sm sm:text-base rounded-full gap-2.5 font-semibold",
       icon: "h-10 w-10 p-0 rounded-full shrink-0",
     };
 

@@ -182,7 +182,7 @@ export default function SuppliersPage() {
       {/* Header & Add Supplier Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Suppliers & Fragrance Houses
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -426,7 +426,7 @@ export default function SuppliersPage() {
             <Button
               type="submit"
               variant="primary"
-              className="flex-1 font-black"
+              className="flex-1 font-semibold"
               isLoading={submitting}
             >
               {editingSupplier ? "Update Supplier" : "Save Supplier"}
@@ -447,7 +447,7 @@ export default function SuppliersPage() {
             <div className="p-3 rounded-2xl bg-muted/40 border border-border space-y-2">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Total Capital Disbursed</span>
-                <span className="font-black text-foreground">
+                <span className="font-semibold text-foreground">
                   {formatCurrency(selectedSupplier.totalInvestment)}
                 </span>
               </div>
@@ -475,7 +475,7 @@ export default function SuppliersPage() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-black text-foreground">
+                        <div className="font-semibold text-foreground">
                           {formatCurrency(b.totalInvestment)}
                         </div>
                         <Badge variant={b.status === "COMPLETED" ? "secondary" : "success"}>

@@ -189,7 +189,7 @@ export function DonutChart({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
           <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">{totalLabel}</span>
-          <span className="text-xs font-black font-display text-foreground tabular-nums">
+          <span className="text-xs font-semibold font-display text-foreground tabular-nums">
             {formatCurrency(total, currency)}
           </span>
         </div>

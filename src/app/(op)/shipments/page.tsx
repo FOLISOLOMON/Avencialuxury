@@ -369,7 +369,7 @@ export default function ShipmentsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
             <Ship className="w-6 h-6 text-primary" />
             <span>Inbound Shipments & Receipts</span>
           </h1>
@@ -434,7 +434,7 @@ export default function ShipmentsPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-black text-foreground text-sm">{s.shipmentNumber}</span>
+                    <span className="font-semibold text-foreground text-sm">{s.shipmentNumber}</span>
                     <Badge variant={STATUS_BADGE[s.status] || "secondary"}>{s.status}</Badge>
                   </div>
                   <div className="text-xs text-muted-foreground">

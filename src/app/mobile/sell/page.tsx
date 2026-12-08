@@ -621,7 +621,7 @@ function MobileSellContent() {
                     <Minus className="w-3.5 h-3.5" />
                   </button>
 
-                  <span className="text-xs font-black w-4 text-center">{item.quantity}</span>
+                  <span className="text-xs font-semibold w-4 text-center">{item.quantity}</span>
 
                   <button
                     type="button"
@@ -986,7 +986,7 @@ function MobileSellContent() {
                 GH₵{subtotal.toFixed(2)}
               </span>
             )}
-            <span className="text-base font-extrabold tracking-tight">GH₵{totalAmount.toFixed(2)}</span>
+            <span className="text-base font-semibold tracking-tight">GH₵{totalAmount.toFixed(2)}</span>
           </div>
         </Button>
       </div>

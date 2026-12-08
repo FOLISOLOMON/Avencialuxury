@@ -327,7 +327,7 @@ export function AuditLogCard() {
                       )}
                       {log.user?.role && (
                         <span
-                          className={`text-[9px] font-black px-1.5 py-0.2 rounded uppercase ${
+                          className={`text-[9px] font-semibold px-1.5 py-0.2 rounded uppercase ${
                             log.user.role === "OWNER"
                               ? "bg-primary text-primary-foreground border border-border"
                               : "bg-secondary text-foreground border border-border"

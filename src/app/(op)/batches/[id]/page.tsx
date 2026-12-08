@@ -364,7 +364,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             <span>All Shipments</span>
           </Link>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
               <Truck className="w-6 h-6 text-primary" />
               <span>{batch.reference}</span>
             </h1>
@@ -618,7 +618,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             <Button
               type="submit"
               variant="primary"
-              className="flex-1 font-black"
+              className="flex-1 font-semibold"
               isLoading={costSubmitting}
             >
               Save Changes
@@ -755,7 +755,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                     <Button
                       type="submit"
                       variant="primary"
-                      className="flex-1 font-black"
+                      className="flex-1 font-semibold"
                       isLoading={addItemSubmitting}
                     >
                       Add to Batch
@@ -838,7 +838,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 <Button
                   type="submit"
                   variant="primary"
-                  className="flex-1 font-black"
+                  className="flex-1 font-semibold"
                   isLoading={addItemSubmitting}
                 >
                   Create & Add

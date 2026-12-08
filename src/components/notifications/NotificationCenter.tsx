@@ -259,7 +259,7 @@ export function NotificationCenter({
                 <p className="text-xs text-[#525252] dark:text-[#D4D4D4] leading-snug line-clamp-2">{n.message}</p>
 
                 {n.actionLabel && (
-                  <div className="pt-1 flex items-center gap-1 text-[11px] font-extrabold text-gold-600 dark:text-gold-400 hover:text-gold-700">
+                  <div className="pt-1 flex items-center gap-1 text-[11px] font-semibold text-gold-600 dark:text-gold-400 hover:text-gold-700">
                     <span>{n.actionLabel}</span>
                     <ChevronRight className="w-3 h-3" />
                   </div>

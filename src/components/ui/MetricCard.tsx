@@ -146,7 +146,7 @@ export function MetricCard({
       <div className="flex items-end justify-between gap-2">
         <div
           className={cn(
-            "text-2xl sm:text-[26px] font-bold tracking-tight tabular-nums leading-tight truncate",
+            "text-xl sm:text-2xl font-semibold tracking-[-0.025em] tabular-nums leading-tight truncate",
             isHero ? "text-white" : "text-foreground"
           )}
         >

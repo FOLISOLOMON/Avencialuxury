@@ -273,7 +273,7 @@ export function RecordPaymentModal({
               <span className="text-[10px] font-bold uppercase tracking-wider text-destructive block">
                 Current Outstanding Debt
               </span>
-              <span className="text-xl font-black text-destructive">
+              <span className="text-xl font-semibold text-destructive">
                 GH₵{currentDebt.toFixed(2)}
               </span>
             </div>

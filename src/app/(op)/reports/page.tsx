@@ -251,7 +251,7 @@ export default function ReportsPage() {
       {/* Header & Print Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Executive Financial & Sales Reports
           </h1>
           <p className="text-sm text-muted-foreground">

@@ -176,7 +176,7 @@ export default function InventoryPage() {
       {/* Header & Adjust Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Inventory & Stock Auditing
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -580,7 +580,7 @@ export default function InventoryPage() {
             <Button
               type="submit"
               variant="primary"
-              className="flex-1 font-black"
+              className="flex-1 font-semibold"
               isLoading={adjustSubmitting}
             >
               Apply Adjustment

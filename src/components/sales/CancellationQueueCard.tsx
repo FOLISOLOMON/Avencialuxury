@@ -147,7 +147,7 @@ export function CancellationQueueCard({ onProcessed, compact = false }: Cancella
             <AlertOctagon className="w-4 h-4 text-warning animate-pulse" />
             Worker Sale Cancellation Requests
             {requests.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-warning text-warning-foreground text-[11px] font-black">
+              <span className="px-2 py-0.5 rounded-full bg-warning text-warning-foreground text-[11px] font-semibold">
                 {requests.length} pending
               </span>
             )}

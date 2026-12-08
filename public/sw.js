@@ -1,4 +1,4 @@
-const CACHE_NAME = "avencia-mobile-v3";
+const CACHE_NAME = "avencia-mobile-v4";
 const SHELL_ASSETS = [
   "/mobile",
   "/mobile/sell",

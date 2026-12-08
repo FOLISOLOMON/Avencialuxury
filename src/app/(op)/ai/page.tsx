@@ -451,7 +451,7 @@ export default function AskAvenciaPage() {
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-foreground">Ask Avencia</h1>
+            <h1 className="text-lg font-semibold text-foreground">Ask Avencia</h1>
             <p className="text-xs text-muted-foreground">AI Intelligence & Business Analyst</p>
           </div>
         </div>

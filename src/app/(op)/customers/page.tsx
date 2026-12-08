@@ -418,7 +418,7 @@ function CustomersContent() {
       {/* Page Title & Add Customer Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Customer Directory & Credit
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -789,7 +789,7 @@ function CustomersContent() {
               <span className="text-muted-foreground">Client Name:</span>
               <span className="font-bold">{debtCustomer?.name}</span>
             </div>
-            <div className="flex justify-between text-sm font-black pt-1 border-t border-border">
+            <div className="flex justify-between text-sm font-semibold pt-1 border-t border-border">
               <span>Total Outstanding Debt:</span>
               <span className="text-warning">
                 {debtCustomer && formatCurrency(debtCustomer.totalOutstandingDebt || 0)}

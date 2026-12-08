@@ -45,7 +45,7 @@ export function PageHeader({
             </div>
           )}
           {title && (
-            <h2 className="text-lg md:text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
+            <h2 className="text-lg md:text-xl font-semibold text-foreground tracking-[-0.025em] flex items-center gap-2">
               {title}
               {badge}
             </h2>

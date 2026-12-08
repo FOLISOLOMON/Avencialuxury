@@ -240,7 +240,7 @@ export function WeeklyCollectionsSection() {
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
               Total Collected
             </span>
-            <div className="text-xl sm:text-2xl font-black text-foreground mt-1 tracking-tight">
+            <div className="text-xl sm:text-2xl font-semibold text-foreground mt-1 tracking-tight">
               <Money amount={report?.metrics.totalCollected ?? 0} />
             </div>
             <div className="text-xs text-muted-foreground mt-1.5 flex flex-wrap gap-2 items-center">
@@ -260,7 +260,7 @@ export function WeeklyCollectionsSection() {
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
               Total Deposited
             </span>
-            <div className="text-xl sm:text-2xl font-black text-primary mt-1 tracking-tight">
+            <div className="text-xl sm:text-2xl font-semibold text-primary mt-1 tracking-tight">
               <Money
                 amount={Math.max(
                   report?.metrics.totalDeposited ?? 0,
@@ -309,7 +309,7 @@ export function WeeklyCollectionsSection() {
               )}
             </div>
             <div
-              className={`text-xl sm:text-2xl font-black mt-1 tracking-tight ${
+              className={`text-xl sm:text-2xl font-semibold mt-1 tracking-tight ${
                 (report?.metrics.awaitingDeposit ?? 0) > 0 ? "text-warning" : "text-foreground"
               }`}
             >
@@ -330,7 +330,7 @@ export function WeeklyCollectionsSection() {
                 <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
               </div>
             </div>
-            <div className="text-xl sm:text-2xl font-black text-foreground mt-1 tracking-tight">
+            <div className="text-xl sm:text-2xl font-semibold text-foreground mt-1 tracking-tight">
               <Money amount={report?.metrics.allTimeUnallocatedPool ?? 0} />
             </div>
             <div className="text-xs text-muted-foreground mt-1.5">

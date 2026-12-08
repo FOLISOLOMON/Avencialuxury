@@ -25,11 +25,11 @@ export function Money({
   const isNegative = num < 0;
 
   const sizeClasses = {
-    sm: "text-xs font-semibold",
-    md: "text-sm font-bold",
-    lg: "text-base font-extrabold font-display tracking-tight",
-    xl: "text-xl sm:text-2xl font-black font-display tracking-tight",
-    hero: "text-2xl sm:text-4xl font-black font-display tracking-tight",
+    sm: "text-xs font-medium",
+    md: "text-sm font-semibold",
+    lg: "text-base font-semibold tracking-tight",
+    xl: "text-xl sm:text-2xl font-semibold tracking-[-0.025em]",
+    hero: "text-2xl sm:text-3xl font-semibold tracking-[-0.03em]",
   };
 
   const colorClass = colored

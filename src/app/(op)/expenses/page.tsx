@@ -308,7 +308,7 @@ export default function ExpensesPage() {
       {/* Header with Title & Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Operating Expenses & Overhead
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -548,7 +548,7 @@ export default function ExpensesPage() {
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
             required
-            className="text-lg font-black"
+            className="text-lg font-semibold"
           />
 
           <Select
@@ -650,7 +650,7 @@ export default function ExpensesPage() {
                 value={editAmount}
                 onChange={(e) => setEditAmount(e.target.value)}
                 required
-                className="text-lg font-black"
+                className="text-lg font-semibold"
               />
 
               <Select

@@ -435,7 +435,7 @@ export default function SupplierInvoicesPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2">
             <FileText className="w-6 h-6 text-primary" />
             <span>Supplier Invoices & AP Payments</span>
           </h1>
@@ -501,7 +501,7 @@ export default function SupplierInvoicesPage() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-black text-sm text-foreground">{inv.invoiceNumber}</span>
+                        <span className="font-semibold text-sm text-foreground">{inv.invoiceNumber}</span>
                         <Badge variant={INV_BADGE[inv.status] || "secondary"}>{inv.status}</Badge>
                       </div>
                       <div className="text-xs text-muted-foreground">
@@ -510,7 +510,7 @@ export default function SupplierInvoicesPage() {
                     </div>
                     <div className="flex items-center gap-3 text-xs">
                       <div className="text-right">
-                        <div className="font-black text-foreground">{formatCurrency(inv.totalAmount)}</div>
+                        <div className="font-semibold text-foreground">{formatCurrency(inv.totalAmount)}</div>
                         <div className="text-muted-foreground">Balance: {formatCurrency(balance)}</div>
                       </div>
                       {(inv.status === "DRAFT" || inv.status === "HELD") && (
@@ -561,7 +561,7 @@ export default function SupplierInvoicesPage() {
               <Card key={p.id} className="p-4 flex items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-black text-sm text-foreground">{p.paymentReference}</span>
+                    <span className="font-semibold text-sm text-foreground">{p.paymentReference}</span>
                     <Badge variant={p.status === "POSTED" ? "success" : "destructive"}>{p.status}</Badge>
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -570,7 +570,7 @@ export default function SupplierInvoicesPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-black text-sm text-foreground">{formatCurrency(p.totalAmount)}</span>
+                  <span className="font-semibold text-sm text-foreground">{formatCurrency(p.totalAmount)}</span>
                   {p.status === "POSTED" && (
                     <Button
                       size="sm"
@@ -598,7 +598,7 @@ export default function SupplierInvoicesPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-black text-sm text-foreground">{c.creditNumber}</span>
+                      <span className="font-semibold text-sm text-foreground">{c.creditNumber}</span>
                       <Badge variant={INV_BADGE[c.status] || "secondary"}>{c.status}</Badge>
                     </div>
                     <div className="text-xs text-muted-foreground">
@@ -607,7 +607,7 @@ export default function SupplierInvoicesPage() {
                   </div>
                   <div className="flex items-center gap-2 text-xs flex-wrap">
                     <div className="text-right mr-2">
-                      <div className="font-black text-foreground">{formatCurrency(c.totalAmount)}</div>
+                      <div className="font-semibold text-foreground">{formatCurrency(c.totalAmount)}</div>
                       <div className="text-muted-foreground">Remaining: {formatCurrency(remaining)}</div>
                     </div>
                     {c.status === "DRAFT" && (

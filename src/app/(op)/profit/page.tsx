@@ -205,7 +205,7 @@ export default function ProfitPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-black tracking-tight text-foreground">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               Cash-Backed Profit Allocation
             </h1>
             <Badge variant="outline" className="text-emerald-500 border-emerald-500/30 bg-emerald-500/10">
@@ -560,7 +560,7 @@ export default function ProfitPage() {
               }}
               placeholder="0.00"
               required
-              className="text-lg font-black"
+              className="text-lg font-semibold"
             />
           </div>
 
@@ -636,7 +636,7 @@ export default function ProfitPage() {
             <Button
               type="submit"
               variant="primary"
-              className="flex-1 font-black"
+              className="flex-1 font-semibold"
               isLoading={submitting}
               disabled={!confirmed || numericAmount <= 0 || numericAmount > eligibleCashProfit}
             >

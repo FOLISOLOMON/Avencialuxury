@@ -305,7 +305,7 @@ export default function ProfilePage() {
             />
 
             <div className="pt-2 flex justify-end">
-              <Button type="submit" variant="primary" className="font-black" isLoading={busSubmitting}>
+              <Button type="submit" variant="primary" className="font-semibold" isLoading={busSubmitting}>
                 Save Business Info
               </Button>
             </div>
@@ -352,7 +352,7 @@ export default function ProfilePage() {
             />
 
             <div className="pt-2 flex justify-end">
-              <Button type="submit" variant="primary" className="font-black" isLoading={ownerSubmitting}>
+              <Button type="submit" variant="primary" className="font-semibold" isLoading={ownerSubmitting}>
                 Update Account
               </Button>
             </div>

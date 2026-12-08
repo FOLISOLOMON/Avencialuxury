@@ -293,7 +293,7 @@ export default function MobileSalesPage() {
 
               <div className="flex items-center gap-2">
                 <div className="text-right">
-                  <p className="text-sm font-black text-foreground">
+                  <p className="text-sm font-semibold text-foreground">
                     GH₵{sale.totalAmount.toFixed(2)}
                   </p>
                 </div>
@@ -321,7 +321,7 @@ export default function MobileSalesPage() {
                     <Clock className="w-4 h-4 shrink-0" />
                     <span>Cancellation Request Sent</span>
                   </div>
-                  <span className="text-[10px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded-full bg-warning/20 border border-warning/40">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded-full bg-warning/20 border border-warning/40">
                     Awaiting Owner Review
                   </span>
                 </div>

@@ -576,7 +576,7 @@ export default function SalesPage() {
       {/* Top Segmented Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Sales & POS Register
           </h1>
           <p className="text-sm text-muted-foreground">
@@ -598,7 +598,7 @@ export default function SalesPage() {
             <Store className="w-4 h-4 text-primary" />
             <span>POS Register</span>
             {cart.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
+              <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold flex items-center justify-center">
                 {cart.reduce((s, i) => s + i.quantity, 0)}
               </span>
             )}
@@ -627,7 +627,7 @@ export default function SalesPage() {
             <AlertOctagon className="w-4 h-4 text-warning" />
             <span>Cancellation Requests</span>
             {pendingCancellationsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-warning text-warning-foreground text-[10px] font-black animate-pulse">
+              <span className="px-1.5 py-0.5 rounded-full bg-warning text-warning-foreground text-[10px] font-semibold animate-pulse">
                 {pendingCancellationsCount}
               </span>
             )}
@@ -646,7 +646,7 @@ export default function SalesPage() {
               <p className="font-bold text-foreground text-sm truncate">
                 {pendingCancellationsCount === 1 ? (
                   <>
-                    Worker <span className="text-warning font-black">{pendingCancellationRequests[0]?.requester?.name || pendingCancellationRequests[0]?.requestedBy?.name || "Worker"}</span> requested cancellation
+                    Worker <span className="text-warning font-semibold">{pendingCancellationRequests[0]?.requester?.name || pendingCancellationRequests[0]?.requestedBy?.name || "Worker"}</span> requested cancellation
                   </>
                 ) : (
                   <>
@@ -788,7 +788,7 @@ export default function SalesPage() {
                       }`}
                     >
                       {inCart && (
-                        <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-primary text-primary-foreground font-black text-xs flex items-center justify-center shadow-sm">
+                        <div className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-primary text-primary-foreground font-semibold text-xs flex items-center justify-center shadow-sm">
                           {inCart.quantity}
                         </div>
                       )}
@@ -804,7 +804,7 @@ export default function SalesPage() {
 
                       <div className="pt-2 mt-2 border-t border-border/40 flex items-end justify-between">
                         <div>
-                          <div className="text-xs font-black text-foreground">
+                          <div className="text-xs font-semibold text-foreground">
                             <Money amount={p.sellingPriceNum} />
                           </div>
                           <div className="text-[10px] text-muted-foreground">
@@ -878,7 +878,7 @@ export default function SalesPage() {
                         >
                           <Minus className="w-3 h-3" />
                         </IconButton>
-                        <span className="w-6 text-center text-xs font-black tabular-nums">
+                        <span className="w-6 text-center text-xs font-semibold tabular-nums">
                           {item.quantity}
                         </span>
                         <IconButton
@@ -922,7 +922,7 @@ export default function SalesPage() {
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between text-sm font-black text-foreground pt-2 border-t border-border">
+                  <div className="flex justify-between text-sm font-semibold text-foreground pt-2 border-t border-border">
                     <span>Total Due</span>
                     <span className="text-primary text-base">
                       <Money amount={cartTotal} />
@@ -931,7 +931,7 @@ export default function SalesPage() {
 
                   <Button
                     size="lg"
-                    className="w-full mt-4 font-black"
+                    className="w-full mt-4 font-semibold"
                     onClick={() => setShowCheckoutSheet(true)}
                   >
                     Proceed to Payment
@@ -950,14 +950,14 @@ export default function SalesPage() {
                   <div className="text-[11px] font-bold text-muted-foreground">
                     {cart.reduce((s, i) => s + i.quantity, 0)} items in ticket
                   </div>
-                  <div className="text-base font-black text-primary">
+                  <div className="text-base font-semibold text-primary">
                     <Money amount={cartTotal} />
                   </div>
                 </div>
                 <Button
                   size="md"
                   onClick={() => setShowCheckoutSheet(true)}
-                  className="font-black px-6"
+                  className="font-semibold px-6"
                 >
                   Review & Charge
                   <ArrowRight className="w-4 h-4 ml-1.5" />
@@ -1416,7 +1416,7 @@ export default function SalesPage() {
               ))}
             </div>
 
-            <div className="pt-2 border-t border-border flex justify-between text-sm font-black text-foreground">
+            <div className="pt-2 border-t border-border flex justify-between text-sm font-semibold text-foreground">
               <span>Total Payable</span>
               <span className="text-primary">
                 <Money amount={cartTotal} />
@@ -1638,7 +1638,7 @@ export default function SalesPage() {
               <span className="text-muted-foreground">Already Paid:</span>
               <span className="font-bold text-success">{debtSale && formatCurrency(debtSale.amountPaid)}</span>
             </div>
-            <div className="flex justify-between text-sm font-black pt-1 border-t border-border">
+            <div className="flex justify-between text-sm font-semibold pt-1 border-t border-border">
               <span>Outstanding Due:</span>
               <span className="text-warning">{debtSale && formatCurrency(debtSale.balanceDue)}</span>
             </div>
@@ -1726,7 +1726,7 @@ export default function SalesPage() {
               <span className="text-muted-foreground">Amount Already Paid:</span>
               <span className="font-bold text-success">{editDueDateSale && formatCurrency(editDueDateSale.amountPaid)}</span>
             </div>
-            <div className="flex justify-between text-sm font-black pt-1 border-t border-border">
+            <div className="flex justify-between text-sm font-semibold pt-1 border-t border-border">
               <span>Outstanding Debt:</span>
               <span className="text-warning">{editDueDateSale && formatCurrency(editDueDateSale.balanceDue)}</span>
             </div>
@@ -1889,7 +1889,7 @@ export default function SalesPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-black text-foreground">
+                      <div className="font-semibold text-foreground">
                         {formatCurrency(item.revenue)}
                       </div>
                       <div className="text-[11px] text-success">
@@ -1913,7 +1913,7 @@ export default function SalesPage() {
                   <span>-{formatCurrency(selectedSaleDetail.discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between font-black text-sm text-foreground pt-1 border-t border-border">
+              <div className="flex justify-between font-semibold text-sm text-foreground pt-1 border-t border-border">
                 <span>Total Amount</span>
                 <span className="text-primary">{formatCurrency(selectedSaleDetail.totalAmount)}</span>
               </div>

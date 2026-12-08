@@ -178,7 +178,7 @@ function MobileCustomersContent() {
             <p className="text-[11px] font-bold uppercase tracking-wider">
               {filterDebtOnly ? "Showing Debtors Only" : "Total Customer Debt"}
             </p>
-            <p className="text-xl font-black">GH₵{totalDebtSum.toFixed(2)}</p>
+            <p className="text-xl font-semibold">GH₵{totalDebtSum.toFixed(2)}</p>
           </div>
           <span className="text-xs font-bold px-2 py-1 rounded-lg bg-destructive/20">
             {debtCustomersCount} {debtCustomersCount === 1 ? "Client" : "Clients"} Owes
@@ -211,7 +211,7 @@ function MobileCustomersContent() {
           <span>Owing Debt</span>
           {debtCustomersCount > 0 && (
             <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
+              className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
                 filterDebtOnly
                   ? "bg-white/20 text-white"
                   : "bg-destructive/15 text-destructive"
@@ -296,7 +296,7 @@ function MobileCustomersContent() {
                   {hasDebt ? (
                     <div className="text-right">
                       <span className="text-[10px] font-bold text-destructive uppercase">Debt</span>
-                      <p className="text-sm font-black text-destructive">
+                      <p className="text-sm font-semibold text-destructive">
                         GH₵{c.totalDebt?.toFixed(2)}
                       </p>
                     </div>
@@ -360,7 +360,7 @@ function MobileCustomersContent() {
                                 </div>
 
                                 <div className="text-right">
-                                  <span className="font-black text-warning">
+                                  <span className="font-semibold text-warning">
                                     GH₵{Number(s.balanceDue).toFixed(2)}
                                   </span>
                                   <div className="text-[10px] text-muted-foreground">

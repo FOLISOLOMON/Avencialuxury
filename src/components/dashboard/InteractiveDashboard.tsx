@@ -320,7 +320,7 @@ export function InteractiveDashboard({
       {/* 1. Header + Pill Timeframe Switcher (Image 3) + Primary CTAs */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-semibold text-foreground tracking-[-0.025em]">
             Dashboard
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
