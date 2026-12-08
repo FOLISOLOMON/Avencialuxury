@@ -15,6 +15,8 @@ import {
   Badge,
   Money,
   FilterChips,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Receipt,
@@ -286,6 +288,8 @@ export default function ExpensesPage() {
     );
   }, [expenses, search]);
 
+  const expensesPg = usePagination(filteredExpenses, 12);
+
   const getCategoryBadgeVariant = (cat: string) => {
     switch (cat) {
       case "TRANSPORT":
@@ -401,7 +405,7 @@ export default function ExpensesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredExpenses.map((exp) => {
+                {expensesPg.paginatedItems.map((exp) => {
                   const dateStr = new Date(exp.expenseDate).toLocaleDateString(undefined, {
                     month: "short",
                     day: "numeric",
@@ -489,7 +493,7 @@ export default function ExpensesPage() {
 
           {/* Mobile Expense Rows */}
           <div className="md:hidden divide-y divide-border">
-            {filteredExpenses.map((exp) => {
+            {expensesPg.paginatedItems.map((exp) => {
               const dateStr = new Date(exp.expenseDate).toLocaleDateString(undefined, {
                 month: "short",
                 day: "numeric",
@@ -521,6 +525,15 @@ export default function ExpensesPage() {
               );
             })}
           </div>
+          <Pagination
+            page={expensesPg.page}
+            pageSize={expensesPg.pageSize}
+            totalItems={expensesPg.totalItems}
+            onPageChange={expensesPg.setPage}
+            onPageSizeChange={expensesPg.setPageSize}
+            itemLabel="expenses"
+            className="px-4 pb-4 mt-0"
+          />
         </div>
       )}
 

@@ -9,6 +9,8 @@ import {
   Sheet,
   Card,
   Badge,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Ship,
@@ -92,6 +94,7 @@ export default function ShipmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
+  const shipmentsPg = usePagination(shipments, 10);
 
   // Create Shipment Sheet
   const [createOpen, setCreateOpen] = useState(false);
@@ -425,7 +428,7 @@ export default function ShipmentsPage() {
         </Card>
       ) : (
         <div className="grid gap-3">
-          {shipments.map((s) => (
+          {shipmentsPg.paginatedItems.map((s) => (
             <Card
               key={s.id}
               onClick={() => setSelectedId(s.id)}
@@ -459,6 +462,14 @@ export default function ShipmentsPage() {
               </div>
             </Card>
           ))}
+          <Pagination
+            page={shipmentsPg.page}
+            pageSize={shipmentsPg.pageSize}
+            totalItems={shipmentsPg.totalItems}
+            onPageChange={shipmentsPg.setPage}
+            onPageSizeChange={shipmentsPg.setPageSize}
+            itemLabel="shipments"
+          />
         </div>
       )}
 

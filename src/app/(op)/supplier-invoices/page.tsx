@@ -9,6 +9,8 @@ import {
   Sheet,
   Card,
   Badge,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   FileText,
@@ -120,6 +122,9 @@ export default function SupplierInvoicesPage() {
   const [invoices, setInvoices] = useState<SupplierInvoice[]>([]);
   const [payments, setPayments] = useState<SupplierPayment[]>([]);
   const [credits, setCredits] = useState<SupplierCredit[]>([]);
+  const invoicesPg = usePagination(invoices, 10);
+  const paymentsPg = usePagination(payments, 10);
+  const creditsPg = usePagination(credits, 10);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -494,7 +499,7 @@ export default function SupplierInvoicesPage() {
           </Card>
         ) : (
           <div className="space-y-3">
-            {invoices.map((inv) => {
+            {invoicesPg.paginatedItems.map((inv) => {
               const balance = Math.max(0, inv.totalAmount - inv.paidAmount - inv.creditedAmount);
               return (
                 <Card key={inv.id} className="p-4 space-y-3">
@@ -550,6 +555,14 @@ export default function SupplierInvoicesPage() {
                 </Card>
               );
             })}
+            <Pagination
+              page={invoicesPg.page}
+              pageSize={invoicesPg.pageSize}
+              totalItems={invoicesPg.totalItems}
+              onPageChange={invoicesPg.setPage}
+              onPageSizeChange={invoicesPg.setPageSize}
+              itemLabel="invoices"
+            />
           </div>
         )
       ) : tab === "payments" ? (
@@ -557,7 +570,7 @@ export default function SupplierInvoicesPage() {
           <Card className="p-10 text-center text-xs text-muted-foreground">No supplier payments recorded yet.</Card>
         ) : (
           <div className="space-y-3">
-            {payments.map((p) => (
+            {paymentsPg.paginatedItems.map((p) => (
               <Card key={p.id} className="p-4 flex items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -585,13 +598,21 @@ export default function SupplierInvoicesPage() {
                 </div>
               </Card>
             ))}
+            <Pagination
+              page={paymentsPg.page}
+              pageSize={paymentsPg.pageSize}
+              totalItems={paymentsPg.totalItems}
+              onPageChange={paymentsPg.setPage}
+              onPageSizeChange={paymentsPg.setPageSize}
+              itemLabel="payments"
+            />
           </div>
         )
       ) : credits.length === 0 ? (
         <Card className="p-10 text-center text-xs text-muted-foreground">No supplier credit notes recorded yet.</Card>
       ) : (
         <div className="space-y-3">
-          {credits.map((c) => {
+          {creditsPg.paginatedItems.map((c) => {
             const remaining = Math.max(0, c.totalAmount - c.appliedAmount);
             return (
               <Card key={c.id} className="p-4 space-y-3">
@@ -692,6 +713,14 @@ export default function SupplierInvoicesPage() {
               </Card>
             );
           })}
+          <Pagination
+            page={creditsPg.page}
+            pageSize={creditsPg.pageSize}
+            totalItems={creditsPg.totalItems}
+            onPageChange={creditsPg.setPage}
+            onPageSizeChange={creditsPg.setPageSize}
+            itemLabel="credits"
+          />
         </div>
       )}
 

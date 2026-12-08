@@ -10,6 +10,8 @@ import {
   Card,
   MetricCard,
   Badge,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Scale,
@@ -96,6 +98,7 @@ function fmtPesewas(pesewas: number) {
 
 export default function LandedCostPage() {
   const [entries, setEntries] = useState<RegisterEntry[]>([]);
+  const entriesPg = usePagination(entries, 10);
   const [summary, setSummary] = useState<RegisterSummary | null>(null);
   const [shipments, setShipments] = useState<ShipmentOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -368,7 +371,7 @@ export default function LandedCostPage() {
         </Card>
       ) : (
         <div className="space-y-3">
-          {entries.map((entry) => (
+          {entriesPg.paginatedItems.map((entry) => (
             <Card key={entry.invoiceLineId} className="p-4 space-y-2.5 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -461,6 +464,14 @@ export default function LandedCostPage() {
               )}
             </Card>
           ))}
+          <Pagination
+            page={entriesPg.page}
+            pageSize={entriesPg.pageSize}
+            totalItems={entriesPg.totalItems}
+            onPageChange={entriesPg.setPage}
+            onPageSizeChange={entriesPg.setPageSize}
+            itemLabel="clearing entries"
+          />
         </div>
       )}
 

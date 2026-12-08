@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, X, Package, Plus, AlertTriangle, CheckCircle2, ShoppingBag, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { useMobileProducts } from "@/lib/mobile/hooks";
 
 type StockFilter = "all" | "in_stock" | "low" | "out";
@@ -47,6 +48,8 @@ export default function MobileProductsPage() {
 
     return result;
   }, [products, search, filter]);
+
+  const productsPg = usePagination(filteredProducts, 12);
 
   return (
     <div className="space-y-4">
@@ -154,7 +157,7 @@ export default function MobileProductsPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredProducts.map((p) => {
+          {productsPg.paginatedItems.map((p) => {
             const isOutOfStock = p.stockLevel <= 0;
             const isLow = p.stockLevel <= (p.lowStockAlert || 5) && !isOutOfStock;
 
@@ -208,6 +211,14 @@ export default function MobileProductsPage() {
               </div>
             );
           })}
+          <Pagination
+            compact
+            page={productsPg.page}
+            pageSize={productsPg.pageSize}
+            totalItems={productsPg.totalItems}
+            onPageChange={productsPg.setPage}
+            itemLabel="products"
+          />
         </div>
       )}
     </div>

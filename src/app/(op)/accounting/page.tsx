@@ -8,6 +8,8 @@ import {
   Sheet,
   Card,
   Badge,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   BookOpen,
@@ -118,6 +120,9 @@ export default function AccountingPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const accountsPg = usePagination(data?.accounts ?? [], 12);
+  const journalsPg = usePagination(data?.recentJournals ?? [], 10);
+  const batchesPg = usePagination(data?.legacyInventoryAudit?.batches ?? [], 10);
   const [busy, setBusy] = useState(false);
 
   const [cutoverOpen, setCutoverOpen] = useState(false);
@@ -331,7 +336,7 @@ export default function AccountingPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {data.accounts.map((a) => (
+                  {accountsPg.paginatedItems.map((a) => (
                     <tr key={a.id} className="hover:bg-muted/20">
                       <td className="p-3 font-mono font-bold">{a.code}</td>
                       <td className="p-3 font-medium text-foreground">{a.name}</td>
@@ -343,6 +348,15 @@ export default function AccountingPage() {
                   ))}
                 </tbody>
               </table>
+              <Pagination
+                page={accountsPg.page}
+                pageSize={accountsPg.pageSize}
+                totalItems={accountsPg.totalItems}
+                onPageChange={accountsPg.setPage}
+                onPageSizeChange={accountsPg.setPageSize}
+                itemLabel="accounts"
+                className="px-4 pb-4"
+              />
             </Card>
           )}
 
@@ -492,40 +506,50 @@ export default function AccountingPage() {
               {data.recentJournals.length === 0 ? (
                 <Card className="p-8 text-center text-xs text-muted-foreground">No journal transactions posted yet.</Card>
               ) : (
-                data.recentJournals.map((j) => (
-                  <Card key={j.id} className="p-4 space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="font-semibold text-foreground">{j.transactionNumber}</span>
-                        {" · "}
-                        <span className="text-muted-foreground">{j.description}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-muted-foreground">{new Date(j.transactionDate).toLocaleString()}</span>
-                        <Badge variant={j.status === "POSTED" ? "success" : "secondary"}>{j.status}</Badge>
-                      </div>
-                    </div>
-                    <div className="border-t border-border pt-2 space-y-1">
-                      {j.entries.map((e) => (
-                        <div key={e.id} className="flex justify-between text-muted-foreground">
-                          <span>
-                            {e.account.code} {e.account.name} {e.description ? `— ${e.description}` : ""}
-                          </span>
-                          <span className="font-mono text-foreground">
-                            {e.debit > 0 ? `DR ${formatCurrency(e.debit)}` : `CR ${formatCurrency(e.credit)}`}
-                          </span>
+                <>
+                  {journalsPg.paginatedItems.map((j) => (
+                    <Card key={j.id} className="p-4 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="font-semibold text-foreground">{j.transactionNumber}</span>
+                          {" · "}
+                          <span className="text-muted-foreground">{j.description}</span>
                         </div>
-                      ))}
-                    </div>
-                  </Card>
-                ))
+                        <div className="flex items-center gap-2">
+                          <span className="text-muted-foreground">{new Date(j.transactionDate).toLocaleString()}</span>
+                          <Badge variant={j.status === "POSTED" ? "success" : "secondary"}>{j.status}</Badge>
+                        </div>
+                      </div>
+                      <div className="border-t border-border pt-2 space-y-1">
+                        {j.entries.map((e) => (
+                          <div key={e.id} className="flex justify-between text-muted-foreground">
+                            <span>
+                              {e.account.code} {e.account.name} {e.description ? `— ${e.description}` : ""}
+                            </span>
+                            <span className="font-mono text-foreground">
+                              {e.debit > 0 ? `DR ${formatCurrency(e.debit)}` : `CR ${formatCurrency(e.credit)}`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </Card>
+                  ))}
+                  <Pagination
+                    page={journalsPg.page}
+                    pageSize={journalsPg.pageSize}
+                    totalItems={journalsPg.totalItems}
+                    onPageChange={journalsPg.setPage}
+                    onPageSizeChange={journalsPg.setPageSize}
+                    itemLabel="journal entries"
+                  />
+                </>
               )}
             </div>
           )}
 
           {tab === "d4" && (
             <div className="space-y-2">
-              {data.legacyInventoryAudit.batches.map((b) => (
+              {batchesPg.paginatedItems.map((b) => (
                 <Card key={b.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <div className="font-bold text-foreground">{b.reference}</div>
@@ -541,6 +565,14 @@ export default function AccountingPage() {
                   </div>
                 </Card>
               ))}
+              <Pagination
+                page={batchesPg.page}
+                pageSize={batchesPg.pageSize}
+                totalItems={batchesPg.totalItems}
+                onPageChange={batchesPg.setPage}
+                onPageSizeChange={batchesPg.setPageSize}
+                itemLabel="batches"
+              />
             </div>
           )}
         </>

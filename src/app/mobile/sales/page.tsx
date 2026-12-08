@@ -19,6 +19,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/ToastProvider";
+import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { MobileSaleSummary } from "@/lib/mobile/types";
 import { getSaleReceiptWhatsAppUrl } from "@/lib/mobile/whatsapp";
 import { triggerClientSync } from "@/lib/sync/client-sync";
@@ -202,6 +203,8 @@ export default function MobileSalesPage() {
     ? Date.now() - new Date(selectedSale.saleDate).getTime() < 30 * 60 * 1000
     : false;
 
+  const salesPg = usePagination(filteredSales, 10);
+
   return (
     <div className="space-y-4">
       {/* 1. Header */}
@@ -247,7 +250,7 @@ export default function MobileSalesPage() {
         </div>
       ) : (
         <div className="space-y-2">
-          {filteredSales.map((sale) => (
+          {salesPg.paginatedItems.map((sale) => (
             <button
               key={sale.id}
               type="button"
@@ -301,6 +304,14 @@ export default function MobileSalesPage() {
               </div>
             </button>
           ))}
+          <Pagination
+            compact
+            page={salesPg.page}
+            pageSize={salesPg.pageSize}
+            totalItems={salesPg.totalItems}
+            onPageChange={salesPg.setPage}
+            itemLabel="sales"
+          />
         </div>
       )}
 

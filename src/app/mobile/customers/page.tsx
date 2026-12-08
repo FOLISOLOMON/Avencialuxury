@@ -5,6 +5,7 @@ import { Search, X, UserPlus, Phone, MessageCircle, AlertCircle, Users, CheckCir
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
+import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { useMobileCustomers } from "@/lib/mobile/hooks";
 import { InlineCustomerModal } from "@/components/mobile/InlineCustomerModal";
 import { RecordPaymentModal } from "@/components/mobile/RecordPaymentModal";
@@ -111,6 +112,8 @@ function MobileCustomersContent() {
 
     return result;
   }, [customers, search, filterDebtOnly]);
+
+  const customersPg = usePagination(filteredCustomers, 10);
 
   const totalDebtSum = useMemo(() => {
     return customers.reduce((sum, c) => sum + (c.totalDebt || 0), 0);
@@ -272,7 +275,7 @@ function MobileCustomersContent() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredCustomers.map((c) => {
+          {customersPg.paginatedItems.map((c) => {
             const hasDebt = (c.totalDebt || 0) > 0;
             const unpaidSales = (c.sales || []).filter((s: any) => (s.balanceDue ?? 0) > 0);
             const isExpanded = expandedCustomerId === c.id;
@@ -467,6 +470,14 @@ function MobileCustomersContent() {
               </div>
             );
           })}
+          <Pagination
+            compact
+            page={customersPg.page}
+            pageSize={customersPg.pageSize}
+            totalItems={customersPg.totalItems}
+            onPageChange={customersPg.setPage}
+            itemLabel="customers"
+          />
         </div>
       )}
 

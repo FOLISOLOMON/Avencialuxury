@@ -14,6 +14,8 @@ import {
   MetricCard,
   Badge,
   Money,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Boxes,
@@ -171,6 +173,9 @@ export default function InventoryPage() {
     });
   }, [products, activeTab]);
 
+  const stockPg = usePagination(filteredProducts, 12);
+  const ledgerPg = usePagination(ledger, 15);
+
   return (
     <div className="space-y-6 pb-24 md:pb-8">
       {/* Header & Adjust Action */}
@@ -312,7 +317,7 @@ export default function InventoryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredProducts.map((p) => {
+                    {stockPg.paginatedItems.map((p) => {
                       const isOut = p.stockUnits <= 0;
                       const isLow = p.isLowStock && !isOut;
 
@@ -366,7 +371,7 @@ export default function InventoryPage() {
 
               {/* Mobile Rows View */}
               <div className="md:hidden divide-y divide-border">
-                {filteredProducts.map((p) => {
+                {stockPg.paginatedItems.map((p) => {
                   const isOut = p.stockUnits <= 0;
                   const isLow = p.isLowStock && !isOut;
 
@@ -407,6 +412,15 @@ export default function InventoryPage() {
                   );
                 })}
               </div>
+              <Pagination
+                page={stockPg.page}
+                pageSize={stockPg.pageSize}
+                totalItems={stockPg.totalItems}
+                onPageChange={stockPg.setPage}
+                onPageSizeChange={stockPg.setPageSize}
+                itemLabel="products"
+                className="px-4 pb-4 mt-0"
+              />
             </div>
           )}
         </Card>
@@ -442,7 +456,7 @@ export default function InventoryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {ledger.map((txn) => {
+                    {ledgerPg.paginatedItems.map((txn) => {
                       const isDeduction =
                         txn.type === "SALE" ||
                         txn.type === "DAMAGE" ||
@@ -481,7 +495,7 @@ export default function InventoryPage() {
 
               {/* Mobile Rows */}
               <div className="md:hidden divide-y divide-border">
-                {ledger.map((txn) => {
+                {ledgerPg.paginatedItems.map((txn) => {
                   const isDeduction =
                     txn.type === "SALE" ||
                     txn.type === "DAMAGE" ||
@@ -509,6 +523,16 @@ export default function InventoryPage() {
                   );
                 })}
               </div>
+              <Pagination
+                page={ledgerPg.page}
+                pageSize={ledgerPg.pageSize}
+                totalItems={ledgerPg.totalItems}
+                onPageChange={ledgerPg.setPage}
+                onPageSizeChange={ledgerPg.setPageSize}
+                pageSizeOptions={[15, 30, 50]}
+                itemLabel="movements"
+                className="px-4 pb-4 mt-0"
+              />
             </div>
           )}
         </Card>

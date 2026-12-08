@@ -15,6 +15,8 @@ import {
   MetricCard,
   Badge,
   Money,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Layers,
@@ -60,6 +62,7 @@ export default function BatchesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "COMPLETED">("ACTIVE");
+  const batchesPg = usePagination(batches, 10);
 
   // Create Batch Sheet
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -357,7 +360,7 @@ export default function BatchesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {batches.map((batch) => {
+                {batchesPg.paginatedItems.map((batch) => {
                   const totalPurchased = (batch.batchItems || []).reduce(
                     (acc, i) => acc + (i.quantityPurchased || 0),
                     0
@@ -424,7 +427,7 @@ export default function BatchesPage() {
 
           {/* Mobile Row View */}
           <div className="md:hidden divide-y divide-border">
-            {batches.map((batch) => {
+            {batchesPg.paginatedItems.map((batch) => {
               const totalPurchased = (batch.batchItems || []).reduce(
                 (acc, i) => acc + (i.quantityPurchased || 0),
                 0
@@ -479,6 +482,15 @@ export default function BatchesPage() {
               );
             })}
           </div>
+          <Pagination
+            page={batchesPg.page}
+            pageSize={batchesPg.pageSize}
+            totalItems={batchesPg.totalItems}
+            onPageChange={batchesPg.setPage}
+            onPageSizeChange={batchesPg.setPageSize}
+            itemLabel="batches"
+            className="px-4 pb-4 mt-0"
+          />
         </Card>
       )}
 

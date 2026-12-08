@@ -16,6 +16,8 @@ import {
   Badge,
   Money,
   FilterChips,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Package,
@@ -363,6 +365,8 @@ export default function ProductsPage() {
     });
   }, [products, selectedCategory, stockStatusFilter]);
 
+  const productsPg = usePagination(filteredProducts, 12);
+
   return (
     <div className="space-y-6 pb-24 md:pb-8">
       {/* Header with Title and Add Action */}
@@ -483,7 +487,7 @@ export default function ProductsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredProducts.map((p) => {
+                {productsPg.paginatedItems.map((p) => {
                   const isOutOfStock = p.remainingStock <= 0;
                   const isLow = p.isLowStock && !isOutOfStock;
                   const margin =
@@ -563,7 +567,7 @@ export default function ProductsPage() {
 
           {/* Mobile High-Density Row List View */}
           <div className="md:hidden divide-y divide-border">
-            {filteredProducts.map((p) => {
+            {productsPg.paginatedItems.map((p) => {
               const isOutOfStock = p.remainingStock <= 0;
               const isLow = p.isLowStock && !isOutOfStock;
               const margin =
@@ -624,6 +628,15 @@ export default function ProductsPage() {
               );
             })}
           </div>
+          <Pagination
+            page={productsPg.page}
+            pageSize={productsPg.pageSize}
+            totalItems={productsPg.totalItems}
+            onPageChange={productsPg.setPage}
+            onPageSizeChange={productsPg.setPageSize}
+            itemLabel="products"
+            className="px-4 pb-4 mt-0"
+          />
         </div>
       )}
 

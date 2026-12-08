@@ -19,3 +19,4 @@ export * from "./StatusBadge";
 export * from "./MetricCard";
 export * from "./StatGrid";
 export * from "./PageHeader";
+export * from "./Pagination";

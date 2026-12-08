@@ -15,6 +15,8 @@ import {
   Badge,
   Money,
   FilterChips,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Users,
@@ -413,6 +415,8 @@ function CustomersContent() {
     return customers;
   }, [customers, activeTab]);
 
+  const customersPg = usePagination(filteredCustomers, 12);
+
   return (
     <div className="space-y-6 pb-24 md:pb-8">
       {/* Page Title & Add Customer Action */}
@@ -528,7 +532,7 @@ function CustomersContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredCustomers.map((c) => {
+                {customersPg.paginatedItems.map((c) => {
                   const debt = c.totalOutstandingDebt || 0;
                   const hasDebt = debt > 0;
                   const whatsappUrl = getWhatsAppDebtReminderUrl(c);
@@ -629,7 +633,7 @@ function CustomersContent() {
 
           {/* Mobile Customer Ledger Rows */}
           <div className="md:hidden divide-y divide-border">
-            {filteredCustomers.map((c) => {
+            {customersPg.paginatedItems.map((c) => {
               const debt = c.totalOutstandingDebt || 0;
               const hasDebt = debt > 0;
               const whatsappUrl = getWhatsAppDebtReminderUrl(c);
@@ -696,6 +700,15 @@ function CustomersContent() {
               );
             })}
           </div>
+          <Pagination
+            page={customersPg.page}
+            pageSize={customersPg.pageSize}
+            totalItems={customersPg.totalItems}
+            onPageChange={customersPg.setPage}
+            onPageSizeChange={customersPg.setPageSize}
+            itemLabel="customers"
+            className="px-4 pb-4 mt-0"
+          />
         </div>
       )}
 

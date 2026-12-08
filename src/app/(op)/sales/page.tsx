@@ -19,6 +19,8 @@ import {
   Money,
   ConfirmDialog,
   FilterChips,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   ShoppingBag,
@@ -304,6 +306,9 @@ export default function SalesPage() {
       return matchesCat && matchesSearch;
     });
   }, [products, selectedCategory, productSearch]);
+
+  const posProductsPg = usePagination(filteredProducts, 12);
+  const salesPg = usePagination(sales, 12);
 
   // Cart operations
   const addToCart = (product: Product) => {
@@ -768,8 +773,9 @@ export default function SalesPage() {
                 <p className="text-xs mt-1">Try another keyword or category</p>
               </Card>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-                {filteredProducts.map((p) => {
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+                  {posProductsPg.paginatedItems.map((p) => {
                   const inCart = cart.find((item) => item.productId === p.id);
                   const isOutOfStock = p.remainingStock <= 0;
 
@@ -825,7 +831,16 @@ export default function SalesPage() {
                     </button>
                   );
                 })}
-              </div>
+                </div>
+                <Pagination
+                  page={posProductsPg.page}
+                  pageSize={posProductsPg.pageSize}
+                  totalItems={posProductsPg.totalItems}
+                  onPageChange={posProductsPg.setPage}
+                  onPageSizeChange={posProductsPg.setPageSize}
+                  itemLabel="products"
+                />
+              </>
             )}
           </div>
 
@@ -1072,7 +1087,7 @@ export default function SalesPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {sales.map((s) => {
+                    {salesPg.paginatedItems.map((s) => {
                       const isVoided = s.status === "VOIDED";
                       const isPartial = s.paymentStatus === "PARTIAL" || s.balanceDue > 0;
                       const formattedDate = new Date(s.saleDate).toLocaleDateString(undefined, {
@@ -1236,7 +1251,7 @@ export default function SalesPage() {
 
               {/* Mobile Transaction Rows */}
               <div className="md:hidden divide-y divide-border">
-                {sales.map((s) => {
+                {salesPg.paginatedItems.map((s) => {
                   const isVoided = s.status === "VOIDED";
                   const isPartial = s.paymentStatus === "PARTIAL" || s.balanceDue > 0;
                   const formattedDate = new Date(s.saleDate).toLocaleDateString(undefined, {
@@ -1380,6 +1395,15 @@ export default function SalesPage() {
                   );
                 })}
               </div>
+              <Pagination
+                page={salesPg.page}
+                pageSize={salesPg.pageSize}
+                totalItems={salesPg.totalItems}
+                onPageChange={salesPg.setPage}
+                onPageSizeChange={salesPg.setPageSize}
+                itemLabel="sales"
+                className="px-4 pb-4 mt-0"
+              />
             </div>
           )}
         </div>

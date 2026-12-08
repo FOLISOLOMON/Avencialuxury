@@ -14,6 +14,8 @@ import {
   MetricCard,
   Badge,
   Money,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
 import {
   Truck,
@@ -93,6 +95,8 @@ export default function SuppliersPage() {
   useEffect(() => {
     fetchSuppliers();
   }, [search]);
+
+  const suppliersPg = usePagination(suppliers, 10);
 
   // Global Header Listener
   useEffect(() => {
@@ -258,7 +262,7 @@ export default function SuppliersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {suppliers.map((s) => (
+                {suppliersPg.paginatedItems.map((s) => (
                   <tr key={s.id} className="hover:bg-muted/30 transition-colors">
                     <td className="py-3 px-4 font-semibold text-foreground whitespace-nowrap">
                       {s.name}
@@ -307,7 +311,7 @@ export default function SuppliersPage() {
 
           {/* Mobile Row View */}
           <div className="md:hidden divide-y divide-border">
-            {suppliers.map((s) => (
+            {suppliersPg.paginatedItems.map((s) => (
               <div key={s.id} className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -350,6 +354,15 @@ export default function SuppliersPage() {
               </div>
             ))}
           </div>
+          <Pagination
+            page={suppliersPg.page}
+            pageSize={suppliersPg.pageSize}
+            totalItems={suppliersPg.totalItems}
+            onPageChange={suppliersPg.setPage}
+            onPageSizeChange={suppliersPg.setPageSize}
+            itemLabel="suppliers"
+            className="px-4 pb-4 mt-0"
+          />
         </Card>
       )}
 
