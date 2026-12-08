@@ -3,6 +3,7 @@ import autoTable from "jspdf-autotable";
 
 export interface ExecutiveReportPayload {
   periodLabel: string;
+  scopeLabel?: string;
   generatedAt: Date;
   currency?: string;
   summary: {
@@ -57,6 +58,19 @@ export interface ExecutiveReportPayload {
       costValue: number;
     }>;
   };
+  batchComparison?: Array<{
+    reference: string;
+    status: string;
+    purchasedUnits: number;
+    remainingUnits: number;
+    sellThroughPct: number;
+    totalInvestment: number;
+    revenue: number;
+    profit: number;
+    marginPercent: number;
+    linkedExpenses: number;
+    netProfit: number;
+  }>;
 }
 
 function fmtMoney(amount: number, currency = "GHS"): string {
@@ -98,7 +112,8 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
 
   doc.setFontSize(8.5);
   doc.setTextColor(180, 180, 190);
-  doc.text(`Period: ${payload.periodLabel}`, pageWidth - margin, 13, { align: "right" });
+  doc.text(`Period: ${payload.periodLabel}`, pageWidth - margin, 11, { align: "right" });
+  doc.text(`Scope: ${payload.scopeLabel || "All Batches (Company-Wide)"}`, pageWidth - margin, 17, { align: "right" });
   doc.text(
     `Generated: ${payload.generatedAt.toLocaleString("en-US", {
       month: "short",
@@ -108,10 +123,10 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
       minute: "2-digit",
     })}`,
     pageWidth - margin,
-    19,
+    23,
     { align: "right" }
   );
-  doc.text(`Reporting Currency: ${currency}`, pageWidth - margin, 25, { align: "right" });
+  doc.text(`Reporting Currency: ${currency}`, pageWidth - margin, 29, { align: "right" });
 
   let cursorY = 42;
 
@@ -282,6 +297,37 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
         3: { halign: "right", fontStyle: "bold" },
       },
     });
+    cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
+  }
+
+  // Section 6: Batch-by-Batch Performance Comparison (when company-wide)
+  if (payload.batchComparison && payload.batchComparison.length > 0) {
+    drawSectionHeading("6. Batch-by-Batch Performance Comparison");
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      head: [["Batch", "Status", "Sell-Through", "Investment", "Revenue", "Gross Profit", "Net Profit"]],
+      body: payload.batchComparison.map((b) => [
+        b.reference,
+        b.status,
+        `${b.sellThroughPct}% (${b.purchasedUnits - b.remainingUnits}/${b.purchasedUnits})`,
+        fmtMoney(b.totalInvestment, currency),
+        fmtMoney(b.revenue, currency),
+        fmtMoney(b.profit, currency),
+        fmtMoney(b.netProfit, currency),
+      ]),
+      headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 8, fontStyle: "bold" },
+      bodyStyles: { fontSize: 8, textColor: [24, 24, 27] },
+      alternateRowStyles: { fillColor: [248, 248, 250] },
+      columnStyles: {
+        2: { halign: "right" },
+        3: { halign: "right" },
+        4: { halign: "right", fontStyle: "bold" },
+        5: { halign: "right" },
+        6: { halign: "right", fontStyle: "bold" },
+      },
+    });
   }
 
   // Document Footers across all pages
@@ -311,7 +357,12 @@ function escapeCsv(val: string | number): string {
 export function exportExecutiveReportCsv(payload: ExecutiveReportPayload): void {
   const currency = payload.currency || "GHS";
   const rows: string[][] = [
-    ["AVENCIA EXECUTIVE REPORT", payload.periodLabel, `Generated ${payload.generatedAt.toISOString()}`],
+    [
+      "AVENCIA EXECUTIVE REPORT",
+      payload.periodLabel,
+      payload.scopeLabel || "All Batches (Company-Wide)",
+      `Generated ${payload.generatedAt.toISOString()}`,
+    ],
     [],
     ["EXECUTIVE P&L SUMMARY", "Amount", "Notes"],
     ["Turnover (Revenue)", fmtMoney(payload.summary.totalRevenue, currency), `${payload.summary.validSalesCount} completed orders`],
@@ -339,6 +390,21 @@ export function exportExecutiveReportCsv(payload: ExecutiveReportPayload): void 
     ...(payload.expenseItems.length > 0
       ? payload.expenseItems.map((e) => [e.date, e.category, e.description, fmtMoney(e.amount, currency)])
       : [["-", "-", "No expenses recorded in period", fmtMoney(0, currency)]]),
+    ...(payload.batchComparison && payload.batchComparison.length > 0
+      ? [
+          [],
+          ["BATCH PERFORMANCE COMPARISON", "Status", "Sell-Through", "Investment", "Revenue", "Gross Profit", "Net Profit"],
+          ...payload.batchComparison.map((b) => [
+            b.reference,
+            b.status,
+            `${b.sellThroughPct}%`,
+            fmtMoney(b.totalInvestment, currency),
+            fmtMoney(b.revenue, currency),
+            fmtMoney(b.profit, currency),
+            fmtMoney(b.netProfit, currency),
+          ]),
+        ]
+      : []),
   ];
 
   const csvContent =

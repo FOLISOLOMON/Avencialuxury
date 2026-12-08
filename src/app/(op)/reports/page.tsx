@@ -37,6 +37,7 @@ import {
   RefreshCw,
   PieChart,
   LineChart,
+  Layers,
 } from "lucide-react";
 import { WeeklyCollectionsSection } from "@/components/reports/WeeklyCollectionsSection";
 
@@ -47,6 +48,8 @@ interface SaleItem {
   revenue: number;
   cost: number;
   profit: number;
+  batchId?: string | null;
+  batch?: { id: string; reference: string } | null;
   product: { id?: string; name: string; sku: string | null };
 }
 
@@ -79,6 +82,29 @@ interface Expense {
   amount: number;
   description: string;
   expenseDate: string;
+  batchId?: string | null;
+  batch?: { id?: string; reference: string } | null;
+}
+
+interface BatchItemSummary {
+  id: string;
+  quantityPurchased: number;
+  quantityRemaining: number;
+  unitCost: number;
+  totalCost: number;
+  product?: { id: string; name: string; sku: string | null } | null;
+}
+
+interface BatchSummary {
+  id: string;
+  reference: string;
+  purchaseDate: string;
+  status: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+  purchaseCost: number;
+  additionalCosts: number;
+  totalInvestment: number;
+  supplier?: { id: string; name: string } | null;
+  batchItems?: BatchItemSummary[];
 }
 
 interface DateWindow {
@@ -281,11 +307,32 @@ function calcTrend(curr: number, prev: number) {
   };
 }
 
+function scopeSalesToBatch(salesList: Sale[], batchId: string): Sale[] {
+  if (batchId === "ALL") return salesList;
+  const scoped: Sale[] = [];
+  for (const s of salesList) {
+    const matching = (s.saleItems || []).filter(
+      (it) => (it.batchId || it.batch?.id) === batchId
+    );
+    if (matching.length === 0) continue;
+    const rev = matching.reduce((sum, it) => sum + Number(it.revenue || 0), 0);
+    const prof = matching.reduce((sum, it) => sum + Number(it.profit || 0), 0);
+    scoped.push({
+      ...s,
+      saleItems: matching,
+      totalAmount: rev,
+      grossProfit: prof,
+    });
+  }
+  return scoped;
+}
+
 export default function ReportsPage() {
   const [activeTab, setActiveTab] = useState<"overview" | "collections">("overview");
   const [dateRange, setDateRange] = useState<QuickDateRange>("THIS_MONTH");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("ALL");
   const [chartMode, setChartMode] = useState<"area" | "bars">("area");
   const [donutTab, setDonutTab] = useState<"payment" | "category" | "expenses">("payment");
 
@@ -296,26 +343,30 @@ export default function ReportsPage() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [batches, setBatches] = useState<BatchSummary[]>([]);
 
   const fetchReportData = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [salesRes, prodRes, expRes] = await Promise.all([
+      const [salesRes, prodRes, expRes, batchRes] = await Promise.all([
         fetch("/api/sales"),
         fetch("/api/products"),
         fetch("/api/expenses"),
+        fetch("/api/batches?status=ALL"),
       ]);
 
-      const [salesJson, prodJson, expJson] = await Promise.all([
+      const [salesJson, prodJson, expJson, batchJson] = await Promise.all([
         salesRes.json(),
         prodRes.json(),
         expRes.json(),
+        batchRes.json().catch(() => ({ success: false })),
       ]);
 
       if (salesJson.success) setSales(salesJson.data || []);
       if (prodJson.success) setProducts(prodJson.data || []);
       if (expJson.success) setExpenses(expJson.data || []);
+      if (batchJson && batchJson.success) setBatches(batchJson.data || []);
     } catch (err: any) {
       setError(err.message || "Failed to load report analytics");
     } finally {
@@ -332,8 +383,17 @@ export default function ReportsPage() {
     [dateRange, customStart, customEnd]
   );
 
-  // Valid (non-voided) sales in current & previous comparison window
-  const filteredSales = useMemo(
+  const selectedBatch = useMemo(
+    () => (selectedBatchId === "ALL" ? null : batches.find((b) => b.id === selectedBatchId) || null),
+    [batches, selectedBatchId]
+  );
+
+  const scopeLabel = selectedBatch
+    ? `Batch: ${selectedBatch.reference} (${selectedBatch.status})`
+    : "All Batches (Company-Wide)";
+
+  // Un-scoped current-window sales & expenses (used for batch comparison table)
+  const windowSalesAll = useMemo(
     () =>
       sales.filter((s) => {
         if (s.status === "VOIDED") return false;
@@ -343,17 +403,7 @@ export default function ReportsPage() {
     [sales, windowRange]
   );
 
-  const prevSales = useMemo(
-    () =>
-      sales.filter((s) => {
-        if (s.status === "VOIDED") return false;
-        const d = new Date(s.saleDate);
-        return d >= windowRange.prevStart && d <= windowRange.prevEnd;
-      }),
-    [sales, windowRange]
-  );
-
-  const filteredExpenses = useMemo(
+  const windowExpensesAll = useMemo(
     () =>
       expenses.filter((e) => {
         const d = new Date(e.expenseDate);
@@ -361,14 +411,39 @@ export default function ReportsPage() {
       }),
     [expenses, windowRange]
   );
+
+  // Scoped sales & expenses (exact FIFO batch item attribution when a batch is selected)
+  const filteredSales = useMemo(
+    () => scopeSalesToBatch(windowSalesAll, selectedBatchId),
+    [windowSalesAll, selectedBatchId]
+  );
+
+  const prevSales = useMemo(() => {
+    const windowPrev = sales.filter((s) => {
+      if (s.status === "VOIDED") return false;
+      const d = new Date(s.saleDate);
+      return d >= windowRange.prevStart && d <= windowRange.prevEnd;
+    });
+    return scopeSalesToBatch(windowPrev, selectedBatchId);
+  }, [sales, windowRange, selectedBatchId]);
+
+  const filteredExpenses = useMemo(() => {
+    if (selectedBatchId === "ALL") return windowExpensesAll;
+    return windowExpensesAll.filter(
+      (e) => (e.batchId || e.batch?.id) === selectedBatchId
+    );
+  }, [windowExpensesAll, selectedBatchId]);
 
   const prevExpenses = useMemo(
     () =>
       expenses.filter((e) => {
         const d = new Date(e.expenseDate);
-        return d >= windowRange.prevStart && d <= windowRange.prevEnd;
+        const inWindow = d >= windowRange.prevStart && d <= windowRange.prevEnd;
+        if (!inWindow) return false;
+        if (selectedBatchId === "ALL") return true;
+        return (e.batchId || e.batch?.id) === selectedBatchId;
       }),
-    [expenses, windowRange]
+    [expenses, windowRange, selectedBatchId]
   );
 
   // Executive KPIs
@@ -669,33 +744,113 @@ export default function ReportsPage() {
       }));
   }, [filteredSales]);
 
-  // Unconditional pagination hook for Top Products table
+  // Unconditional pagination hooks
   const topProductsPg = usePagination(topProducts, 8);
 
-  // Inventory Valuation & Stock Health
+  // Batch-by-Batch Performance Comparison (always computed for current period)
+  const batchComparison = useMemo(() => {
+    const revByBatch = new Map<string, { revenue: number; profit: number }>();
+    windowSalesAll.forEach((s) => {
+      (s.saleItems || []).forEach((it) => {
+        const bId = it.batchId || it.batch?.id;
+        if (!bId) return;
+        const prev = revByBatch.get(bId) || { revenue: 0, profit: 0 };
+        prev.revenue += Number(it.revenue || 0);
+        prev.profit += Number(it.profit || 0);
+        revByBatch.set(bId, prev);
+      });
+    });
+
+    const expByBatch = new Map<string, number>();
+    windowExpensesAll.forEach((e) => {
+      const bId = e.batchId || e.batch?.id;
+      if (!bId) return;
+      expByBatch.set(bId, (expByBatch.get(bId) || 0) + Number(e.amount || 0));
+    });
+
+    return batches
+      .map((b) => {
+        const items = b.batchItems || [];
+        const purchasedUnits = items.reduce((s, i) => s + Number(i.quantityPurchased || 0), 0);
+        const remainingUnits = items.reduce((s, i) => s + Number(i.quantityRemaining || 0), 0);
+        const soldUnits = Math.max(0, purchasedUnits - remainingUnits);
+        const sellThroughPct = purchasedUnits > 0 ? Math.round((soldUnits / purchasedUnits) * 100) : 0;
+        const stats = revByBatch.get(b.id) || { revenue: 0, profit: 0 };
+        const linkedExpenses = expByBatch.get(b.id) || 0;
+        const marginPercent = stats.revenue > 0 ? Math.round((stats.profit / stats.revenue) * 100) : 0;
+        const netProfit = stats.profit - linkedExpenses;
+
+        return {
+          id: b.id,
+          reference: b.reference,
+          status: b.status,
+          supplierName: b.supplier?.name || null,
+          purchasedUnits,
+          remainingUnits,
+          soldUnits,
+          sellThroughPct,
+          totalInvestment: Number(b.totalInvestment || 0),
+          revenue: stats.revenue,
+          profit: stats.profit,
+          marginPercent,
+          linkedExpenses,
+          netProfit,
+        };
+      })
+      .sort((a, b) => b.revenue - a.revenue || b.totalInvestment - a.totalInvestment);
+  }, [batches, windowSalesAll, windowExpensesAll]);
+
+  const batchPg = usePagination(batchComparison, 6);
+
+  // Inventory Valuation & Stock Health (Scoped to batch when selected)
+  const scopedStockLines = useMemo(() => {
+    if (selectedBatch) {
+      return (selectedBatch.batchItems || []).map((bi) => {
+        const match =
+          (bi.product?.id ? productLookup.byId.get(bi.product.id) : undefined) ??
+          (bi.product?.name ? productLookup.byName.get(bi.product.name.toLowerCase()) : undefined);
+        const rem = Number(bi.quantityRemaining || 0);
+        const uCost = Number(bi.unitCost || match?.defaultCostPriceNum || 0);
+        const sPrice = Number(match?.sellingPriceNum || 0);
+        return {
+          name: bi.product?.name || "Perfume",
+          category: match?.category || "Perfumes",
+          remainingStock: rem,
+          threshold: match?.lowStockThreshold ?? 3,
+          isLowStock: match?.isLowStock ?? false,
+          costValue: rem * uCost,
+          retailValue: rem * sPrice,
+        };
+      });
+    }
+    return products.map((p) => {
+      const rem = Number(p.remainingStock || 0);
+      return {
+        name: p.name,
+        category: p.category || "Perfumes",
+        remainingStock: rem,
+        threshold: p.lowStockThreshold ?? 3,
+        isLowStock: Boolean(p.isLowStock),
+        costValue:
+          p.stockCostValue !== undefined
+            ? Number(p.stockCostValue)
+            : rem * Number(p.defaultCostPriceNum || 0),
+        retailValue: rem * Number(p.sellingPriceNum || 0),
+      };
+    });
+  }, [selectedBatch, products, productLookup]);
+
   const totalStockUnits = useMemo(
-    () => products.reduce((sum, p) => sum + (p.remainingStock || 0), 0),
-    [products]
+    () => scopedStockLines.reduce((sum, l) => sum + l.remainingStock, 0),
+    [scopedStockLines]
   );
   const totalStockCostValuation = useMemo(
-    () =>
-      products.reduce(
-        (sum, p) =>
-          sum +
-          (p.stockCostValue !== undefined
-            ? Number(p.stockCostValue)
-            : (p.remainingStock || 0) * (p.defaultCostPriceNum || 0)),
-        0
-      ),
-    [products]
+    () => scopedStockLines.reduce((sum, l) => sum + l.costValue, 0),
+    [scopedStockLines]
   );
   const totalStockPotentialRetail = useMemo(
-    () =>
-      products.reduce(
-        (sum, p) => sum + (p.remainingStock || 0) * (p.sellingPriceNum || 0),
-        0
-      ),
-    [products]
+    () => scopedStockLines.reduce((sum, l) => sum + l.retailValue, 0),
+    [scopedStockLines]
   );
   const unrealizedMarginPotential = Math.max(
     0,
@@ -713,34 +868,29 @@ export default function ReportsPage() {
       costValue: number;
     }> = [];
 
-    products.forEach((p) => {
-      const stock = p.remainingStock || 0;
-      const threshold = p.lowStockThreshold ?? 3;
-      if (stock <= 0) {
+    scopedStockLines.forEach((p) => {
+      if (p.remainingStock <= 0) {
         outOfStock += 1;
         watchlist.push({
           name: p.name,
-          category: p.category || "Perfumes",
-          remainingStock: stock,
+          category: p.category,
+          remainingStock: p.remainingStock,
           costValue: 0,
         });
-      } else if (p.isLowStock || stock <= threshold) {
+      } else if (p.isLowStock || p.remainingStock <= p.threshold) {
         lowStock += 1;
         watchlist.push({
           name: p.name,
-          category: p.category || "Perfumes",
-          remainingStock: stock,
-          costValue:
-            p.stockCostValue !== undefined
-              ? Number(p.stockCostValue)
-              : stock * (p.defaultCostPriceNum || 0),
+          category: p.category,
+          remainingStock: p.remainingStock,
+          costValue: p.costValue,
         });
       } else {
         healthy += 1;
       }
     });
 
-    const total = Math.max(1, products.length);
+    const total = Math.max(1, scopedStockLines.length);
     return {
       outOfStock,
       lowStock,
@@ -750,10 +900,11 @@ export default function ReportsPage() {
       outPct: Math.round((outOfStock / total) * 100),
       watchlist: watchlist.sort((a, b) => a.remainingStock - b.remainingStock),
     };
-  }, [products]);
+  }, [scopedStockLines]);
 
   const buildReportPayload = (): ExecutiveReportPayload => ({
     periodLabel: windowRange.label,
+    scopeLabel,
     generatedAt: new Date(),
     currency: "GHS",
     summary: {
@@ -777,7 +928,7 @@ export default function ReportsPage() {
     })),
     inventory: {
       totalUnits: totalStockUnits,
-      skuCount: products.length,
+      skuCount: scopedStockLines.length,
       costValuation: totalStockCostValuation,
       retailValue: totalStockPotentialRetail,
       unrealizedMargin: unrealizedMarginPotential,
@@ -785,6 +936,7 @@ export default function ReportsPage() {
       outOfStockCount: stockHealth.outOfStock,
       watchlist: stockHealth.watchlist,
     },
+    batchComparison: selectedBatchId === "ALL" ? batchComparison : undefined,
   });
 
   const handleExportPdf = () => {
@@ -885,8 +1037,8 @@ export default function ReportsPage() {
         <WeeklyCollectionsSection />
       ) : (
         <>
-          {/* Date Range Selector Bar */}
-          <Card className="p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 no-print">
+          {/* Date Range + Batch Scope Selector Bar */}
+          <Card className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
             <DateRangeBar
               value={dateRange}
               onChange={setDateRange}
@@ -897,9 +1049,37 @@ export default function ReportsPage() {
                 setCustomEnd(end);
               }}
             />
-            <span className="text-xs text-muted-foreground font-medium px-2 whitespace-nowrap">
-              {windowRange.label}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-secondary/70 border border-border px-3 py-1.5">
+                <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                <span className="text-[11px] font-medium text-muted-foreground">Scope:</span>
+                <select
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
+                  aria-label="Filter analytics by batch"
+                  className="bg-transparent text-xs font-semibold text-foreground focus:outline-none cursor-pointer pr-1"
+                >
+                  <option value="ALL">All Batches (Company-Wide)</option>
+                  {batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.reference} ({b.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedBatchId !== "ALL" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBatchId("ALL")}
+                  className="h-8 px-3 rounded-full border border-border bg-card hover:bg-secondary text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Reset Scope
+                </button>
+              )}
+              <span className="text-xs text-muted-foreground font-medium px-1 whitespace-nowrap">
+                {windowRange.label}
+              </span>
+            </div>
           </Card>
 
           {/* Period Executive Financial Ledger Bento */}
@@ -1152,15 +1332,118 @@ export default function ReportsPage() {
             </Card>
           </div>
 
+          {/* Batch-by-Batch Performance Comparison (Visible in All Batches Scope) */}
+          {selectedBatchId === "ALL" && batchComparison.length > 0 && (
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Batch-by-Batch Performance Comparison
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    FIFO revenue, gross profit, linked expenses &amp; sell-through across batches for {windowRange.label}
+                  </p>
+                </div>
+                <Badge variant="outline">{batchComparison.length} Batches</Badge>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-left text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Batch Reference</th>
+                      <th className="py-2 px-2 font-medium">Sell-Through</th>
+                      <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Investment</th>
+                      <th className="py-2 px-2 text-right font-medium">Revenue</th>
+                      <th className="py-2 px-2 text-right font-medium hidden sm:table-cell">Gross Profit</th>
+                      <th className="py-2 px-2 text-right font-medium">Net Profit</th>
+                      <th className="py-2 pl-2 text-right font-medium">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {batchPg.paginatedItems.map((b) => (
+                      <tr key={b.id} className="hover:bg-secondary/35 transition-colors">
+                        <td className="py-2.5 pr-3">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-foreground">{b.reference}</span>
+                            <Badge variant={b.status === "COMPLETED" ? "outline" : "secondary"}>
+                              {b.status}
+                            </Badge>
+                          </div>
+                          {b.supplierName && (
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              {b.supplierName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <div className="w-28 space-y-1">
+                            <div className="flex justify-between text-[11px] tabular-nums">
+                              <span className="font-semibold text-foreground">{b.sellThroughPct}%</span>
+                              <span className="text-muted-foreground">{b.soldUnits}/{b.purchasedUnits}</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-foreground transition-all duration-500"
+                                style={{ width: `${b.sellThroughPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums text-muted-foreground hidden md:table-cell">
+                          {formatCurrency(b.totalInvestment)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-foreground">
+                          {formatCurrency(b.revenue)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums font-medium text-emerald-500 hidden sm:table-cell">
+                          {formatCurrency(b.profit)} ({b.marginPercent}%)
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-foreground">
+                          {formatCurrency(b.netProfit)}
+                        </td>
+                        <td className="py-2.5 pl-2 text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedBatchId(b.id);
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                          >
+                            Inspect
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <Pagination
+                page={batchPg.page}
+                pageSize={batchPg.pageSize}
+                totalItems={batchPg.totalItems}
+                onPageChange={batchPg.setPage}
+                pageSizeOptions={[6, 12, 24]}
+                itemLabel="batches"
+                className="pt-3 mt-2"
+              />
+            </Card>
+          )}
+
           {/* Inventory Health & Asset Valuation */}
           <Card className="p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">
-                  Asset Valuation &amp; Stock Health
+                  {selectedBatch
+                    ? `Batch Valuation & Remaining Stock — ${selectedBatch.reference}`
+                    : "Asset Valuation & Stock Health"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  {totalStockUnits} bottles across {products.length} perfume lines
+                  {totalStockUnits} bottles remaining across {scopedStockLines.length} lines
+                  {selectedBatch ? ` · Total Batch Investment: ${formatCurrency(selectedBatch.totalInvestment)}` : ""}
                 </p>
               </div>
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -1208,7 +1491,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Stacked Animated Stock Health Progress Bar */}
-            {products.length > 0 && (
+            {scopedStockLines.length > 0 && (
               <div className="space-y-1.5">
                 <div className="flex justify-between text-[11px] text-muted-foreground">
                   <span>Catalog Stock Health Ratio</span>
