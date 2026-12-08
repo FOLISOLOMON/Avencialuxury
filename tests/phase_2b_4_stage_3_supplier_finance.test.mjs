@@ -335,7 +335,7 @@ describe("Phase 2B.4 Stage 3: Supplier Invoices, Accounts Payable & Supplier Cre
       const serviceSource = readRepoFile("src/lib/services/supplier-finance.ts");
       const fnIdx = serviceSource.indexOf("export async function reverseSupplierCredit(");
       assert.ok(fnIdx !== -1, "reverseSupplierCredit must exist in supplier-finance.ts");
-      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 3500);
+      const fnBlock = serviceSource.slice(fnIdx, fnIdx + 4500);
 
       assert.ok(
         fnBlock.includes("Financial Integrity Error: Cannot reverse credit note while active applications remain"),

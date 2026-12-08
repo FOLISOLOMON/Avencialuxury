@@ -76,9 +76,45 @@ interface OverviewData {
   };
 }
 
+interface StatementLine {
+  code: string;
+  name: string;
+  amount: number;
+}
+
+interface StatementsData {
+  filters: { from: string | null; to: string | null };
+  incomeStatement: {
+    revenueLines: StatementLine[];
+    totalRevenue: number;
+    cogsLines: StatementLine[];
+    totalCogs: number;
+    grossProfit: number;
+    operatingExpenseLines: StatementLine[];
+    totalOperatingExpenses: number;
+    netIncome: number;
+  };
+  balanceSheet: {
+    assetLines: StatementLine[];
+    totalAssets: number;
+    liabilityLines: StatementLine[];
+    totalLiabilities: number;
+    equityLines: StatementLine[];
+    cumulativeNetIncome: number;
+    totalEquity: number;
+    totalLiabilitiesAndEquity: number;
+    variance: number;
+    isBalanced: boolean;
+  };
+}
+
 export default function AccountingPage() {
   const [data, setData] = useState<OverviewData | null>(null);
-  const [tab, setTab] = useState<"coa" | "journals" | "d4">("coa");
+  const [statements, setStatements] = useState<StatementsData | null>(null);
+  const [stmtFrom, setStmtFrom] = useState("");
+  const [stmtTo, setStmtTo] = useState("");
+  const [stmtLoading, setStmtLoading] = useState(false);
+  const [tab, setTab] = useState<"coa" | "statements" | "journals" | "d4">("coa");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -105,9 +141,27 @@ export default function AccountingPage() {
     }
   }, []);
 
+  const loadStatements = useCallback(async (fromVal?: string, toVal?: string) => {
+    setStmtLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (fromVal) qs.set("from", fromVal);
+      if (toVal) qs.set("to", toVal);
+      const q = qs.toString();
+      const res = await fetch(`/api/accounting/statements${q ? `?${q}` : ""}`);
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setStatements(json.data);
+      }
+    } finally {
+      setStmtLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadOverview();
-  }, [loadOverview]);
+    loadStatements();
+  }, [loadOverview, loadStatements]);
 
   const handleInitCoa = async () => {
     setBusy(true);
@@ -248,9 +302,12 @@ export default function AccountingPage() {
             </Card>
           </div>
 
-          <div className="flex gap-2 border-b border-border pb-2">
+          <div className="flex gap-2 border-b border-border pb-2 flex-wrap">
             <Button size="sm" variant={tab === "coa" ? "primary" : "outline"} onClick={() => setTab("coa")}>
               Trial Balance ({data.accounts.length})
+            </Button>
+            <Button size="sm" variant={tab === "statements" ? "primary" : "outline"} onClick={() => setTab("statements")}>
+              Financial Statements
             </Button>
             <Button size="sm" variant={tab === "journals" ? "primary" : "outline"} onClick={() => setTab("journals")}>
               Journals ({data.recentJournals.length})
@@ -287,6 +344,147 @@ export default function AccountingPage() {
                 </tbody>
               </table>
             </Card>
+          )}
+
+          {tab === "statements" && (
+            <div className="space-y-4">
+              <Card className="p-3.5 flex flex-wrap items-end gap-3">
+                <div className="w-44">
+                  <Input
+                    label="P&L From"
+                    type="date"
+                    value={stmtFrom}
+                    onChange={(e) => setStmtFrom(e.target.value)}
+                  />
+                </div>
+                <div className="w-44">
+                  <Input
+                    label="P&L / Balance Sheet As Of"
+                    type="date"
+                    value={stmtTo}
+                    onChange={(e) => setStmtTo(e.target.value)}
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  isLoading={stmtLoading}
+                  onClick={() => loadStatements(stmtFrom, stmtTo)}
+                >
+                  Apply Date Filter
+                </Button>
+              </Card>
+
+              {!statements ? (
+                <Card className="p-8 text-center text-xs text-muted-foreground">Loading statements...</Card>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                  {/* INCOME STATEMENT (P&L) */}
+                  <Card className="p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border pb-2">
+                      <h3 className="font-black text-sm text-foreground">Income Statement (P&amp;L)</h3>
+                      <Badge variant={statements.incomeStatement.netIncome >= 0 ? "success" : "destructive"}>
+                        Net Income: {formatCurrency(statements.incomeStatement.netIncome)}
+                      </Badge>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Revenue</div>
+                      {statements.incomeStatement.revenueLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border">
+                        <span>Total Revenue</span>
+                        <span>{formatCurrency(statements.incomeStatement.totalRevenue)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Cost of Goods Sold (COGS)</div>
+                      {statements.incomeStatement.cogsLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border">
+                        <span>Gross Profit</span>
+                        <span>{formatCurrency(statements.incomeStatement.grossProfit)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Operating Expenses</div>
+                      {statements.incomeStatement.operatingExpenseLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-black text-sm text-foreground pt-2 border-t border-border">
+                        <span>Net Income</span>
+                        <span>{formatCurrency(statements.incomeStatement.netIncome)}</span>
+                      </div>
+                    </div>
+                  </Card>
+
+                  {/* BALANCE SHEET */}
+                  <Card className="p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-border pb-2">
+                      <h3 className="font-black text-sm text-foreground">Balance Sheet</h3>
+                      <Badge variant={statements.balanceSheet.isBalanced ? "success" : "destructive"}>
+                        {statements.balanceSheet.isBalanced
+                          ? "BALANCED"
+                          : `VARIANCE: ${formatCurrency(statements.balanceSheet.variance)}`}
+                      </Badge>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Assets</div>
+                      {statements.balanceSheet.assetLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border">
+                        <span>Total Assets</span>
+                        <span>{formatCurrency(statements.balanceSheet.totalAssets)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Liabilities</div>
+                      {statements.balanceSheet.liabilityLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between font-bold text-foreground pt-1 border-t border-border">
+                        <span>Total Liabilities</span>
+                        <span>{formatCurrency(statements.balanceSheet.totalLiabilities)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-bold text-foreground">Equity</div>
+                      {statements.balanceSheet.equityLines.map((l) => (
+                        <div key={l.code} className="flex justify-between text-muted-foreground">
+                          <span>{l.code} {l.name}</span>
+                          <span className="font-mono">{formatCurrency(l.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Current &amp; Retained Net Income</span>
+                        <span className="font-mono">{formatCurrency(statements.balanceSheet.cumulativeNetIncome)}</span>
+                      </div>
+                      <div className="flex justify-between font-black text-sm text-foreground pt-2 border-t border-border">
+                        <span>Total Liabilities &amp; Equity</span>
+                        <span>{formatCurrency(statements.balanceSheet.totalLiabilitiesAndEquity)}</span>
+                      </div>
+                    </div>
+                  </Card>
+                </div>
+              )}
+            </div>
           )}
 
           {tab === "journals" && (
