@@ -38,11 +38,22 @@ import {
   PieChart,
   LineChart,
   Layers,
+  CheckCircle2,
+  AlertTriangle,
+  Wallet,
 } from "lucide-react";
 import { WeeklyCollectionsSection } from "@/components/reports/WeeklyCollectionsSection";
+import {
+  computeFinancialSummary,
+  deriveSaleFinancials,
+  fromPesewas,
+  type FinancialBatchInput,
+  type FinancialSaleInput,
+} from "@/lib/calculations/reporting-engine";
 
 interface SaleItem {
   id: string;
+  productId?: string | null;
   quantity: number;
   unitPrice: number;
   revenue: number;
@@ -50,17 +61,49 @@ interface SaleItem {
   profit: number;
   batchId?: string | null;
   batch?: { id: string; reference: string } | null;
-  product: { id?: string; name: string; sku: string | null };
+  product: { id?: string; name: string; sku: string | null; category?: string | null };
+}
+
+interface SaleRefundItem {
+  saleItemId: string;
+  quantity: number;
+  refundAmount: number;
+  returnCondition: string;
+  restockedQuantity: number;
+  reversedCogs: number;
+}
+
+interface SaleRefund {
+  id: string;
+  refundAmount: number;
+  cashRefunded: number;
+  creditApplied: number;
+  returnedCogs: number;
+  items?: SaleRefundItem[];
+}
+
+interface SalePayment {
+  amount: number;
+  isVoided?: boolean;
+  paymentMethod?: string;
 }
 
 interface Sale {
   id: string;
   saleDate: string;
+  subtotal?: number;
+  discount?: number;
   totalAmount: number;
+  totalCost?: number;
   grossProfit: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus?: string;
   paymentMethod: string;
   status: string;
   saleItems: SaleItem[];
+  salePayments?: SalePayment[];
+  refunds?: SaleRefund[];
 }
 
 interface Product {
@@ -307,21 +350,102 @@ function calcTrend(curr: number, prev: number) {
   };
 }
 
-function scopeSalesToBatch(salesList: Sale[], batchId: string): Sale[] {
-  if (batchId === "ALL") return salesList;
-  const scoped: Sale[] = [];
+function scopeSalesToBatchInputs(
+  salesList: Sale[],
+  batchId: string,
+  productLookup: { byId: Map<string, Product>; byName: Map<string, Product> }
+): Array<{ sale: Sale; input: FinancialSaleInput }> {
+  const toInput = (s: Sale): FinancialSaleInput => ({
+    id: s.id,
+    status: s.status,
+    paymentStatus: s.paymentStatus,
+    paymentMethod: s.paymentMethod,
+    subtotal: s.subtotal,
+    discount: s.discount,
+    totalAmount: s.totalAmount,
+    totalCost: s.totalCost,
+    grossProfit: s.grossProfit,
+    amountPaid: s.amountPaid,
+    balanceDue: s.balanceDue,
+    salePayments: s.salePayments,
+    refunds: s.refunds,
+    saleItems: (s.saleItems || []).map((it) => {
+      const match =
+        (it.product?.id ? productLookup.byId.get(it.product.id) : undefined) ??
+        (it.product?.name ? productLookup.byName.get(it.product.name.toLowerCase()) : undefined);
+      return {
+        ...it,
+        category: it.product?.category || match?.category || "Perfumes",
+      };
+    }),
+  });
+
+  if (batchId === "ALL") {
+    return salesList.map((s) => ({ sale: s, input: toInput(s) }));
+  }
+
+  const scoped: Array<{ sale: Sale; input: FinancialSaleInput }> = [];
   for (const s of salesList) {
-    const matching = (s.saleItems || []).filter(
-      (it) => (it.batchId || it.batch?.id) === batchId
-    );
-    if (matching.length === 0) continue;
-    const rev = matching.reduce((sum, it) => sum + Number(it.revenue || 0), 0);
-    const prof = matching.reduce((sum, it) => sum + Number(it.profit || 0), 0);
+    const baseInput = toInput(s);
+    const derived = deriveSaleFinancials(baseInput);
+    const matchingLines = derived.lines.filter((l) => l.batchId === batchId);
+    if (matchingLines.length === 0) continue;
+
+    if (matchingLines.length === derived.lines.length) {
+      scoped.push({ sale: s, input: baseInput });
+      continue;
+    }
+
+    const matchingItemIds = new Set(matchingLines.map((l) => l.saleItemId));
+    const matchingGrossP = matchingLines.reduce((acc, l) => acc + l.grossRevenuePesewas, 0);
+    const matchingDiscP = matchingLines.reduce((acc, l) => acc + l.allocatedDiscountPesewas, 0);
+    const matchingAdjRevP = matchingLines.reduce((acc, l) => acc + l.adjustedRevenuePesewas, 0);
+    const matchingCogsP = matchingLines.reduce((acc, l) => acc + l.grossCogsPesewas, 0);
+    const fullAdjRevP = Math.max(1, derived.grossSalesPesewas - derived.discountPesewas);
+    const ratio = matchingAdjRevP / fullAdjRevP;
+
+    const scopedRefunds = (s.refunds || [])
+      .map((r) => {
+        const items = (r.items || []).filter((ri) => matchingItemIds.has(ri.saleItemId));
+        if (items.length === 0) return null;
+        const rAmt = items.reduce((a, ri) => a + Number(ri.refundAmount || 0), 0);
+        const rCogs = items.reduce((a, ri) => a + Number(ri.reversedCogs || 0), 0);
+        const rRatio = Number(r.refundAmount || 0) > 0 ? rAmt / Number(r.refundAmount) : 0;
+        return {
+          ...r,
+          refundAmount: rAmt,
+          returnedCogs: rCogs,
+          cashRefunded: Math.round(Number(r.cashRefunded || 0) * rRatio * 100) / 100,
+          creditApplied: Math.round(Number(r.creditApplied || 0) * rRatio * 100) / 100,
+          items,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
     scoped.push({
-      ...s,
-      saleItems: matching,
-      totalAmount: rev,
-      grossProfit: prof,
+      sale: s,
+      input: {
+        ...baseInput,
+        subtotal: fromPesewas(matchingGrossP),
+        discount: fromPesewas(matchingDiscP),
+        totalAmount: fromPesewas(matchingAdjRevP),
+        totalCost: fromPesewas(matchingCogsP),
+        grossProfit: fromPesewas(matchingAdjRevP - matchingCogsP),
+        amountPaid:
+          s.amountPaid !== undefined
+            ? Math.round(Number(s.amountPaid || 0) * ratio * 100) / 100
+            : undefined,
+        balanceDue:
+          s.balanceDue !== undefined
+            ? Math.round(Number(s.balanceDue || 0) * ratio * 100) / 100
+            : undefined,
+        salePayments: s.salePayments?.map((p) => ({
+          ...p,
+          amount: Math.round(Number(p.amount || 0) * ratio * 100) / 100,
+        })),
+        refunds: scopedRefunds,
+        saleItems: (baseInput.saleItems || []).filter((it) => matchingItemIds.has(it.id)),
+      },
     });
   }
   return scoped;
@@ -392,11 +516,21 @@ export default function ReportsPage() {
     ? `Batch: ${selectedBatch.reference} (${selectedBatch.status})`
     : "All Batches (Company-Wide)";
 
-  // Un-scoped current-window sales & expenses (used for batch comparison table)
+  // Product Category Lookup Map
+  const productLookup = useMemo(() => {
+    const byId = new Map<string, Product>();
+    const byName = new Map<string, Product>();
+    products.forEach((p) => {
+      byId.set(p.id, p);
+      byName.set(p.name.toLowerCase(), p);
+    });
+    return { byId, byName };
+  }, [products]);
+
+  // Un-scoped current-window sales & expenses (including VOIDED so engine tracks voided count cleanly)
   const windowSalesAll = useMemo(
     () =>
       sales.filter((s) => {
-        if (s.status === "VOIDED") return false;
         const d = new Date(s.saleDate);
         return d >= windowRange.start && d <= windowRange.end;
       }),
@@ -412,20 +546,19 @@ export default function ReportsPage() {
     [expenses, windowRange]
   );
 
-  // Scoped sales & expenses (exact FIFO batch item attribution when a batch is selected)
-  const filteredSales = useMemo(
-    () => scopeSalesToBatch(windowSalesAll, selectedBatchId),
-    [windowSalesAll, selectedBatchId]
+  // Scoped sales & expenses (with full-order proportional discount & refund attribution)
+  const scopedSalesEntries = useMemo(
+    () => scopeSalesToBatchInputs(windowSalesAll, selectedBatchId, productLookup),
+    [windowSalesAll, selectedBatchId, productLookup]
   );
 
-  const prevSales = useMemo(() => {
+  const prevScopedSalesEntries = useMemo(() => {
     const windowPrev = sales.filter((s) => {
-      if (s.status === "VOIDED") return false;
       const d = new Date(s.saleDate);
       return d >= windowRange.prevStart && d <= windowRange.prevEnd;
     });
-    return scopeSalesToBatch(windowPrev, selectedBatchId);
-  }, [sales, windowRange, selectedBatchId]);
+    return scopeSalesToBatchInputs(windowPrev, selectedBatchId, productLookup);
+  }, [sales, windowRange, selectedBatchId, productLookup]);
 
   const filteredExpenses = useMemo(() => {
     if (selectedBatchId === "ALL") return windowExpensesAll;
@@ -446,43 +579,97 @@ export default function ReportsPage() {
     [expenses, windowRange, selectedBatchId]
   );
 
-  // Executive KPIs
-  const totalRevenue = useMemo(
-    () => filteredSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
-    [filteredSales]
+  const financialBatches = useMemo<FinancialBatchInput[]>(
+    () =>
+      batches.map((b) => {
+        const items = b.batchItems || [];
+        return {
+          id: b.id,
+          reference: b.reference,
+          status: b.status,
+          supplierName: b.supplier?.name || null,
+          totalInvestment: Number(b.totalInvestment || 0),
+          purchasedUnits: items.reduce((s, bi) => s + Number(bi.quantityPurchased || 0), 0),
+          remainingUnits: items.reduce((s, bi) => s + Number(bi.quantityRemaining || 0), 0),
+        };
+      }),
+    [batches]
   );
-  const totalGrossProfit = useMemo(
-    () => filteredSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0),
-    [filteredSales]
-  );
-  const totalCogs = Math.max(0, totalRevenue - totalGrossProfit);
-  const totalExpensesAmt = useMemo(
-    () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
-    [filteredExpenses]
-  );
-  const netRealizedProfit = totalGrossProfit - totalExpensesAmt;
 
-  const validSalesCount = filteredSales.length;
-  const avgOrderValue = validSalesCount > 0 ? totalRevenue / validSalesCount : 0;
-  const profitMarginPercent =
-    totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 100) : 0;
+  const windowAllInputs = useMemo(
+    () => scopeSalesToBatchInputs(windowSalesAll, "ALL", productLookup),
+    [windowSalesAll, productLookup]
+  );
 
-  // Previous period comparison KPIs
-  const prevRevenue = useMemo(
-    () => prevSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
-    [prevSales]
+  const windowAllSummary = useMemo(
+    () =>
+      computeFinancialSummary({
+        sales: windowAllInputs.map((e) => e.input),
+        expenses: windowExpensesAll.map((e) => ({
+          id: e.id,
+          amount: e.amount,
+          batchId: e.batchId || e.batch?.id || null,
+        })),
+        batches: financialBatches,
+      }),
+    [windowAllInputs, windowExpensesAll, financialBatches]
   );
-  const prevGrossProfit = useMemo(
-    () => prevSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0),
-    [prevSales]
-  );
-  const prevExpensesAmt = useMemo(
-    () => prevExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
-    [prevExpenses]
-  );
-  const prevNetProfit = prevGrossProfit - prevExpensesAmt;
 
-  // Dynamic Chart Buckets matching selected Date Range
+  const activeSummary = useMemo(() => {
+    if (selectedBatchId === "ALL") return windowAllSummary;
+    return computeFinancialSummary({
+      sales: scopedSalesEntries.map((e) => e.input),
+      expenses: filteredExpenses.map((e) => ({
+        id: e.id,
+        amount: e.amount,
+        batchId: e.batchId || e.batch?.id || null,
+      })),
+      batches: financialBatches.filter((b) => b.id === selectedBatchId),
+    });
+  }, [selectedBatchId, windowAllSummary, scopedSalesEntries, filteredExpenses, financialBatches]);
+
+  const prevSummary = useMemo(
+    () =>
+      computeFinancialSummary({
+        sales: prevScopedSalesEntries.map((e) => e.input),
+        expenses: prevExpenses.map((e) => ({
+          id: e.id,
+          amount: e.amount,
+          batchId: e.batchId || e.batch?.id || null,
+        })),
+      }),
+    [prevScopedSalesEntries, prevExpenses]
+  );
+
+  // Date lookup map for active derived sales
+  const derivedSalesWithDates = useMemo(() => {
+    const dateById = new Map<string, string>();
+    scopedSalesEntries.forEach(({ sale }) => dateById.set(sale.id, sale.saleDate));
+    return activeSummary.derivedSales
+      .filter((d) => d.status !== "VOIDED")
+      .map((d) => ({ derived: d, saleDate: dateById.get(d.saleId) || "" }));
+  }, [activeSummary.derivedSales, scopedSalesEntries]);
+
+  // Executive KPIs (from central integer-pesewa reporting engine)
+  const grossSales = activeSummary.grossSales;
+  const totalDiscounts = activeSummary.totalDiscounts;
+  const totalRefunds = activeSummary.totalRefunds;
+  const totalRevenue = activeSummary.netSales;
+  const totalGrossProfit = activeSummary.grossProfit;
+  const totalCogs = activeSummary.netCogs;
+  const totalExpensesAmt = activeSummary.operatingExpenses;
+  const netRealizedProfit = activeSummary.netProfit;
+
+  const validSalesCount = activeSummary.orderCounts.activeTotal;
+  const avgOrderValue = activeSummary.avgOrderValue;
+  const profitMarginPercent = Math.round(activeSummary.grossMarginPercent);
+
+  const prevRevenue = prevSummary.netSales;
+  const prevGrossProfit = prevSummary.grossProfit;
+  const prevExpensesAmt = prevSummary.operatingExpenses;
+  const prevNetProfit = prevSummary.netProfit;
+
+  // Dynamic Chart Buckets matching selected Date Range (using discount- & refund-adjusted net sales & profit)
   const trendSeries = useMemo<TrendBucket[]>(() => {
     if (dateRange === "TODAY" || dateRange === "YESTERDAY") {
       // 6 intraday 4-hour blocks
@@ -494,11 +681,11 @@ export default function ReportsPage() {
         profit: 0,
         orders: 0,
       }));
-      filteredSales.forEach((s) => {
-        const h = new Date(s.saleDate).getHours();
+      derivedSalesWithDates.forEach(({ derived, saleDate }) => {
+        const h = new Date(saleDate).getHours();
         const b = Math.min(5, Math.floor(h / 4));
-        buckets[b].revenue += Number(s.totalAmount || 0);
-        buckets[b].profit += Number(s.grossProfit || 0);
+        buckets[b].revenue += fromPesewas(derived.netSalesPesewas);
+        buckets[b].profit += fromPesewas(derived.grossProfitPesewas);
         buckets[b].orders += 1;
       });
       return buckets;
@@ -516,10 +703,10 @@ export default function ReportsPage() {
           orders: 0,
         };
       });
-      filteredSales.forEach((s) => {
-        const m = new Date(s.saleDate).getMonth();
-        buckets[m].revenue += Number(s.totalAmount || 0);
-        buckets[m].profit += Number(s.grossProfit || 0);
+      derivedSalesWithDates.forEach(({ derived, saleDate }) => {
+        const m = new Date(saleDate).getMonth();
+        buckets[m].revenue += fromPesewas(derived.netSalesPesewas);
+        buckets[m].profit += fromPesewas(derived.grossProfitPesewas);
         buckets[m].orders += 1;
       });
       return buckets;
@@ -543,13 +730,13 @@ export default function ReportsPage() {
           orders: 0,
         };
       });
-      filteredSales.forEach((s) => {
+      derivedSalesWithDates.forEach(({ derived, saleDate }) => {
         const diffDays = Math.floor(
-          (new Date(s.saleDate).getTime() - windowRange.start.getTime()) / 86400000
+          (new Date(saleDate).getTime() - windowRange.start.getTime()) / 86400000
         );
         const idx = Math.min(weeks - 1, Math.max(0, Math.floor(diffDays / 7)));
-        buckets[idx].revenue += Number(s.totalAmount || 0);
-        buckets[idx].profit += Number(s.grossProfit || 0);
+        buckets[idx].revenue += fromPesewas(derived.netSalesPesewas);
+        buckets[idx].profit += fromPesewas(derived.grossProfitPesewas);
         buckets[idx].orders += 1;
       });
       return buckets;
@@ -578,68 +765,58 @@ export default function ReportsPage() {
       });
     }
 
-    filteredSales.forEach((s) => {
-      const d = new Date(s.saleDate);
+    derivedSalesWithDates.forEach(({ derived, saleDate }) => {
+      const d = new Date(saleDate);
       const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
       const idx = lookup.get(key);
       if (idx !== undefined) {
-        buckets[idx].revenue += Number(s.totalAmount || 0);
-        buckets[idx].profit += Number(s.grossProfit || 0);
+        buckets[idx].revenue += fromPesewas(derived.netSalesPesewas);
+        buckets[idx].profit += fromPesewas(derived.grossProfitPesewas);
         buckets[idx].orders += 1;
       }
     });
 
     return buckets;
-  }, [dateRange, windowRange, filteredSales]);
+  }, [dateRange, windowRange, derivedSalesWithDates]);
 
-  // Payment Method Breakdown
+  // Payment Method Breakdown (net sales by payment method)
   const paymentBreakdown = useMemo(() => {
-    const map: Record<string, { count: number; amount: number }> = {};
-    filteredSales.forEach((s) => {
-      const method = (s.paymentMethod || "OTHER").replace(/_/g, " ");
-      if (!map[method]) map[method] = { count: 0, amount: 0 };
+    const map: Record<string, { count: number; amountPesewas: number }> = {};
+    derivedSalesWithDates.forEach(({ derived }) => {
+      const method = (derived.paymentMethod || "OTHER").replace(/_/g, " ");
+      if (!map[method]) map[method] = { count: 0, amountPesewas: 0 };
       map[method].count += 1;
-      map[method].amount += Number(s.totalAmount || 0);
+      map[method].amountPesewas += derived.netSalesPesewas;
     });
-    const entries = Object.entries(map).sort((a, b) => b[1].amount - a[1].amount);
-    const total = entries.reduce((sum, [, v]) => sum + v.amount, 0) || 1;
+    const entries = Object.entries(map).sort((a, b) => b[1].amountPesewas - a[1].amountPesewas);
+    const total = entries.reduce((sum, [, v]) => sum + v.amountPesewas, 0) || 1;
     return entries.map(([method, v]) => ({
       method,
       count: v.count,
-      amount: v.amount,
-      sharePercent: Math.round((v.amount / total) * 100),
+      amount: fromPesewas(v.amountPesewas),
+      sharePercent: Math.round((v.amountPesewas / total) * 100),
     }));
-  }, [filteredSales]);
+  }, [derivedSalesWithDates]);
 
-  // Product Category Lookup Map
-  const productLookup = useMemo(() => {
-    const byId = new Map<string, Product>();
-    const byName = new Map<string, Product>();
-    products.forEach((p) => {
-      byId.set(p.id, p);
-      byName.set(p.name.toLowerCase(), p);
-    });
-    return { byId, byName };
-  }, [products]);
-
-  // Category Share Breakdown
+  // Category Share Breakdown (discount- & refund-adjusted net revenue)
   const categoryBreakdown = useMemo(() => {
-    const map: Record<string, { count: number; amount: number }> = {};
-    filteredSales.forEach((s) => {
-      (s.saleItems || []).forEach((item) => {
-        const match =
-          (item.product?.id ? productLookup.byId.get(item.product.id) : undefined) ??
-          (item.product?.name ? productLookup.byName.get(item.product.name.toLowerCase()) : undefined);
-        const category = match?.category || "Perfumes";
-        if (!map[category]) map[category] = { count: 0, amount: 0 };
-        map[category].count += Number(item.quantity || 0);
-        map[category].amount += Number(item.revenue || 0);
+    const map: Record<string, { count: number; amountPesewas: number }> = {};
+    derivedSalesWithDates.forEach(({ derived }) => {
+      derived.lines.forEach((line) => {
+        const category = line.category || "Perfumes";
+        if (!map[category]) map[category] = { count: 0, amountPesewas: 0 };
+        map[category].count += line.netQuantity;
+        map[category].amountPesewas += line.netRevenuePesewas;
       });
     });
     return Object.entries(map)
-      .sort((a, b) => b[1].amount - a[1].amount)
-      .map(([category, v]) => ({ category, ...v }));
-  }, [filteredSales, productLookup]);
+      .sort((a, b) => b[1].amountPesewas - a[1].amountPesewas)
+      .map(([category, v]) => ({
+        category,
+        count: v.count,
+        amount: fromPesewas(v.amountPesewas),
+      }));
+  }, [derivedSalesWithDates]);
 
   // Expense Category Breakdown
   const expenseCategories = useMemo(() => {
@@ -702,103 +879,47 @@ export default function ReportsPage() {
     };
   }, [donutTab, paymentBreakdown, categoryBreakdown, expenseCategories]);
 
-  // Top-Selling Products Leaderboard
-  const topProducts = useMemo(() => {
-    const map: Record<
-      string,
-      {
-        name: string;
-        sku: string;
-        unitsSold: number;
-        revenue: number;
-        cost: number;
-        profit: number;
-      }
-    > = {};
-
-    filteredSales.forEach((s) => {
-      (s.saleItems || []).forEach((item) => {
-        const key = item.product?.name || item.id;
-        if (!map[key]) {
-          map[key] = {
-            name: item.product?.name || "Perfume",
-            sku: item.product?.sku || "-",
-            unitsSold: 0,
-            revenue: 0,
-            cost: 0,
-            profit: 0,
-          };
-        }
-        map[key].unitsSold += Number(item.quantity || 0);
-        map[key].revenue += Number(item.revenue || 0);
-        map[key].cost += Number(item.cost || 0);
-        map[key].profit += Number(item.profit || 0);
-      });
-    });
-
-    return Object.values(map)
-      .sort((a, b) => b.revenue - a.revenue)
-      .map((p) => ({
-        ...p,
-        marginPercent: p.revenue > 0 ? Math.round((p.profit / p.revenue) * 100) : 0,
-      }));
-  }, [filteredSales]);
+  // Top-Selling Products Leaderboard (Discount- & Refund-Adjusted)
+  const topProducts = useMemo(
+    () =>
+      activeSummary.products.map((p) => ({
+        name: p.name,
+        sku: p.sku || "-",
+        unitsSold: p.netUnitsSold,
+        revenue: p.netRevenue,
+        cost: p.netCogs,
+        profit: p.netProfit,
+        marginPercent: Math.round(p.marginPercent),
+      })),
+    [activeSummary.products]
+  );
 
   // Unconditional pagination hooks
   const topProductsPg = usePagination(topProducts, 8);
 
-  // Batch-by-Batch Performance Comparison (always computed for current period)
-  const batchComparison = useMemo(() => {
-    const revByBatch = new Map<string, { revenue: number; profit: number }>();
-    windowSalesAll.forEach((s) => {
-      (s.saleItems || []).forEach((it) => {
-        const bId = it.batchId || it.batch?.id;
-        if (!bId) return;
-        const prev = revByBatch.get(bId) || { revenue: 0, profit: 0 };
-        prev.revenue += Number(it.revenue || 0);
-        prev.profit += Number(it.profit || 0);
-        revByBatch.set(bId, prev);
-      });
-    });
-
-    const expByBatch = new Map<string, number>();
-    windowExpensesAll.forEach((e) => {
-      const bId = e.batchId || e.batch?.id;
-      if (!bId) return;
-      expByBatch.set(bId, (expByBatch.get(bId) || 0) + Number(e.amount || 0));
-    });
-
-    return batches
-      .map((b) => {
-        const items = b.batchItems || [];
-        const purchasedUnits = items.reduce((s, i) => s + Number(i.quantityPurchased || 0), 0);
-        const remainingUnits = items.reduce((s, i) => s + Number(i.quantityRemaining || 0), 0);
-        const soldUnits = Math.max(0, purchasedUnits - remainingUnits);
-        const sellThroughPct = purchasedUnits > 0 ? Math.round((soldUnits / purchasedUnits) * 100) : 0;
-        const stats = revByBatch.get(b.id) || { revenue: 0, profit: 0 };
-        const linkedExpenses = expByBatch.get(b.id) || 0;
-        const marginPercent = stats.revenue > 0 ? Math.round((stats.profit / stats.revenue) * 100) : 0;
-        const netProfit = stats.profit - linkedExpenses;
-
-        return {
-          id: b.id,
-          reference: b.reference,
-          status: b.status,
-          supplierName: b.supplier?.name || null,
-          purchasedUnits,
-          remainingUnits,
-          soldUnits,
-          sellThroughPct,
-          totalInvestment: Number(b.totalInvestment || 0),
-          revenue: stats.revenue,
-          profit: stats.profit,
-          marginPercent,
-          linkedExpenses,
-          netProfit,
-        };
-      })
-      .sort((a, b) => b.revenue - a.revenue || b.totalInvestment - a.totalInvestment);
-  }, [batches, windowSalesAll, windowExpensesAll]);
+  // Batch-by-Batch Performance Comparison (always computed via reporting engine for current period)
+  const batchComparison = useMemo(
+    () =>
+      windowAllSummary.batches.map((b) => ({
+        id: b.id,
+        reference: b.reference,
+        status: b.status,
+        supplierName: b.supplierName,
+        purchasedUnits: b.purchasedUnits,
+        remainingUnits: b.remainingUnits,
+        soldUnits: b.unitsSold,
+        sellThroughPct: b.sellThroughPct,
+        totalInvestment: b.totalInvestment,
+        discounts: b.discounts,
+        refunds: b.refunds,
+        revenue: b.netSales,
+        profit: b.grossProfit,
+        marginPercent: Math.round(b.marginPercent),
+        linkedExpenses: b.linkedExpenses,
+        netProfit: b.netProfit,
+      })),
+    [windowAllSummary.batches]
+  );
 
   const batchPg = usePagination(batchComparison, 6);
 
@@ -909,6 +1030,9 @@ export default function ReportsPage() {
     currency: "GHS",
     summary: {
       totalRevenue,
+      grossSales,
+      totalDiscounts,
+      totalRefunds,
       totalCogs,
       totalGrossProfit,
       grossMarginPercent: profitMarginPercent,
@@ -916,6 +1040,15 @@ export default function ReportsPage() {
       netProfit: netRealizedProfit,
       validSalesCount,
       avgOrderValue,
+      cashCollected: activeSummary.cashCollected,
+      cashRefunded: activeSummary.cashRefunded,
+      netCashCollected: activeSummary.netCashCollected,
+      outstandingBalances: activeSummary.outstandingBalances,
+      orderCounts: activeSummary.orderCounts,
+      reconciliationStatus: {
+        allPassed: activeSummary.reconciliation.allPassed,
+        discrepancies: activeSummary.reconciliation.discrepancies,
+      },
     },
     paymentBreakdown,
     topProducts,
@@ -1081,6 +1214,23 @@ export default function ReportsPage() {
               <span className="text-xs text-muted-foreground font-medium px-1 whitespace-nowrap">
                 {windowRange.label}
               </span>
+              {activeSummary.reconciliation.allPassed ? (
+                <span
+                  title="Company = Products = Batches reconciled in integer pesewas"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold whitespace-nowrap"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Reconciled
+                </span>
+              ) : (
+                <span
+                  title={activeSummary.reconciliation.discrepancies.join("; ")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-semibold whitespace-nowrap"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Variance ({activeSummary.reconciliation.discrepancies.length})
+                </span>
+              )}
             </div>
           </Card>
 
@@ -1089,10 +1239,10 @@ export default function ReportsPage() {
             <div className="animate-fade-up" style={{ animationDelay: "0ms" }}>
               <MetricCard
                 variant="hero"
-                label="Turnover (Revenue)"
+                label="Net Sales Revenue"
                 value={formatCurrency(totalRevenue)}
                 trend={calcTrend(totalRevenue, prevRevenue)}
-                description={`${validSalesCount} completed orders · Avg ${formatCurrency(avgOrderValue)}`}
+                description={`Gross ${formatCurrency(grossSales)} · Disc -${formatCurrency(totalDiscounts)}${totalRefunds > 0 ? ` · Ref -${formatCurrency(totalRefunds)}` : ""}`}
                 icon={DollarSign}
               />
             </div>
@@ -1102,7 +1252,7 @@ export default function ReportsPage() {
                 label="Gross Profit"
                 value={formatCurrency(totalGrossProfit)}
                 trend={calcTrend(totalGrossProfit, prevGrossProfit)}
-                description={`${profitMarginPercent}% gross margin`}
+                description={`${profitMarginPercent}% gross margin · Net COGS ${formatCurrency(totalCogs)}`}
                 icon={TrendingUp}
               />
             </div>
@@ -1126,6 +1276,60 @@ export default function ReportsPage() {
               />
             </div>
           </div>
+
+          {/* Cash Collection, Receivables & Order Lifecycle Strip (Separate Cash vs Sales Dimension) */}
+          <Card className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-center">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-muted-foreground">Actual Cash Collected</div>
+                <div className="text-base font-bold tabular-nums text-foreground">
+                  {formatCurrency(activeSummary.cashCollected)}
+                </div>
+                <div className="text-[11px] text-muted-foreground truncate">
+                  {activeSummary.cashRefunded > 0
+                    ? `Net ${formatCurrency(activeSummary.netCashCollected)} after ${formatCurrency(activeSummary.cashRefunded)} refunded`
+                    : "Verified payment receipts"}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-medium text-muted-foreground">Outstanding Customer Balances</div>
+              <div className="text-base font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                {formatCurrency(activeSummary.outstandingBalances)}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Partial ({activeSummary.orderCounts.partial}) &amp; Unpaid ({activeSummary.orderCounts.unpaid})
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-medium text-muted-foreground">Discounts &amp; Refunds</div>
+              <div className="text-sm font-semibold tabular-nums text-foreground">
+                -{formatCurrency(totalDiscounts)} <span className="text-xs font-normal text-muted-foreground">disc</span>
+                {" · "}
+                -{formatCurrency(totalRefunds)} <span className="text-xs font-normal text-muted-foreground">ref</span>
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                AOV {formatCurrency(avgOrderValue)} across {validSalesCount} active orders
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 lg:justify-end">
+              <Badge variant="success">Completed: {activeSummary.orderCounts.completed}</Badge>
+              <Badge variant="warning">Partial: {activeSummary.orderCounts.partial}</Badge>
+              <Badge variant="outline">Unpaid: {activeSummary.orderCounts.unpaid}</Badge>
+              {activeSummary.orderCounts.refunded > 0 && (
+                <Badge variant="secondary">Refunded: {activeSummary.orderCounts.refunded}</Badge>
+              )}
+              {activeSummary.orderCounts.voided > 0 && (
+                <Badge variant="destructive">Voided: {activeSummary.orderCounts.voided} excl.</Badge>
+              )}
+            </div>
+          </Card>
 
           {/* Interactive Animated Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1264,7 +1468,7 @@ export default function ReportsPage() {
                     Top-Selling Fragrances
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Ranked by period revenue &amp; FIFO profit contribution
+                    Discount- &amp; refund-adjusted net revenue &amp; FIFO profit contribution
                   </p>
                 </div>
                 <Badge variant="outline">{topProducts.length} SKUs sold</Badge>
@@ -1362,7 +1566,7 @@ export default function ReportsPage() {
                     Batch-by-Batch Performance Comparison
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    FIFO revenue, gross profit, linked expenses &amp; sell-through across batches for {windowRange.label}
+                    Discount- &amp; refund-adjusted FIFO revenue, gross profit, linked expenses &amp; sell-through for {windowRange.label}
                   </p>
                 </div>
                 <Badge variant="outline">{batchComparison.length} Batches</Badge>
@@ -1375,7 +1579,8 @@ export default function ReportsPage() {
                       <th className="py-2 pr-3 font-medium">Batch Reference</th>
                       <th className="py-2 px-2 font-medium">Sell-Through</th>
                       <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Investment</th>
-                      <th className="py-2 px-2 text-right font-medium">Revenue</th>
+                      <th className="py-2 px-2 text-right font-medium hidden lg:table-cell">Discounts</th>
+                      <th className="py-2 px-2 text-right font-medium">Net Sales</th>
                       <th className="py-2 px-2 text-right font-medium hidden sm:table-cell">Gross Profit</th>
                       <th className="py-2 px-2 text-right font-medium">Net Profit</th>
                       <th className="py-2 pl-2 text-right font-medium">Action</th>
@@ -1417,6 +1622,9 @@ export default function ReportsPage() {
                         </td>
                         <td className="py-2.5 px-2 text-right tabular-nums text-muted-foreground hidden md:table-cell">
                           {formatCurrency(b.totalInvestment)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums text-rose-500 hidden lg:table-cell">
+                          {b.discounts > 0 ? `-${formatCurrency(b.discounts)}` : formatCurrency(0)}
                         </td>
                         <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-foreground">
                           {formatCurrency(b.revenue)}

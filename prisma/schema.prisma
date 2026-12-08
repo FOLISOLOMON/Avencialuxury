@@ -93,6 +93,19 @@ enum CancellationStatus {
   REJECTED
 }
 
+enum RefundMethod {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CUSTOMER_CREDIT
+}
+
+enum ReturnCondition {
+  RESALABLE
+  DAMAGED
+  NO_RETURN
+}
+
 model User {
   id                   String                   @id @default(cuid())
   name                 String
@@ -116,6 +129,7 @@ model User {
   createdBankDeposits  BankDeposit[]            @relation("BankDepositCreator")
   createdFeedbacks     CustomerFeedback[]       @relation("FeedbackCreator")
   collectedSalePayments SalePayment[]           @relation("SalePaymentCollector")
+  createdRefunds       SaleRefund[]             @relation("SaleRefundCreator")
 
   @@index([businessId])
   @@index([role])
@@ -173,6 +187,7 @@ model Business {
   inboundShipments     InboundShipment[]
   batchShipmentReceipts BatchShipmentReceipt[]
   supplierInvoicePostingEvents SupplierInvoicePostingEvent[]
+  saleRefunds          SaleRefund[]
   purchasePriceVarianceRecords PurchasePriceVarianceRecord[]
   landedCostClassifications     LandedCostClassification[]
   landedCostClassificationEvents LandedCostClassificationEvent[]
@@ -204,6 +219,7 @@ model Product {
   inventoryTxns       InventoryTransaction[]
   feedbacks           CustomerFeedback[]
   inboundShipmentItems InboundShipmentItem[]
+  refundItems          SaleRefundItem[]
 
   @@index([businessId])
   @@index([businessId, sku])
@@ -239,6 +255,7 @@ model Batch {
   receiptItems    BatchShipmentReceiptItem[]
   landedCostAllocations         LandedCostAllocation[]
   landedCostAllocationReversals LandedCostAllocationReversal[]
+  refundItems                   SaleRefundItem[]
 
   @@index([businessId])
   @@index([businessId, status])
@@ -326,6 +343,7 @@ model Customer {
   whatsAppLogs WhatsAppLog[]
   feedbacks    CustomerFeedback[]
   salePayments SalePayment[]
+  saleRefunds  SaleRefund[]
 
   @@index([businessId])
   @@index([businessId, name])
@@ -363,6 +381,7 @@ model Sale {
   salePayments        SalePayment[]
   cancellationRequest SaleCancellationRequest?
   feedbacks           CustomerFeedback[]
+  refunds             SaleRefund[]
 
   @@index([businessId])
   @@index([businessId, saleDate])
@@ -445,9 +464,68 @@ model SaleItem {
   costPesewas BigInt?
   profit      Decimal  @db.Decimal(12, 2)
   createdAt DateTime @default(now())
+  refundItems SaleRefundItem[]
 
   @@index([saleId])
   @@index([saleId, productId])
+  @@index([batchId])
+}
+
+model SaleRefund {
+  id                  String          @id @default(cuid())
+  businessId          String
+  business            Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  saleId              String
+  sale                Sale            @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  customerId          String?
+  customer            Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdById         String?
+  createdBy           User?           @relation("SaleRefundCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  refundNumber        String
+  refundDate          DateTime        @default(now())
+  reason              String
+  refundMethod        RefundMethod    @default(CASH)
+  refundAmount        Decimal         @db.Decimal(12, 2)
+  refundAmountPesewas BigInt          @default(0)
+  cashRefunded        Decimal         @default(0) @db.Decimal(12, 2)
+  cashRefundedPesewas BigInt          @default(0)
+  creditApplied       Decimal         @default(0) @db.Decimal(12, 2)
+  creditAppliedPesewas BigInt         @default(0)
+  returnedCogs        Decimal         @default(0) @db.Decimal(12, 2)
+  returnedCogsPesewas BigInt          @default(0)
+  notes               String?
+  createdAt           DateTime        @default(now())
+  items               SaleRefundItem[]
+
+  @@unique([businessId, refundNumber])
+  @@index([businessId])
+  @@index([saleId])
+  @@index([customerId])
+  @@index([refundDate])
+}
+
+model SaleRefundItem {
+  id                     String          @id @default(cuid())
+  refundId               String
+  refund                 SaleRefund      @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  saleItemId             String
+  saleItem               SaleItem        @relation(fields: [saleItemId], references: [id], onDelete: Restrict)
+  productId              String
+  product                Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  batchId                String
+  batch                  Batch           @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  quantity               Int
+  allocatedNetUnitPrice  Decimal         @db.Decimal(12, 2)
+  refundAmount           Decimal         @db.Decimal(12, 2)
+  refundAmountPesewas    BigInt          @default(0)
+  returnCondition        ReturnCondition @default(NO_RETURN)
+  restockedQuantity      Int             @default(0)
+  reversedCogs           Decimal         @default(0) @db.Decimal(12, 2)
+  reversedCogsPesewas    BigInt          @default(0)
+
+  @@index([refundId])
+  @@index([saleItemId])
+  @@index([productId])
   @@index([batchId])
 }
 

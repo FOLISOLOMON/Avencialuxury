@@ -83,6 +83,29 @@ interface SaleItem {
   batch: { reference: string };
 }
 
+interface SaleRefundItemSummary {
+  id: string;
+  saleItemId: string;
+  quantity: number;
+  refundAmount: number;
+  returnCondition: string;
+  restockedQuantity: number;
+  reversedCogs: number;
+}
+
+interface SaleRefundSummary {
+  id: string;
+  refundDate?: string;
+  refundMethod: string;
+  refundAmount: number;
+  cashRefunded: number;
+  creditApplied: number;
+  returnedCogs: number;
+  reason?: string | null;
+  notes?: string | null;
+  items?: SaleRefundItemSummary[];
+}
+
 interface Sale {
   id: string;
   saleDate: string;
@@ -107,6 +130,7 @@ interface Sale {
     requester?: { name: string; email: string };
   } | null;
   saleItems: SaleItem[];
+  refunds?: SaleRefundSummary[];
 }
 
 interface SalesSummary {
@@ -211,6 +235,15 @@ export default function SalesPage() {
   const [voidSaleTarget, setVoidSaleTarget] = useState<Sale | null>(null);
   const [voidReason, setVoidReason] = useState("Customer Return");
   const [voidSubmitting, setVoidSubmitting] = useState(false);
+
+  // Record Refund State
+  const [refundTargetSale, setRefundTargetSale] = useState<Sale | null>(null);
+  const [refundQuantities, setRefundQuantities] = useState<Record<string, number>>({});
+  const [refundCondition, setRefundCondition] = useState<"RESALABLE" | "DAMAGED" | "NO_RETURN">("RESALABLE");
+  const [refundMethod, setRefundMethod] = useState<"CASH" | "MOBILE_MONEY" | "BANK_TRANSFER" | "CUSTOMER_CREDIT">("CASH");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
 
   // History Filter State
   const [historySearch, setHistorySearch] = useState("");
@@ -573,6 +606,84 @@ export default function SalesPage() {
       alert(err.message || "Error voiding sale");
     } finally {
       setVoidSubmitting(false);
+    }
+  };
+
+  const getRefundedQtyForLine = (sale: Sale, saleItemId: string): number => {
+    return (sale.refunds || []).reduce((sum, ref) => {
+      const lineMatch = (ref.items || [])
+        .filter((ri) => ri.saleItemId === saleItemId)
+        .reduce((s, ri) => s + Number(ri.quantity || 0), 0);
+      return sum + lineMatch;
+    }, 0);
+  };
+
+  const openRefundSheet = (sale: Sale) => {
+    const initialQty: Record<string, number> = {};
+    for (const item of sale.saleItems) {
+      const alreadyRefunded = getRefundedQtyForLine(sale, item.id);
+      const remaining = Math.max(0, item.quantity - alreadyRefunded);
+      initialQty[item.id] = remaining;
+    }
+    setRefundQuantities(initialQty);
+    setRefundCondition("RESALABLE");
+    setRefundMethod(sale.balanceDue > 0 ? "CUSTOMER_CREDIT" : "CASH");
+    setRefundReason("");
+    setRefundError(null);
+    setRefundTargetSale(sale);
+  };
+
+  const handleSubmitRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundTargetSale) return;
+    setRefundError(null);
+
+    if (!refundReason.trim()) {
+      setRefundError("Please enter a reason for the refund.");
+      return;
+    }
+
+    const items = refundTargetSale.saleItems
+      .map((item) => ({
+        saleItemId: item.id,
+        quantity: Number(refundQuantities[item.id] || 0),
+        returnCondition: refundCondition,
+      }))
+      .filter((it) => it.quantity > 0);
+
+    if (items.length === 0) {
+      setRefundError("Select at least 1 unit across the sale items to refund.");
+      return;
+    }
+
+    setRefundSubmitting(true);
+    try {
+      const res = await fetch(`/api/sales/${refundTargetSale.id}/refund`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: refundReason.trim(),
+          refundMethod,
+          items,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setRefundError(json.error || "Failed to record refund");
+        return;
+      }
+
+      setRefundTargetSale(null);
+      setSelectedSaleDetail(null);
+      await fetchData();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("avencia:sync:sales"));
+        window.dispatchEvent(new Event("avencia:sync:inventory"));
+      }
+    } catch (err: any) {
+      setRefundError(err?.message || "Network error recording refund");
+    } finally {
+      setRefundSubmitting(false);
     }
   };
 
@@ -1953,8 +2064,42 @@ export default function SalesPage() {
               )}
             </div>
 
-            {/* Actions: Print Receipt & Void */}
-            <div className="pt-2 flex gap-3">
+            {/* Linked Refund History (Non-destructive Reversals) */}
+            {selectedSaleDetail.refunds && selectedSaleDetail.refunds.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="font-bold text-foreground flex items-center justify-between">
+                  <span>Recorded Refunds ({selectedSaleDetail.refunds.length})</span>
+                  <span className="text-xs font-semibold text-destructive">
+                    -{formatCurrency(
+                      selectedSaleDetail.refunds.reduce((s, r) => s + Number(r.refundAmount || 0), 0)
+                    )}
+                  </span>
+                </h4>
+                <div className="space-y-2">
+                  {selectedSaleDetail.refunds.map((ref) => (
+                    <div
+                      key={ref.id}
+                      className="p-2.5 rounded-xl bg-destructive/5 border border-destructive/20 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between font-semibold text-foreground">
+                        <span>{ref.refundMethod.replace(/_/g, " ")}</span>
+                        <span className="text-destructive">-{formatCurrency(ref.refundAmount)}</span>
+                      </div>
+                      {ref.reason && <div className="text-muted-foreground">{ref.reason}</div>}
+                      <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                        {ref.cashRefunded > 0 && <span>Cash Out: {formatCurrency(ref.cashRefunded)}</span>}
+                        {ref.creditApplied > 0 && <span>Balance Credit: {formatCurrency(ref.creditApplied)}</span>}
+                        {ref.returnedCogs > 0 && <span>Restocked COGS: {formatCurrency(ref.returnedCogs)}</span>}
+                        {ref.refundDate && <span>{new Date(ref.refundDate).toLocaleDateString()}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Actions: Print Receipt, Record Refund & Void */}
+            <div className="pt-2 flex flex-wrap gap-2.5">
               <Button
                 variant="outline"
                 size="md"
@@ -1966,6 +2111,21 @@ export default function SalesPage() {
                 <Printer className="w-4 h-4 mr-2" />
                 Print Receipt
               </Button>
+
+              {selectedSaleDetail.status !== "VOIDED" &&
+                selectedSaleDetail.saleItems.some(
+                  (it) => it.quantity - getRefundedQtyForLine(selectedSaleDetail, it.id) > 0
+                ) && (
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    className="flex-1"
+                    onClick={() => openRefundSheet(selectedSaleDetail)}
+                  >
+                    <RotateCcw className="w-4 h-4 mr-2" />
+                    Record Refund
+                  </Button>
+                )}
 
               {selectedSaleDetail.status !== "VOIDED" && (
                 <Button
@@ -1998,6 +2158,141 @@ export default function SalesPage() {
               </Button>
             </div>
           </div>
+        )}
+      </Sheet>
+
+      {/* RECORD REFUND SHEET */}
+      <Sheet
+        isOpen={!!refundTargetSale}
+        onClose={() => {
+          if (!refundSubmitting) {
+            setRefundTargetSale(null);
+            setRefundError(null);
+          }
+        }}
+        title="Record Sale Refund"
+      >
+        {refundTargetSale && (
+          <form onSubmit={handleSubmitRefund} className="space-y-4 text-xs">
+            <div className="p-3 rounded-xl bg-muted/25 border border-border text-muted-foreground leading-relaxed">
+              Refunds reverse revenue proportionally (including allocated discounts) without altering
+              historical sale values. Original total:{" "}
+              <span className="font-semibold text-foreground">
+                {formatCurrency(refundTargetSale.totalAmount)}
+              </span>
+              {refundTargetSale.discount > 0 && (
+                <span> (Discount applied: {formatCurrency(refundTargetSale.discount)})</span>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <label className="block font-semibold text-foreground">
+                Items &amp; Quantities to Refund
+              </label>
+              <div className="space-y-2">
+                {refundTargetSale.saleItems.map((item) => {
+                  const alreadyRefunded = getRefundedQtyForLine(refundTargetSale, item.id);
+                  const maxQty = Math.max(0, item.quantity - alreadyRefunded);
+                  const qty = refundQuantities[item.id] ?? 0;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-xl bg-card border border-border flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">{item.product.name}</div>
+                        <div className="text-[11px] text-muted-foreground">
+                          Sold: {item.quantity} · Already refunded: {alreadyRefunded} · Max remaining: {maxQty}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxQty}
+                        step={1}
+                        disabled={maxQty <= 0 || refundSubmitting}
+                        value={qty}
+                        onChange={(e) => {
+                          const raw = parseInt(e.target.value || "0", 10);
+                          const clamped = Number.isNaN(raw)
+                            ? 0
+                            : Math.max(0, Math.min(maxQty, raw));
+                          setRefundQuantities((prev) => ({ ...prev, [item.id]: clamped }));
+                        }}
+                        className="w-20 rounded-lg border border-border bg-background px-2.5 py-1.5 text-right font-semibold text-foreground"
+                        aria-label={`Refund quantity for ${item.product.name}`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Select
+                label="Inventory Return Condition"
+                value={refundCondition}
+                onChange={(e) =>
+                  setRefundCondition(e.target.value as "RESALABLE" | "DAMAGED" | "NO_RETURN")
+                }
+                options={[
+                  { value: "RESALABLE", label: "Resalable (Restock FIFO Lot)" },
+                  { value: "DAMAGED", label: "Damaged (No Restock / Keep COGS)" },
+                  { value: "NO_RETURN", label: "No Physical Return (Goodwill / Partial)" },
+                ]}
+              />
+
+              <Select
+                label="Refund Settlement Method"
+                value={refundMethod}
+                onChange={(e) =>
+                  setRefundMethod(
+                    e.target.value as
+                      | "CASH"
+                      | "MOBILE_MONEY"
+                      | "BANK_TRANSFER"
+                      | "CUSTOMER_CREDIT"
+                  )
+                }
+                options={[
+                  { value: "CASH", label: "Cash Payout" },
+                  { value: "MOBILE_MONEY", label: "Mobile Money Payout" },
+                  { value: "BANK_TRANSFER", label: "Bank Transfer Payout" },
+                  { value: "CUSTOMER_CREDIT", label: "Credit Customer Balance" },
+                ]}
+              />
+            </div>
+
+            <Textarea
+              label="Refund Reason (Required)"
+              rows={2}
+              required
+              placeholder="e.g., Customer returned unopened bottle, Wrong scent delivered..."
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+            />
+
+            {refundError && (
+              <div className="p-2.5 rounded-xl bg-destructive/10 border border-destructive/30 text-destructive font-medium">
+                {refundError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={refundSubmitting}
+                onClick={() => setRefundTargetSale(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" variant="destructive" isLoading={refundSubmitting}>
+                Confirm Refund
+              </Button>
+            </div>
+          </form>
         )}
       </Sheet>
 

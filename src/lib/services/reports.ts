@@ -1,6 +1,12 @@
 import { prisma } from "@/lib/db/prisma";
-import { PaymentMethod, ExpenseCategory, AllocationType, Prisma } from "@prisma/client";
+import { PaymentMethod, Prisma } from "@prisma/client";
 import { getBusinessDayBounds } from "@/lib/utils";
+import {
+  computeFinancialSummary,
+  fromPesewas,
+  deriveSaleFinancials,
+  type FinancialBatchInput,
+} from "@/lib/calculations/reporting-engine";
 
 export interface ReportFilter {
   quickRange?: string;
@@ -15,16 +21,10 @@ export interface ReportFilter {
   search?: string;
 }
 
-/**
- * Helper function to round numbers to 2 decimal places.
- */
 function roundCurrency(val: number): number {
   return Math.round(val * 100) / 100;
 }
 
-/**
- * Helper function to calculate percentage safely.
- */
 function calculatePercentage(part: number, total: number): number {
   if (total === 0) return 0;
   return Math.round((part / total) * 10000) / 100;
@@ -106,68 +106,91 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
       },
       saleItems: {
         include: {
-          product: { select: { id: true, name: true, sku: true, barcode: true } },
+          product: { select: { id: true, name: true, sku: true, barcode: true, category: true } },
           batch: { select: { id: true, reference: true } },
+        },
+      },
+      salePayments: {
+        where: { isVoided: false },
+        select: {
+          id: true,
+          amount: true,
+          paymentMethod: true,
+          paymentDate: true,
+          isVoided: true,
+        },
+      },
+      refunds: {
+        orderBy: { refundDate: "desc" },
+        include: {
+          items: {
+            include: {
+              product: { select: { id: true, name: true, sku: true } },
+              batch: { select: { id: true, reference: true } },
+            },
+          },
         },
       },
     },
   });
 
-  // Calculate metrics from exact filtered dataset
-  const activeSales = salesList.filter((s) => s.status !== "VOIDED" && s.status !== "REFUNDED");
-  const voidedSalesCount = salesList.filter((s) => s.status === "VOIDED").length;
-  const refundedSalesCount = salesList.filter((s) => s.status === "REFUNDED").length;
-
-  const totalTransactions = activeSales.length;
-  const totalItemsSold = activeSales.reduce(
-    (sum, s) => sum + s.saleItems.reduce((iSum, item) => iSum + item.quantity, 0),
-    0
-  );
-
-  const totalSalesRevenue = roundCurrency(
-    activeSales.reduce((sum, s) => sum + s.totalAmount.toNumber(), 0)
-  );
-
-  const totalAmountCollected = roundCurrency(
-    activeSales.reduce((sum, s) => sum + s.amountPaid.toNumber(), 0)
-  );
-
-  const totalOutstanding = roundCurrency(
-    activeSales.reduce((sum, s) => sum + s.balanceDue.toNumber(), 0)
-  );
-
-  const totalCostOfGoods = roundCurrency(
-    activeSales.reduce((sum, s) => sum + s.totalCost.toNumber(), 0)
-  );
-
-  const totalGrossProfit = roundCurrency(
-    activeSales.reduce((sum, s) => sum + s.grossProfit.toNumber(), 0)
-  );
-
-  const averageOrderValue = totalTransactions > 0 ? roundCurrency(totalSalesRevenue / totalTransactions) : 0;
-  const profitMargin = calculatePercentage(totalGrossProfit, totalSalesRevenue);
-
-  // Operational Expenses for same period
+  // Operational Expenses for same period (excluding cancelled / reversed)
   const expenseWhere: Prisma.ExpenseWhereInput = {
     businessId,
+    status: { notIn: ["CANCELLED", "REVERSED"] },
     ...(startDate || endDate ? { expenseDate: dateCondition } : {}),
   };
 
-  const expenseAgg = await prisma.expense.aggregate({
+  const expenseRows = await prisma.expense.findMany({
     where: expenseWhere,
-    _sum: { amount: true },
+    select: {
+      id: true,
+      amount: true,
+      amountPesewas: true,
+      batchId: true,
+      status: true,
+    },
   });
-  const totalExpenses = roundCurrency(expenseAgg._sum.amount?.toNumber() || 0);
-  const netProfit = roundCurrency(totalGrossProfit - totalExpenses);
 
-  // Payment Method Breakdown for active sales
+  // Central pesewa-exact reporting calculation
+  const engineSummary = computeFinancialSummary({
+    sales: salesList.map((s) => ({
+      id: s.id,
+      status: s.status,
+      paymentStatus: s.paymentStatus,
+      paymentMethod: s.paymentMethod,
+      subtotal: s.subtotal,
+      discount: s.discount,
+      totalAmount: s.totalAmount,
+      totalCost: s.totalCost,
+      grossProfit: s.grossProfit,
+      amountPaid: s.amountPaid,
+      balanceDue: s.balanceDue,
+      saleItems: s.saleItems,
+      refunds: s.refunds,
+      salePayments: s.salePayments,
+    })),
+    expenses: expenseRows,
+  });
+
+  const activeSales = salesList.filter((s) => s.status !== "VOIDED");
+  const totalItemsSold = engineSummary.derivedSales.reduce(
+    (sum, ds) => sum + ds.lines.reduce((lSum, line) => lSum + line.netQuantity, 0),
+    0
+  );
+
+  const derivedBySaleId = new Map(engineSummary.derivedSales.map((d) => [d.saleId, d]));
+
+  // Payment Method Breakdown (using discount & refund-adjusted net sales)
   const paymentMethodMap = new Map<string, { count: number; revenue: number }>();
   activeSales.forEach((s) => {
     const pm = s.paymentMethod;
+    const ds = derivedBySaleId.get(s.id);
+    const rev = ds ? fromPesewas(ds.netSalesPesewas) : s.totalAmount.toNumber();
     const existing = paymentMethodMap.get(pm) || { count: 0, revenue: 0 };
     paymentMethodMap.set(pm, {
       count: existing.count + 1,
-      revenue: roundCurrency(existing.revenue + s.totalAmount.toNumber()),
+      revenue: roundCurrency(existing.revenue + rev),
     });
   });
 
@@ -175,18 +198,22 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
     paymentMethod: pm,
     count: data.count,
     revenue: data.revenue,
-    percentage: calculatePercentage(data.revenue, totalSalesRevenue),
+    percentage: calculatePercentage(data.revenue, engineSummary.netSales),
   }));
 
-  // Daily Trend for active sales
+  // Daily Trend
   const salesByDateMap = new Map<string, { revenue: number; cost: number; profit: number; count: number }>();
   activeSales.forEach((s) => {
     const dateKey = s.saleDate.toISOString().split("T")[0];
+    const ds = derivedBySaleId.get(s.id);
+    const rev = ds ? fromPesewas(ds.netSalesPesewas) : s.totalAmount.toNumber();
+    const cogs = ds ? fromPesewas(ds.netCogsPesewas) : s.totalCost.toNumber();
+    const prof = ds ? fromPesewas(ds.grossProfitPesewas) : s.grossProfit.toNumber();
     const existing = salesByDateMap.get(dateKey) || { revenue: 0, cost: 0, profit: 0, count: 0 };
     salesByDateMap.set(dateKey, {
-      revenue: roundCurrency(existing.revenue + s.totalAmount.toNumber()),
-      cost: roundCurrency(existing.cost + s.totalCost.toNumber()),
-      profit: roundCurrency(existing.profit + s.grossProfit.toNumber()),
+      revenue: roundCurrency(existing.revenue + rev),
+      cost: roundCurrency(existing.cost + cogs),
+      profit: roundCurrency(existing.profit + prof),
       count: existing.count + 1,
     });
   });
@@ -198,19 +225,28 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
   return {
     sales: salesList,
     summary: {
-      totalTransactions,
+      totalTransactions: engineSummary.orderCounts.activeTotal,
       totalItemsSold,
-      totalSalesRevenue,
-      totalAmountCollected,
-      totalOutstanding,
-      totalCostOfGoods,
-      totalGrossProfit,
-      totalExpenses,
-      netProfit,
-      averageOrderValue,
-      profitMargin,
-      voidedSalesCount,
-      refundedSalesCount,
+      grossSales: engineSummary.grossSales,
+      totalDiscounts: engineSummary.totalDiscounts,
+      totalRefunds: engineSummary.totalRefunds,
+      totalSalesRevenue: engineSummary.netSales,
+      totalAmountCollected: engineSummary.cashCollected,
+      cashRefunded: engineSummary.cashRefunded,
+      netCashCollected: engineSummary.netCashCollected,
+      totalOutstanding: engineSummary.outstandingBalances,
+      totalCostOfGoods: engineSummary.netCogs,
+      totalGrossProfit: engineSummary.grossProfit,
+      totalExpenses: engineSummary.operatingExpenses,
+      netProfit: engineSummary.netProfit,
+      averageOrderValue: engineSummary.avgOrderValue,
+      profitMargin: engineSummary.grossMarginPercent,
+      completedCount: engineSummary.orderCounts.completed,
+      partialCount: engineSummary.orderCounts.partial,
+      unpaidCount: engineSummary.orderCounts.unpaid,
+      voidedSalesCount: engineSummary.orderCounts.voided,
+      refundedSalesCount: engineSummary.orderCounts.refunded,
+      reconciliation: engineSummary.reconciliation,
     },
     paymentMethodBreakdown,
     dailySalesTrend,
@@ -218,7 +254,7 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
 }
 
 // ----------------------------------------------------------------------
-// 2. PRODUCT REPORT SERVICE
+// 2. PRODUCT REPORT SERVICE (Discount- & Refund-Adjusted)
 // ----------------------------------------------------------------------
 export async function getProductReport(businessId: string, filter?: ReportFilter) {
   const products = await prisma.product.findMany({
@@ -237,45 +273,39 @@ export async function getProductReport(businessId: string, filter?: ReportFilter
     },
   });
 
-  const saleItemWhere: Prisma.SaleItemWhereInput = {
-    sale: {
+  const { startDate, endDate } = getBusinessDayBounds(
+    filter?.quickRange,
+    filter?.startDate,
+    filter?.endDate
+  );
+
+  const sales = await prisma.sale.findMany({
+    where: {
       businessId,
-      status: { notIn: ["VOIDED", "REFUNDED"] },
-      ...(filter?.startDate || filter?.endDate
+      status: { not: "VOIDED" },
+      ...(startDate || endDate
         ? {
             saleDate: {
-              ...(filter?.startDate ? { gte: filter.startDate } : {}),
-              ...(filter?.endDate ? { lte: filter.endDate } : {}),
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
             },
           }
         : {}),
     },
-  };
-
-  const saleItemsGrouped = await prisma.saleItem.groupBy({
-    by: ["productId"],
-    where: saleItemWhere,
-    _sum: {
-      quantity: true,
-      revenue: true,
-      cost: true,
-      profit: true,
+    include: {
+      saleItems: {
+        include: {
+          product: { select: { id: true, name: true, sku: true, category: true } },
+          batch: { select: { id: true, reference: true } },
+        },
+      },
+      refunds: { include: { items: true } },
+      salePayments: { where: { isVoided: false } },
     },
   });
 
-  const productMetricsMap = new Map<
-    string,
-    { unitsSold: number; revenue: number; cost: number; profit: number }
-  >();
-
-  saleItemsGrouped.forEach((group) => {
-    productMetricsMap.set(group.productId, {
-      unitsSold: group._sum.quantity || 0,
-      revenue: roundCurrency(group._sum.revenue?.toNumber() || 0),
-      cost: roundCurrency(group._sum.cost?.toNumber() || 0),
-      profit: roundCurrency(group._sum.profit?.toNumber() || 0),
-    });
-  });
+  const engine = computeFinancialSummary({ sales });
+  const productMetricsMap = new Map(engine.products.map((p) => [p.productId, p]));
 
   let totalInventoryValue = 0;
   let totalStockCount = 0;
@@ -291,14 +321,13 @@ export async function getProductReport(businessId: string, filter?: ReportFilter
     totalStockCount += currentStock;
     totalInventoryValue += estimatedValue;
 
-    const salesMetrics = productMetricsMap.get(p.id) || {
-      unitsSold: 0,
-      revenue: 0,
-      cost: 0,
-      profit: 0,
-    };
+    const m = productMetricsMap.get(p.id);
+    const unitsSold = m ? m.netUnitsSold : 0;
+    const revenue = m ? m.netRevenue : 0;
+    const cost = m ? m.netCogs : 0;
+    const profit = m ? m.netProfit : 0;
 
-    totalUnitsSold += salesMetrics.unitsSold;
+    totalUnitsSold += unitsSold;
 
     return {
       id: p.id,
@@ -311,11 +340,14 @@ export async function getProductReport(businessId: string, filter?: ReportFilter
       currentStock,
       lowStockThreshold: p.lowStockThreshold,
       stockValue: roundCurrency(estimatedValue),
-      unitsSold: salesMetrics.unitsSold,
-      revenue: salesMetrics.revenue,
-      cost: salesMetrics.cost,
-      profit: salesMetrics.profit,
-      margin: calculatePercentage(salesMetrics.profit, salesMetrics.revenue),
+      unitsSold,
+      grossRevenue: m ? m.grossRevenue : 0,
+      allocatedDiscount: m ? m.allocatedDiscount : 0,
+      refundedRevenue: m ? m.refundedRevenue : 0,
+      revenue,
+      cost,
+      profit,
+      margin: m ? m.marginPercent : 0,
       isLowStock: currentStock <= p.lowStockThreshold && currentStock > 0,
       isOutOfStock: currentStock === 0,
     };
@@ -339,6 +371,7 @@ export async function getProductReport(businessId: string, filter?: ReportFilter
     totalStockCount,
     totalInventoryValue,
     totalUnitsSold,
+    reconciliation: engine.reconciliation,
     topSellingProducts,
     mostProfitableProducts,
     lowStockProducts,
@@ -348,7 +381,7 @@ export async function getProductReport(businessId: string, filter?: ReportFilter
 }
 
 // ----------------------------------------------------------------------
-// 3. BATCH REPORT SERVICE
+// 3. BATCH REPORT SERVICE (Discount- & Refund-Adjusted)
 // ----------------------------------------------------------------------
 export async function getBatchReport(businessId: string, filter?: ReportFilter) {
   const batchWhere: Prisma.BatchWhereInput = {
@@ -367,27 +400,57 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
     where: batchWhere,
     orderBy: { purchaseDate: "desc" },
     include: {
+      supplier: { select: { id: true, name: true } },
       batchItems: {
         include: {
           product: { select: { name: true } },
         },
       },
       expenses: {
-        select: { amount: true },
-      },
-      saleItems: {
-        where: {
-          sale: { status: { notIn: ["VOIDED", "REFUNDED"] } },
-        },
-        select: {
-          revenue: true,
-          cost: true,
-          profit: true,
-          quantity: true,
-        },
+        where: { status: { notIn: ["CANCELLED", "REVERSED"] } },
+        select: { id: true, amount: true, amountPesewas: true, batchId: true, status: true },
       },
     },
   });
+
+  const batchIds = batches.map((b) => b.id);
+  const sales =
+    batchIds.length > 0
+      ? await prisma.sale.findMany({
+          where: {
+            businessId,
+            status: { not: "VOIDED" },
+            saleItems: { some: { batchId: { in: batchIds } } },
+          },
+          include: {
+            saleItems: {
+              include: {
+                product: { select: { id: true, name: true, sku: true, category: true } },
+                batch: { select: { id: true, reference: true } },
+              },
+            },
+            refunds: { include: { items: true } },
+          },
+        })
+      : [];
+
+  const batchInputs: FinancialBatchInput[] = batches.map((b) => {
+    const initialQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityPurchased, 0);
+    const remainingQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityRemaining, 0);
+    return {
+      id: b.id,
+      reference: b.reference,
+      status: b.status,
+      totalInvestment: b.totalInvestment,
+      supplierName: b.supplier?.name || null,
+      purchasedUnits: initialQuantity,
+      remainingUnits: remainingQuantity,
+    };
+  });
+
+  const allExpenses = batches.flatMap((b) => b.expenses);
+  const engine = computeFinancialSummary({ sales, expenses: allExpenses, batches: batchInputs });
+  const engineBatchMap = new Map(engine.batches.map((b) => [b.id, b]));
 
   let totalInvestmentAllBatches = 0;
   let totalRevenueAllBatches = 0;
@@ -397,34 +460,21 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
     const purchaseCost = b.purchaseCost.toNumber();
     const additionalCosts = b.additionalCosts.toNumber();
     const totalInvestment = b.totalInvestment.toNumber();
-
     totalInvestmentAllBatches += totalInvestment;
 
     const initialQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityPurchased, 0);
     const remainingQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityRemaining, 0);
-    const quantitySold = initialQuantity - remainingQuantity;
+    const quantitySold = Math.max(0, initialQuantity - remainingQuantity);
 
-    const totalRevenue = roundCurrency(
-      b.saleItems.reduce((sum, item) => sum + item.revenue.toNumber(), 0)
-    );
-    const totalCostOfSold = roundCurrency(
-      b.saleItems.reduce((sum, item) => sum + item.cost.toNumber(), 0)
-    );
-    const realizedGrossProfit = roundCurrency(
-      b.saleItems.reduce((sum, item) => sum + item.profit.toNumber(), 0)
-    );
-
-    const expensesAllocated = roundCurrency(
-      b.expenses.reduce((sum, exp) => sum + exp.amount.toNumber(), 0)
-    );
-
-    const netBatchProfit = roundCurrency(realizedGrossProfit - expensesAllocated);
+    const metrics = engineBatchMap.get(b.id);
+    const totalRevenue = metrics ? metrics.netSales : 0;
+    const totalCostOfSold = metrics ? metrics.netCogs : 0;
+    const realizedGrossProfit = metrics ? metrics.grossProfit : 0;
+    const expensesAllocated = metrics ? metrics.linkedExpenses : 0;
+    const netBatchProfit = metrics ? metrics.netProfit : 0;
 
     totalRevenueAllBatches += totalRevenue;
     totalBatchProfit += netBatchProfit;
-
-    const roiPercentage = calculatePercentage(netBatchProfit, totalInvestment);
-    const sellThroughRate = calculatePercentage(quantitySold, initialQuantity);
 
     return {
       id: b.id,
@@ -437,28 +487,28 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
       initialQuantity,
       remainingQuantity,
       quantitySold,
+      grossSales: metrics ? metrics.grossSales : 0,
+      discounts: metrics ? metrics.discounts : 0,
+      refunds: metrics ? metrics.refunds : 0,
       totalRevenue,
       totalCostOfSold,
       realizedGrossProfit,
       expensesAllocated,
       netBatchProfit,
-      roiPercentage,
-      sellThroughRate,
+      roiPercentage: metrics ? metrics.roiPercent : 0,
+      sellThroughRate: calculatePercentage(quantitySold, initialQuantity),
       itemsCount: b.batchItems.length,
     };
   });
-
-  totalInvestmentAllBatches = roundCurrency(totalInvestmentAllBatches);
-  totalRevenueAllBatches = roundCurrency(totalRevenueAllBatches);
-  totalBatchProfit = roundCurrency(totalBatchProfit);
 
   return {
     totalBatchesCount: batches.length,
     activeBatchesCount: batches.filter((b) => b.status === "ACTIVE").length,
     completedBatchesCount: batches.filter((b) => b.status === "COMPLETED").length,
-    totalInvestmentAllBatches,
-    totalRevenueAllBatches,
-    totalBatchProfit,
+    totalInvestmentAllBatches: roundCurrency(totalInvestmentAllBatches),
+    totalRevenueAllBatches: roundCurrency(totalRevenueAllBatches),
+    totalBatchProfit: roundCurrency(totalBatchProfit),
+    reconciliation: engine.reconciliation,
     batches: batchDetails,
   };
 }
@@ -469,6 +519,7 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
 export async function getExpenseReport(businessId: string, filter?: ReportFilter) {
   const expenseWhere: Prisma.ExpenseWhereInput = {
     businessId,
+    status: { notIn: ["CANCELLED", "REVERSED"] },
     ...(filter?.startDate || filter?.endDate
       ? {
           expenseDate: {
@@ -489,7 +540,6 @@ export async function getExpenseReport(businessId: string, filter?: ReportFilter
   const expenseCount = aggregate._count.id || 0;
   const averageExpense = expenseCount > 0 ? roundCurrency(totalExpenses / expenseCount) : 0;
 
-  // Category Breakdown
   const categoryGrouped = await prisma.expense.groupBy({
     by: ["category"],
     where: expenseWhere,
@@ -507,7 +557,6 @@ export async function getExpenseReport(businessId: string, filter?: ReportFilter
     };
   });
 
-  // Fetch expense details
   const expensesList = await prisma.expense.findMany({
     where: expenseWhere,
     orderBy: { expenseDate: "desc" },
@@ -518,20 +567,15 @@ export async function getExpenseReport(businessId: string, filter?: ReportFilter
 
   let batchExpensesTotal = 0;
   let generalExpensesTotal = 0;
-
   const dailyExpenseMap = new Map<string, number>();
 
   expensesList.forEach((exp) => {
     const amt = exp.amount.toNumber();
-    if (exp.batchId) {
-      batchExpensesTotal += amt;
-    } else {
-      generalExpensesTotal += amt;
-    }
+    if (exp.batchId) batchExpensesTotal += amt;
+    else generalExpensesTotal += amt;
 
     const dateKey = exp.expenseDate.toISOString().split("T")[0];
-    const existing = dailyExpenseMap.get(dateKey) || 0;
-    dailyExpenseMap.set(dateKey, roundCurrency(existing + amt));
+    dailyExpenseMap.set(dateKey, roundCurrency((dailyExpenseMap.get(dateKey) || 0) + amt));
   });
 
   const dailyExpenseTrend = Array.from(dailyExpenseMap.entries())
@@ -574,7 +618,6 @@ export async function getProfitReport(businessId: string, filter?: ReportFilter)
   const totalNetProfit = roundCurrency(totalGrossProfit - totalExpenses);
   const netMarginPercentage = calculatePercentage(totalNetProfit, totalRevenue);
 
-  // Profit Allocations in Date Range
   const allocationWhere: Prisma.ProfitAllocationWhereInput = {
     businessId,
     ...(filter?.startDate || filter?.endDate
@@ -607,15 +650,17 @@ export async function getProfitReport(businessId: string, filter?: ReportFilter)
   const totalAllocated = roundCurrency(savingsAllocated + needsAllocated + wantsAllocated);
   const remainingAllocatableProfit = Math.max(0, roundCurrency(totalNetProfit - totalAllocated));
 
-  // Monthly Profit Trend
+  // Monthly Profit Trend (Voided sales excluded cleanly)
   const monthlyTrendMap = new Map<
     string,
     { revenue: number; cogs: number; grossProfit: number; expenses: number; netProfit: number }
   >();
 
   salesReport.sales.forEach((sale: any) => {
-    const sDate = sale.createdAt ? new Date(sale.createdAt) : new Date(sale.saleDate);
-    const monthKey = sDate.toISOString().slice(0, 7); // YYYY-MM
+    if (sale.status === "VOIDED") return;
+    const ds = deriveSaleFinancials(sale);
+    const sDate = sale.saleDate ? new Date(sale.saleDate) : new Date(sale.createdAt);
+    const monthKey = sDate.toISOString().slice(0, 7);
     const existing = monthlyTrendMap.get(monthKey) || {
       revenue: 0,
       cogs: 0,
@@ -624,13 +669,9 @@ export async function getProfitReport(businessId: string, filter?: ReportFilter)
       netProfit: 0,
     };
 
-    const rev = Number(sale.totalAmount || 0);
-    const gp = Number(sale.grossProfit || 0);
-    const cogs = Math.max(0, rev - gp);
-
-    existing.revenue = roundCurrency(existing.revenue + rev);
-    existing.cogs = roundCurrency(existing.cogs + cogs);
-    existing.grossProfit = roundCurrency(existing.grossProfit + gp);
+    existing.revenue = roundCurrency(existing.revenue + fromPesewas(ds.netSalesPesewas));
+    existing.cogs = roundCurrency(existing.cogs + fromPesewas(ds.netCogsPesewas));
+    existing.grossProfit = roundCurrency(existing.grossProfit + fromPesewas(ds.grossProfitPesewas));
     monthlyTrendMap.set(monthKey, existing);
   });
 
@@ -649,17 +690,14 @@ export async function getProfitReport(businessId: string, filter?: ReportFilter)
   });
 
   const monthlyProfitTrend = Array.from(monthlyTrendMap.entries())
-    .map(([month, data]) => {
-      const netProfit = roundCurrency(data.grossProfit - data.expenses);
-      return {
-        month,
-        revenue: data.revenue,
-        cogs: data.cogs,
-        grossProfit: data.grossProfit,
-        expenses: data.expenses,
-        netProfit,
-      };
-    })
+    .map(([month, data]) => ({
+      month,
+      revenue: data.revenue,
+      cogs: data.cogs,
+      grossProfit: data.grossProfit,
+      expenses: data.expenses,
+      netProfit: roundCurrency(data.grossProfit - data.expenses),
+    }))
     .sort((a, b) => a.month.localeCompare(b.month));
 
   return {
