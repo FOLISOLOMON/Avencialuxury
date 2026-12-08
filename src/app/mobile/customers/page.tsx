@@ -42,7 +42,7 @@ function getDueDateStatus(dueDateStr?: string | null) {
     return {
       label: "Due Today",
       status: "today",
-      color: "text-warning bg-warning/10 border-warning/30",
+      color: "text-amber-500 bg-amber-500/10 border-amber-500/30",
     };
   }
   return {

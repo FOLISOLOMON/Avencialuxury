@@ -10,7 +10,6 @@ import {
   Textarea,
   Sheet,
   Card,
-  MetricCard,
   Badge,
   Money,
 } from "@/components/ui";
@@ -255,48 +254,76 @@ export default function ProfitPage() {
       )}
 
       {/* Financial Health Waterfall (Cash-Backed) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        <MetricCard
-          variant="hero"
-          label="Collected Cash"
-          value={formatCurrency(summary?.totalAmountCollected || 0)}
-          description={
-            summary?.totalOutstandingDebt !== undefined && summary.totalOutstandingDebt > 0
-              ? `From sales • GH₵${summary.totalOutstandingDebt.toFixed(2)} unpaid debt`
-              : "Verified cash receipts"
-          }
-          icon={Wallet}
-          sparkline={[30, 44, 38, 56, 62, 75]}
-        />
-        <MetricCard
-          label="Cost Recovery (COGS)"
-          value={formatCurrency(summary?.cashBreakdown?.costRecovered || summary?.totalCostOfGoods || 0)}
-          description="Wholesale bottle cost"
-          icon={Scale}
-        />
-        <MetricCard
-          variant="gold"
-          label="Realized Gross Profit"
-          value={formatCurrency(summary?.totalGrossProfit || 0)}
-          description="Cash minus cost recovery"
-          icon={TrendingUp}
-          sparkline={[20, 32, 28, 45, 52, 64]}
-        />
-        <MetricCard
-          variant="rose"
-          label="Operating Expenses"
-          value={formatCurrency(summary?.totalExpenses || 0)}
-          description="Overhead & logistics"
-          icon={Receipt}
-        />
-        <MetricCard
-          className="col-span-2 lg:col-span-1"
-          label="Realized Net Profit"
-          value={formatCurrency(netProfit)}
-          description={`Eligible cash: GH₵${eligibleCashProfit.toFixed(2)}`}
-          icon={PiggyBank}
-        />
-      </div>
+      <Card className="p-0 overflow-hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-border">
+          {/* Card 1: Verified Collected Cash */}
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Collected Cash
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
+              <Money amount={summary?.totalAmountCollected || 0} />
+            </div>
+            <div className="text-[11px] text-muted-foreground mt-1">
+              {summary?.totalOutstandingDebt !== undefined && summary.totalOutstandingDebt > 0 ? (
+                <span>
+                  From sales • <span className="text-warning font-medium">GH₵{summary.totalOutstandingDebt.toFixed(2)} unpaid debt</span>
+                </span>
+              ) : (
+                "Verified cash receipts"
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: Cost of Goods Sold (Recovered) */}
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Cost Recovery (COGS)
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-muted-foreground mt-1 tracking-tight">
+              <Money amount={summary?.cashBreakdown?.costRecovered || summary?.totalCostOfGoods || 0} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              Wholesale bottle cost
+            </div>
+          </div>
+
+          {/* Card 3: Realized Gross Profit */}
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Realized Gross Profit
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-primary mt-1 tracking-tight">
+              <Money amount={summary?.totalGrossProfit || 0} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">Cash minus cost recovery</div>
+          </div>
+
+          {/* Card 4: Operating Expenses */}
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Operating Expenses
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-destructive mt-1 tracking-tight">
+              <Money amount={summary?.totalExpenses || 0} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">Overhead & logistics</div>
+          </div>
+
+          {/* Card 5: Realized Net Profit (Eligible) */}
+          <div className="p-4 sm:p-5 col-span-2 lg:col-span-1 bg-muted/20">
+            <span className="text-[11px] font-semibold text-foreground uppercase tracking-wider block">
+              Realized Net Profit
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
+              <Money amount={netProfit} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">
+              Eligible: <span className="font-bold text-emerald-500">GH₵{eligibleCashProfit.toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* The 3 Wealth Allocation Buckets */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

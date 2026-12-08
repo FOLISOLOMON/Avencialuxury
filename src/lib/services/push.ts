@@ -269,7 +269,7 @@ export async function sendPushNotification(options: SendPushOptions) {
   const pushPayload: PushNotificationPayload = {
     title,
     body,
-    icon: "/logo/avencia-tile-bordeaux.png",
+    icon: "/logo/Avencia gold icon logo.png",
     badge: "/icon.png",
     url,
     tag: dedupeKey,

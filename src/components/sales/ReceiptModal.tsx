@@ -59,18 +59,18 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200 font-sans" role="dialog" aria-modal="true" aria-label="Customer Sales Receipt">
       <div className="bg-card text-foreground rounded-lg max-w-md w-full overflow-hidden shadow-xl border border-border flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="p-4 bg-[#451E2D] text-[#F3EBDD] flex items-center justify-between border-b border-[#5A2A3D]">
+        <div className="p-4 bg-muted/30 flex items-center justify-between border-b border-border">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl border border-[#B69A65]/40 p-1 flex items-center justify-center bg-[#2F131E]">
+            <div className="w-7 h-7 rounded border border-border p-1 flex items-center justify-center bg-card">
               <Image
-                src="/logo/avencia-mark-ivory.png"
+                src="/logo/Avencia gold icon logo.png"
                 alt="Logo"
                 width={20}
                 height={20}
                 className="w-full h-full object-contain"
               />
             </div>
-            <h3 className="font-semibold text-sm tracking-tight text-[#F3EBDD]">Customer Sales Receipt</h3>
+            <h3 className="font-semibold text-sm tracking-tight text-foreground">Customer Sales Receipt</h3>
           </div>
           <IconButton
             icon={X}
@@ -84,12 +84,12 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
         {/* Printable Receipt Body */}
         <div className="p-5 overflow-y-auto space-y-4 bg-card font-mono text-xs text-foreground border-b border-border">
           <div className="text-center space-y-1">
-            <div className="w-32 h-10 mx-auto flex items-center justify-center mb-1 bg-[#FAF7F2] rounded-xl p-1.5 border border-border">
+            <div className="w-28 h-8 mx-auto flex items-center justify-center mb-1 bg-white rounded p-1 border border-border">
               <Image
-                src="/logo/avencia-lockup-bordeaux.png"
+                src="/logo/Avencia black logo.png"
                 alt="Avencia Perfumes Logo"
-                width={120}
-                height={36}
+                width={110}
+                height={32}
                 className="h-full w-auto object-contain"
               />
             </div>
@@ -152,7 +152,7 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
                 </div>
                 <div className="flex justify-between text-[11px] pt-1 items-center">
                   <span className="text-muted-foreground">Status</span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-warning/10 text-warning border border-warning/20">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase bg-amber-500/10 text-warning border border-warning/20">
                     Partial Credit
                   </span>
                 </div>

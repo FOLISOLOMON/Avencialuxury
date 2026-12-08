@@ -11,7 +11,6 @@ import {
   SearchField,
   Sheet,
   Card,
-  MetricCard,
   Badge,
   Money,
   FilterChips,
@@ -325,30 +324,37 @@ export default function ExpensesPage() {
         </Button>
       </div>
 
-      {/* KPI Metrics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <MetricCard
-          variant="hero"
-          label="Total Expenses"
-          value={formatCurrency(totalAmount)}
-          description={`${expenses.length} recorded transactions`}
-          icon={Receipt}
-          sparkline={[25, 40, 32, 48, 38, 52]}
-        />
-        <MetricCard
-          label="Shipment & Restock Costs"
-          value={formatCurrency(batchLinkedAmount)}
-          description="Tied directly to inventory purchases"
-          icon={Truck}
-          sparkline={[20, 35, 28, 42, 34, 46]}
-        />
-        <MetricCard
-          label="General Operating Overhead"
-          value={formatCurrency(overheadAmount)}
-          description="Logistics, packaging & marketing"
-          icon={Briefcase}
-          sparkline={[15, 20, 18, 25, 22, 28]}
-        />
+      {/* KPI Metrics Bar */}
+      <div className="rounded-lg border border-border bg-card grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+        <div className="p-4">
+          <div className="text-xs font-medium text-muted-foreground mb-1">Total Expenses</div>
+          <div className="text-2xl font-bold text-foreground tabular-nums">
+            <Money amount={totalAmount} />
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            {expenses.length} recorded transactions
+          </div>
+        </div>
+
+        <div className="p-4">
+          <div className="text-xs font-medium text-muted-foreground mb-1">Shipment & Restock Costs</div>
+          <div className="text-2xl font-bold text-foreground tabular-nums">
+            <Money amount={batchLinkedAmount} />
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            Tied directly to inventory purchases
+          </div>
+        </div>
+
+        <div className="p-4">
+          <div className="text-xs font-medium text-muted-foreground mb-1">General Operating Overhead</div>
+          <div className="text-2xl font-bold text-foreground tabular-nums">
+            <Money amount={overheadAmount} />
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            Logistics, packaging & marketing
+          </div>
+        </div>
       </div>
 
       {/* Filter Chips & Search Bar */}

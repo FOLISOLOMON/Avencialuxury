@@ -256,7 +256,7 @@ export function RecordFeedbackSheet({
                   onClick={() => setRating(rating === star ? null : star)}
                   className={`p-1 transition-colors rounded hover:bg-secondary/80 ${
                     rating !== null && rating >= star
-                      ? "text-[#B69A65]"
+                      ? "text-amber-500"
                       : "text-muted-foreground/40 hover:text-muted-foreground"
                   }`}
                   aria-label={`Rate ${star} star`}

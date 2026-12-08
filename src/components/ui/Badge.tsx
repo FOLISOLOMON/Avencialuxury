@@ -50,7 +50,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border select-none leading-normal",
+        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border select-none leading-normal",
         variantStyles[variant],
         className
       )}

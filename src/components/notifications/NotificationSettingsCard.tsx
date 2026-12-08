@@ -256,8 +256,8 @@ export function NotificationSettingsCard() {
 
         {/* Informational notices */}
         {!isSupported && (
-          <div className="mt-4 p-3 rounded-xl bg-[#B69A65]/15 border border-[#B69A65]/30 text-xs text-foreground flex items-start gap-2">
-            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#B69A65]" />
+          <div className="mt-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 flex items-start gap-2">
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
             <div>
               <p className="font-semibold">Web Push not supported on this browser</p>
               <p className="text-muted-foreground mt-0.5">

@@ -97,10 +97,10 @@ export function MobileAiOrb() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="w-11 h-11 rounded-full bg-[#451E2D] text-[#B69A65] shadow-floating border border-[#B69A65]/40 flex items-center justify-center hover:bg-[#2F131E] active:scale-95 transition-all"
+          className="w-10 h-10 rounded-full bg-primary text-primary-foreground shadow-md border border-border flex items-center justify-center hover:opacity-90 active:opacity-80 transition-opacity"
           aria-label="Ask Avencia AI"
         >
-          <Sparkles className="w-4 h-4 text-[#B69A65]" />
+          <Sparkles className="w-4 h-4 text-primary-foreground" />
         </button>
       </div>
 

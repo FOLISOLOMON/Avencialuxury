@@ -78,17 +78,32 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden md:flex flex-col w-[250px] bg-[#451E2D] border-r border-white/10 min-h-screen sticky top-0 h-screen z-30 font-sans flex-shrink-0 text-[#F3EBDD]">
-      {/* Header: Avencia Lockup Ivory */}
-      <div className="p-4 border-b border-white/10 flex items-center justify-between">
+    <aside className="hidden md:flex flex-col w-[250px] bg-white dark:bg-[#151515] border-r border-[#E5E2D8] dark:border-[#2A2A2A] min-h-screen sticky top-0 h-screen z-30 font-sans flex-shrink-0 text-[#171717] dark:text-[#F5F5F5]">
+      {/* Header: Avencia Gold Logo + Business Name + v2.0.0 */}
+      <div className="p-4 border-b border-border flex items-center justify-between">
         <Link href="/" className="flex items-center gap-3">
-          <Image
-            src="/logo/avencia-lockup-ivory.png"
-            alt="Avencia Logo"
-            width={132}
-            height={40}
-            className="h-9 w-auto object-contain"
-          />
+          <div className="w-9 h-9 rounded-md bg-[#0D0D0D] border border-border p-1.5 flex items-center justify-center overflow-hidden flex-shrink-0">
+            <Image
+              src="/logo/Avencia gold icon logo.png"
+              alt="Avencia Logo"
+              width={32}
+              height={32}
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-sm font-semibold text-foreground tracking-tight leading-none truncate">
+                Avencia
+              </h1>
+              <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium border border-primary/20">
+                v2.0
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground font-normal tracking-wide mt-0.5 truncate">
+              Perfume Business OS
+            </p>
+          </div>
         </Link>
       </div>
 
@@ -141,12 +156,12 @@ export function Sidebar() {
               : "bg-muted/40 hover:bg-muted border-border text-foreground"
           }`}
         >
-          <div className="w-7 h-7 rounded-lg bg-[#451E2D] border border-[#B69A65]/30 flex items-center justify-center p-1 flex-shrink-0 overflow-hidden">
+          <div className="w-7 h-7 rounded-sm bg-[#0D0D0D] border border-border flex items-center justify-center p-0.5 flex-shrink-0 overflow-hidden">
             <Image
-              src="/logo/avencia-mark-ivory.png"
+              src="/logo/Avencia gold icon logo.png"
               alt="Avencia Profile"
-              width={22}
-              height={22}
+              width={24}
+              height={24}
               className="w-full h-full object-contain"
             />
           </div>

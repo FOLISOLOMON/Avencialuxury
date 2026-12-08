@@ -37,15 +37,15 @@ export function SyncStatusBadge() {
         };
       case "syncing":
         return {
-          icon: <RefreshCw className="w-3 h-3 text-[#B69A65] animate-spin" />,
+          icon: <RefreshCw className="w-3 h-3 text-amber-400 animate-spin" />,
           label: "Syncing...",
-          classes: "bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border-[#B69A65]/30",
+          classes: "bg-amber-500/10 text-amber-400 border-amber-500/20",
         };
       case "pending":
         return {
-          icon: <RefreshCw className="w-3 h-3 text-[#B69A65]" />,
+          icon: <RefreshCw className="w-3 h-3 text-amber-400" />,
           label: `${pendingCount} to sync`,
-          classes: "bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border-[#B69A65]/30 animate-pulse",
+          classes: "bg-amber-500/10 text-amber-300 border-amber-500/20 animate-pulse",
         };
       case "synced":
       default:
@@ -159,7 +159,7 @@ export function SyncStatusBadge() {
                 {pendingCustomers.map((c) => (
                   <div
                     key={c.offlineId}
-                    className="p-3 rounded-xl bg-card/60 border border-[#B69A65]/30 space-y-2"
+                    className="p-3 rounded-lg bg-card/60 border border-amber-500/30 space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -172,7 +172,7 @@ export function SyncStatusBadge() {
                         className={`text-[10px] px-2 py-0.5 rounded font-medium ${
                           c.status === "failed"
                             ? "bg-red-500/20 text-red-400"
-                            : "bg-[#B69A65]/20 text-[#7A6234] dark:text-[#D8C49B]"
+                            : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
                         {c.status === "failed" ? "Sync failed" : "Waiting to sync"}
@@ -196,8 +196,8 @@ export function SyncStatusBadge() {
                 {pendingSales.map((s) => (
                   <div
                     key={s.offlineId}
-                    className={`p-3 rounded-xl bg-card/60 border space-y-2 ${
-                      s.status === "failed" ? "border-red-500/40" : "border-[#B69A65]/30"
+                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
+                      s.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -213,7 +213,7 @@ export function SyncStatusBadge() {
                         className={`text-[10px] px-2 py-0.5 rounded font-medium ${
                           s.status === "failed"
                             ? "bg-red-500/20 text-red-400"
-                            : "bg-[#B69A65]/20 text-[#7A6234] dark:text-[#D8C49B]"
+                            : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
                         {s.status === "failed" ? "Needs attention" : "Waiting to sync"}
@@ -254,8 +254,8 @@ export function SyncStatusBadge() {
                 {pendingDebtPayments.map((d) => (
                   <div
                     key={d.offlineId}
-                    className={`p-3 rounded-xl bg-card/60 border space-y-2 ${
-                      d.status === "failed" ? "border-red-500/40" : "border-[#B69A65]/30"
+                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
+                      d.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -271,7 +271,7 @@ export function SyncStatusBadge() {
                         className={`text-[10px] px-2 py-0.5 rounded font-medium ${
                           d.status === "failed"
                             ? "bg-red-500/20 text-red-400"
-                            : "bg-[#B69A65]/20 text-[#7A6234] dark:text-[#D8C49B]"
+                            : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
                         {d.status === "failed" ? "Needs attention" : "Waiting to sync"}

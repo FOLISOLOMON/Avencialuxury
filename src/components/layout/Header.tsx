@@ -30,7 +30,7 @@ export function Header() {
 
   return (
     <>
-      <header className="sticky top-0 z-20 h-16 bg-card/95 backdrop-blur-md border-b border-border px-4 sm:px-8 font-sans flex items-center justify-between text-foreground">
+      <header className="sticky top-0 z-20 h-16 bg-white/95 dark:bg-[#151515]/95 backdrop-blur-md border-b border-[#E5E2D8] dark:border-[#2A2A2A] px-4 sm:px-8 font-sans flex items-center justify-between text-[#171717] dark:text-[#F5F5F5]">
         <div className="max-w-7xl w-full mx-auto flex items-center justify-between gap-4">
           {/* Left: Mobile Drawer Toggle & Active Page Title */}
           <div className="flex items-center gap-3 min-w-0">

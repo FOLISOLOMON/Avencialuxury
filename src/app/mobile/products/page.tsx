@@ -119,7 +119,7 @@ export default function MobileProductsPage() {
           onClick={() => setFilter("low")}
           className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
             filter === "low"
-              ? "bg-[#B69A65] text-[#2F131E] font-bold"
+              ? "bg-amber-500 text-zinc-950 font-bold"
               : "bg-muted/60 text-muted-foreground hover:bg-muted"
           }`}
         >
@@ -184,8 +184,8 @@ export default function MobileProductsPage() {
                         isOutOfStock
                           ? "bg-red-500/10 text-red-400 border border-red-500/20"
                           : isLow
-                          ? "bg-warning/10 text-warning border border-warning/25"
-                          : "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
+                          ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                          : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                       }`}
                     >
                       {isOutOfStock ? "Out of Stock" : `${p.stockLevel} Available`}

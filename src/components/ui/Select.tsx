@@ -38,9 +38,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             id={selectId}
             disabled={disabled}
             className={cn(
-              "w-full h-11 min-h-[44px] pl-3.5 pr-10 text-base md:text-sm rounded-xl bg-card text-foreground",
+              "w-full h-11 min-h-[44px] pl-3.5 pr-10 text-base md:text-sm rounded-md bg-card text-foreground",
               "border border-border transition-colors duration-150 appearance-none cursor-pointer",
-              "focus-visible:outline-none focus-visible:border-[#B69A65] focus-visible:ring-2 focus-visible:ring-[#B69A65]/25",
+              "focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
               "disabled:bg-muted/40 disabled:text-muted-foreground disabled:cursor-not-allowed",
               error && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
               className

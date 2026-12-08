@@ -21,14 +21,14 @@ export function UnsavedChangesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2F131E]/65 backdrop-blur-xs font-sans animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs font-sans animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
       aria-labelledby="unsaved-modal-title"
     >
-      <div className="bg-card w-full max-w-md rounded-2xl border border-border shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
+      <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150">
         <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-full bg-[#B69A65]/15 border border-[#B69A65]/30 flex items-center justify-center shrink-0 text-[#B69A65]">
+          <div className="w-10 h-10 rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-500">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div className="space-y-1 min-w-0">

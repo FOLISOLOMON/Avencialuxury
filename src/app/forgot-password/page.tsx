@@ -39,44 +39,44 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#451E2D] text-[#F3EBDD] flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-[#B69A65]/15 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-[#0D0D0D] text-white flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="w-full max-w-sm sm:max-w-md relative z-10 space-y-6">
         <div className="text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-[#2F131E] border border-[#B69A65]/35 p-2 flex items-center justify-center mx-auto shadow-xl">
+          <div className="w-16 h-16 rounded-2xl bg-black border border-amber-500/30 p-2.5 flex items-center justify-center mx-auto shadow-xl shadow-amber-500/5">
             <Image
-              src="/logo/avencia-tile-bordeaux.png"
+              src="/logo/Avencia gold icon logo.png"
               alt="Avencia"
-              width={52}
-              height={52}
-              className="w-full h-full object-contain rounded-xl"
+              width={48}
+              height={48}
+              className="w-full h-full object-contain"
               priority
             />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#F3EBDD]">
+            <h1 className="text-2xl font-bold tracking-tight text-white">
               Password Recovery
             </h1>
-            <p className="text-[11px] text-[#D8C49B] font-medium tracking-wider uppercase mt-1">
+            <p className="text-xs text-amber-500/80 font-medium tracking-wider uppercase mt-1">
               Avencia Security Terminal
             </p>
           </div>
         </div>
 
-        <div className="bg-[#FAF7F2] text-[#2F131E] border border-[#E6DFD3] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
+        <div className="bg-[#151515] border border-[#262626] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
           {submitted ? (
             <div className="text-center py-6 space-y-3 animate-in fade-in">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/15 text-emerald-700 flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
-              <h2 className="text-lg font-bold text-[#2F131E]">Recovery Instructions Sent</h2>
-              <p className="text-xs text-[#6B575E] leading-relaxed">
-                If an active account exists for <span className="text-[#2F131E] font-semibold">{email}</span>, password reset instructions have been issued.
+              <h2 className="text-lg font-bold text-white">Recovery Instructions Sent</h2>
+              <p className="text-xs text-neutral-400 leading-relaxed">
+                If an active account exists for <span className="text-white font-medium">{email}</span>, password reset instructions have been issued.
               </p>
               <div className="pt-4">
                 <Link href="/login">
-                  <Button variant="secondary" size="md" className="w-full rounded-full">
+                  <Button variant="secondary" size="md" className="w-full">
                     <ArrowLeft className="w-4 h-4 mr-2" />
                     Return to Sign In
                   </Button>
@@ -86,14 +86,14 @@ export default function ForgotPasswordPage() {
           ) : (
             <>
               <div className="space-y-1">
-                <h2 className="text-lg font-bold text-[#2F131E]">Reset Account Password</h2>
-                <p className="text-xs text-[#6B575E]">
+                <h2 className="text-lg font-semibold text-white">Reset Account Password</h2>
+                <p className="text-xs text-neutral-400">
                   Enter your registered email address. We will verify your identity without leaking account presence.
                 </p>
               </div>
 
               {error && (
-                <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-700 text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
+                <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -101,8 +101,8 @@ export default function ForgotPasswordPage() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[#2F131E] flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-[#B69A65]" />
+                  <label className="text-xs font-medium text-neutral-300 flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-amber-500" />
                     Registered Email
                   </label>
                   <Input
@@ -111,7 +111,7 @@ export default function ForgotPasswordPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@avencialuxury.com"
-                    className="bg-white border-[#E6DFD3] text-[#2F131E] focus:border-[#B69A65] text-sm h-11 rounded-xl"
+                    className="bg-[#1C1C1C] border-[#2E2E2E] text-white focus:border-amber-500 text-sm h-11"
                   />
                 </div>
 
@@ -119,18 +119,18 @@ export default function ForgotPasswordPage() {
                   type="submit"
                   variant="primary"
                   size="lg"
-                  className="w-full bg-[#451E2D] hover:bg-[#5A2A3D] text-[#F3EBDD] font-bold h-11 text-sm border-0 rounded-full shadow-lg"
+                  className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold h-11 text-sm border-0 shadow-lg shadow-amber-500/20"
                   isLoading={loading}
                 >
                   <span>Request Reset Token</span>
-                  <ArrowRight className="w-4 h-4 ml-2 text-[#B69A65]" />
+                  <ArrowRight className="w-4 h-4 ml-2" />
                 </Button>
               </form>
 
               <div className="pt-2 text-center">
                 <Link
                   href="/login"
-                  className="text-xs text-[#6B575E] hover:text-[#2F131E] transition-colors inline-flex items-center gap-1 font-medium"
+                  className="text-xs text-neutral-400 hover:text-white transition-colors inline-flex items-center gap-1"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign In
                 </Link>

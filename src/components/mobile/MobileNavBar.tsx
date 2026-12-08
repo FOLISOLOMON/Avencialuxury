@@ -41,11 +41,11 @@ function MobileNavBarContent() {
           aria-label="New Sale"
           className={cn(
             "absolute -top-6 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full",
-            "bg-[#B69A65] text-[#2F131E]",
-            "shadow-[0_10px_25px_-3px_rgba(69,30,45,0.55)]",
-            "border-[3.5px] border-background flex items-center justify-center",
+            "bg-[#0a1e3b] dark:bg-primary text-white dark:text-primary-foreground",
+            "shadow-[0_10px_25px_-3px_rgba(10,30,59,0.55)] dark:shadow-[0_10px_25px_-3px_rgba(0,0,0,0.85)]",
+            "border-[3.5px] border-card flex items-center justify-center",
             "active:scale-90 hover:scale-105 transition-all z-20 group",
-            isSellActive && "ring-4 ring-[#B69A65]/40"
+            isSellActive && "ring-4 ring-primary/30"
           )}
         >
           <Plus className="w-6 h-6 stroke-[3] transition-transform group-hover:rotate-90 duration-300" />
@@ -57,7 +57,7 @@ function MobileNavBarContent() {
           <svg
             viewBox="0 0 400 68"
             preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full fill-[#451E2D] stroke-[#5A2A3D] stroke-1 drop-shadow-lg transition-colors"
+            className="absolute inset-0 w-full h-full fill-card/95 backdrop-blur-xl stroke-border/80 stroke-1 drop-shadow-md transition-colors"
           >
             <path d="M 0,22 A 22,22 0 0,1 22,0 L 152,0 C 166,0 172,28 200,28 C 228,28 234,0 248,0 L 378,0 A 22,22 0 0,1 400,22 L 400,68 L 0,68 Z" />
           </svg>
@@ -70,8 +70,8 @@ function MobileNavBarContent() {
               className={cn(
                 "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
                 isCurrent("/mobile") && !isSellActive && !pathname.startsWith("/mobile/sales") && !pathname.startsWith("/mobile/customers") && !pathname.startsWith("/mobile/products")
-                  ? "text-[#B69A65] font-bold"
-                  : "text-[#F3EBDD]/70 hover:text-[#F3EBDD] font-medium"
+                  ? "text-primary font-bold"
+                  : "text-muted-foreground/75 hover:text-foreground font-medium"
               )}
             >
               <Home className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile") && !isSellActive && !pathname.startsWith("/mobile/sales") && !pathname.startsWith("/mobile/customers") && !pathname.startsWith("/mobile/products") && "stroke-[2.5]")} />
@@ -84,8 +84,8 @@ function MobileNavBarContent() {
               className={cn(
                 "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
                 isCurrent("/mobile/sales")
-                  ? "text-[#B69A65] font-bold"
-                  : "text-[#F3EBDD]/70 hover:text-[#F3EBDD] font-medium"
+                  ? "text-primary font-bold"
+                  : "text-muted-foreground/75 hover:text-foreground font-medium"
               )}
             >
               <Receipt className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/sales") && "stroke-[2.5]")} />
@@ -101,8 +101,8 @@ function MobileNavBarContent() {
               className={cn(
                 "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
                 isCurrent("/mobile/products")
-                  ? "text-[#B69A65] font-bold"
-                  : "text-[#F3EBDD]/70 hover:text-[#F3EBDD] font-medium"
+                  ? "text-primary font-bold"
+                  : "text-muted-foreground/75 hover:text-foreground font-medium"
               )}
             >
               <Package className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/products") && "stroke-[2.5]")} />
@@ -115,8 +115,8 @@ function MobileNavBarContent() {
               className={cn(
                 "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
                 isCurrent("/mobile/customers")
-                  ? "text-[#B69A65] font-bold"
-                  : "text-[#F3EBDD]/70 hover:text-[#F3EBDD] font-medium"
+                  ? "text-primary font-bold"
+                  : "text-muted-foreground/75 hover:text-foreground font-medium"
               )}
             >
               <Users className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/customers") && "stroke-[2.5]")} />

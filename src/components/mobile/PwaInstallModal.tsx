@@ -59,9 +59,9 @@ export function PwaInstallModal({
         {/* Header with Brand Logo & Close Button */}
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#451E2D] border border-[#B69A65]/30 p-1 flex items-center justify-center shadow-xs overflow-hidden">
+            <div className="w-10 h-10 rounded-xl bg-background border border-primary/30 p-1.5 flex items-center justify-center shadow-xs">
               <Image
-                src="/logo/avencia-tile-bordeaux.png"
+                src="/logo/Avencia gold icon logo.png"
                 alt="Avencia"
                 width={36}
                 height={36}

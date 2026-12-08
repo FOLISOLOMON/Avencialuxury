@@ -26,37 +26,18 @@ const config: Config = {
         ring: "hsl(var(--ring))",
         background: "hsl(var(--background))",
         foreground: "hsl(var(--foreground))",
-        bordeaux: {
-          DEFAULT: "#451E2D",
-          deep: "#2F131E",
-          soft: "#5A2A3D",
-          950: "#1D0D14",
-        },
-        ivory: {
-          DEFAULT: "#F3EBDD",
-          canvas: "#FAF7F2",
-        },
-        champagne: {
-          DEFAULT: "#B69A65",
-          ink: "#7A6234",
-          light: "#D8C49B",
-        },
-        rose: {
-          DEFAULT: "#B78A83",
-          soft: "#EFE2DF",
-        },
         gold: {
-          50: "#FAF7F2",
-          100: "#F3EBDD",
-          200: "#E4D3B2",
-          300: "#D0B889",
-          400: "#C3A876",
-          500: "#B69A65", // Avencia Champagne
-          600: "#9B804E",
-          700: "#7A6234",
-          800: "#5A4725",
-          900: "#3D2F18",
-          950: "#241B0D",
+          50: "#FAF6E8",
+          100: "#F5ECD1",
+          200: "#EBD9A4",
+          300: "#E0C677",
+          400: "#D4B44A",
+          500: "#BFA028", // Primary Avencia Gold
+          600: "#A1841E",
+          700: "#7E6615",
+          800: "#5A480D",
+          900: "#382C07",
+          950: "#1F1803",
           ink: "hsl(var(--gold-ink))",
         },
         primary: {

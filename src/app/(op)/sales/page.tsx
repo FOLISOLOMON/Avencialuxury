@@ -624,10 +624,10 @@ export default function SalesPage() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <AlertOctagon className="w-4 h-4 text-[#B69A65]" />
+            <AlertOctagon className="w-4 h-4 text-amber-500" />
             <span>Cancellation Requests</span>
             {pendingCancellationsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-[#B69A65] text-[#2F131E] text-[10px] font-black animate-pulse">
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black animate-pulse">
                 {pendingCancellationsCount}
               </span>
             )}
@@ -637,16 +637,16 @@ export default function SalesPage() {
 
       {/* Prominent Pending Cancellations Banner */}
       {pendingCancellationsCount > 0 && activeTab !== "cancellations" && (
-        <div className="p-4 rounded-2xl border-2 border-[#B69A65]/50 bg-gradient-to-r from-[#B69A65]/15 via-[#B69A65]/5 to-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-md animate-in fade-in">
+        <div className="p-4 rounded-xl border-2 border-amber-500/50 bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-md animate-in fade-in">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#B69A65]/20 border border-[#B69A65]/30 flex items-center justify-center shrink-0">
-              <AlertOctagon className="w-4 h-4 text-[#B69A65] animate-pulse" />
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <AlertOctagon className="w-4 h-4 text-amber-500 animate-pulse" />
             </div>
             <div className="min-w-0">
               <p className="font-bold text-foreground text-sm truncate">
                 {pendingCancellationsCount === 1 ? (
                   <>
-                    Worker <span className="text-[#7A6234] dark:text-[#D8C49B] font-black">{pendingCancellationRequests[0]?.requester?.name || pendingCancellationRequests[0]?.requestedBy?.name || "Worker"}</span> requested cancellation
+                    Worker <span className="text-amber-500 font-black">{pendingCancellationRequests[0]?.requester?.name || pendingCancellationRequests[0]?.requestedBy?.name || "Worker"}</span> requested cancellation
                   </>
                 ) : (
                   <>
@@ -1122,12 +1122,12 @@ export default function SalesPage() {
                           <td className="py-3 px-4">
                             {s.cancellationRequest?.status === "PENDING" ? (
                               <div className="space-y-1">
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border border-[#B69A65]/30 animate-pulse">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 border border-amber-500/30 animate-pulse">
                                   <AlertOctagon className="w-3 h-3" />
                                   Cancellation Pending
                                 </span>
                                 {s.cancellationRequest.requester?.name && (
-                                  <span className="text-[10px] text-[#7A6234] dark:text-[#D8C49B] font-semibold block truncate max-w-[150px]">
+                                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold block truncate max-w-[150px]">
                                     By: {s.cancellationRequest.requester.name}
                                   </span>
                                 )}
@@ -1148,7 +1148,7 @@ export default function SalesPage() {
                                       new Date(s.dueDate).getTime() < new Date(new Date().toISOString().split("T")[0]).getTime()
                                         ? "bg-destructive/15 text-destructive"
                                         : s.dueDate.slice(0, 10) === new Date().toISOString().slice(0, 10)
-                                        ? "bg-warning/15 text-warning font-bold"
+                                        ? "bg-amber-500/15 text-amber-500 font-bold"
                                         : "bg-primary/10 text-primary"
                                     }`}
                                   >
@@ -1173,8 +1173,8 @@ export default function SalesPage() {
                               {s.cancellationRequest?.status === "PENDING" && (
                                 <Button
                                   size="sm"
-                                  variant="gold"
-                                  className="font-bold text-xs"
+                                  variant="primary"
+                                  className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs"
                                   onClick={() => setActiveTab("cancellations")}
                                 >
                                   <AlertOctagon className="w-3.5 h-3.5 mr-1" />
@@ -1277,12 +1277,12 @@ export default function SalesPage() {
                         <div>
                           {s.cancellationRequest?.status === "PENDING" ? (
                             <div className="space-y-0.5">
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] border border-[#B69A65]/30 animate-pulse">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-500 border border-amber-500/30 animate-pulse">
                                 <AlertOctagon className="w-2.5 h-2.5" />
                                 Cancel Pending
                               </span>
                               {s.cancellationRequest.requester?.name && (
-                                <span className="text-[10px] text-[#7A6234] dark:text-[#D8C49B] font-semibold block">
+                                <span className="text-[10px] text-amber-500 font-semibold block">
                                   Worker: {s.cancellationRequest.requester.name}
                                 </span>
                               )}
@@ -1303,7 +1303,7 @@ export default function SalesPage() {
                                     new Date(s.dueDate).getTime() < new Date(new Date().toISOString().split("T")[0]).getTime()
                                       ? "bg-destructive/15 text-destructive"
                                       : s.dueDate.slice(0, 10) === new Date().toISOString().slice(0, 10)
-                                      ? "bg-warning/15 text-warning font-bold"
+                                      ? "bg-amber-500/15 text-amber-500 font-bold"
                                       : "bg-primary/10 text-primary"
                                   }`}
                                 >
@@ -1813,10 +1813,10 @@ export default function SalesPage() {
           <div className="space-y-4 pt-2 text-xs">
             {/* Pending Worker Cancellation Request Alert */}
             {selectedSaleDetail.cancellationRequest?.status === "PENDING" && (
-              <div className="p-3.5 rounded-2xl border-2 border-[#B69A65]/60 bg-[#B69A65]/10 space-y-2 text-xs animate-in fade-in">
+              <div className="p-3.5 rounded-xl border-2 border-amber-500/60 bg-amber-500/10 space-y-2 text-xs animate-in fade-in">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-bold text-[#7A6234] dark:text-[#D8C49B]">
-                    <AlertOctagon className="w-4 h-4 text-[#B69A65]" />
+                  <div className="flex items-center gap-2 font-bold text-amber-500">
+                    <AlertOctagon className="w-4 h-4" />
                     <span>Cancellation Requested by Worker</span>
                   </div>
                   <Badge variant="warning">PENDING REVIEW</Badge>
@@ -1833,8 +1833,8 @@ export default function SalesPage() {
                 </div>
                 <Button
                   size="sm"
-                  variant="gold"
-                  className="w-full font-bold cursor-pointer"
+                  variant="primary"
+                  className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
                   onClick={() => {
                     setSelectedSaleDetail(null);
                     setActiveTab("cancellations");
@@ -1991,8 +1991,8 @@ export default function SalesPage() {
 
       {/* CAMERA BARCODE SCANNER MODAL */}
       {showCameraScanner && (
-        <div className="fixed inset-0 z-50 bg-[#2F131E]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-md rounded-2xl overflow-hidden border border-border shadow-2xl p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card w-full max-w-md rounded-lg overflow-hidden border border-border shadow-2xl p-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <Camera className="w-4 h-4 text-primary" />

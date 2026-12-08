@@ -11,7 +11,6 @@ import {
   SearchField,
   Sheet,
   Card,
-  MetricCard,
   Badge,
   Money,
 } from "@/components/ui";
@@ -200,31 +199,40 @@ export default function SuppliersPage() {
         </Button>
       </div>
 
-      {/* Summary Metrics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <MetricCard
-          variant="hero"
-          label="Total Vendors"
-          value={totalVendors}
-          description="Active wholesale partners"
-          icon={Building2}
-          sparkline={[3, 4, 4, 5, 6, Math.max(1, totalVendors)]}
-        />
-        <MetricCard
-          label="Capital Disbursed"
-          value={formatCurrency(totalCapitalDisbursed)}
-          description="Total procurement volume"
-          icon={DollarSign}
-          sparkline={[20, 35, 30, 50, 62, 78]}
-        />
-        <MetricCard
-          label="Consignments Fulfilled"
-          value={totalBatchesSupplied}
-          description="Shipment batches delivered"
-          icon={PackageCheck}
-          sparkline={[5, 8, 12, 11, 15, Math.max(2, totalBatchesSupplied)]}
-        />
-      </div>
+      {/* Summary Metrics Bar */}
+      <Card className="p-0 overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Total Vendors
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
+              {totalVendors}
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">Active wholesale partners</div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Capital Disbursed
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
+              <Money amount={totalCapitalDisbursed} />
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">Total procurement volume</div>
+          </div>
+
+          <div className="p-4 sm:p-5 bg-muted/20">
+            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
+              Consignments Fulfilled
+            </span>
+            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
+              {totalBatchesSupplied}
+            </div>
+            <div className="text-xs text-muted-foreground mt-1">Shipment batches delivered</div>
+          </div>
+        </div>
+      </Card>
 
       {/* Search Toolbar */}
       <Card className="p-3">

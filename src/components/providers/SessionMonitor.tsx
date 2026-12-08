@@ -189,23 +189,23 @@ export function SessionMonitor() {
   if (!ejection.active) return null;
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-[#2F131E]/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
-      <div className="bg-[#451E2D] border border-[#B69A65]/40 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-[#B69A65]/15 border border-[#B69A65]/35 flex items-center justify-center text-[#B69A65]">
-          <ShieldAlert className="w-7 h-7 text-[#D8C49B] animate-pulse" />
+    <div className="fixed inset-0 z-[99999] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
+      <div className="bg-[#141414] border border-amber-500/30 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl shadow-amber-500/10">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500">
+          <ShieldAlert className="w-7 h-7 text-amber-400 animate-pulse" />
         </div>
 
         <div className="space-y-1.5">
-          <h3 className="text-lg font-bold text-[#F3EBDD] tracking-tight">
+          <h3 className="text-lg font-bold text-white tracking-tight">
             {ejection.title}
           </h3>
-          <p className="text-xs text-[#F3EBDD]/80 leading-relaxed">
+          <p className="text-xs text-neutral-300 leading-relaxed">
             {ejection.message}
           </p>
         </div>
 
-        <div className="pt-2 flex items-center justify-center gap-2 text-xs font-medium text-[#D8C49B]">
-          <Loader2 className="w-4 h-4 animate-spin text-[#B69A65]" />
+        <div className="pt-2 flex items-center justify-center gap-2 text-xs font-medium text-amber-400/90">
+          <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
           <span>Redirecting to sign in...</span>
         </div>
       </div>

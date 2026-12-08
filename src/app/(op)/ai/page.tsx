@@ -477,15 +477,15 @@ export default function AskAvenciaPage() {
               className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
             >
               {m.role === "assistant" && (
-                <div className="w-7 h-7 rounded-xl bg-[#451E2D] text-[#B69A65] border border-[#B69A65]/30 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+                <div className="w-7 h-7 rounded-md bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0 mt-0.5">
                   <Bot className="w-3.5 h-3.5" />
                 </div>
               )}
 
               <div
-                className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-3.5 text-xs leading-relaxed ${
+                className={`max-w-[85%] sm:max-w-[75%] rounded-md p-3 text-xs leading-relaxed ${
                   m.role === "user"
-                    ? "bg-[#451E2D] text-[#F3EBDD] font-medium shadow-xs"
+                    ? "bg-primary text-primary-foreground font-semibold"
                     : m.isError
                     ? "bg-destructive/10 border border-destructive/30 text-destructive"
                     : "bg-muted/40 border border-border text-foreground"
@@ -496,8 +496,8 @@ export default function AskAvenciaPage() {
                 {m.structuredPayload && renderStructuredCard(m.structuredPayload)}
 
                 <div
-                  className={`text-[10px] mt-1.5 opacity-70 text-right ${
-                    m.role === "user" ? "text-[#D8C49B]" : "text-muted-foreground"
+                  className={`text-[10px] mt-1.5 opacity-60 text-right ${
+                    m.role === "user" ? "text-primary-foreground" : "text-muted-foreground"
                   }`}
                 >
                   {m.timestamp}

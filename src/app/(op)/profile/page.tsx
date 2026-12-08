@@ -177,13 +177,13 @@ export default function ProfilePage() {
       {/* Brand Header Card */}
       <Card className="p-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-          <div className="w-14 h-14 rounded-2xl bg-[#451E2D] border border-white/15 p-1.5 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+          <div className="w-14 h-14 rounded-md bg-card border border-border p-2 flex items-center justify-center shrink-0">
             <Image
-              src="/logo/avencia-tile-bordeaux.png"
+              src="/logo/Avencia gold icon logo.png"
               alt="Avencia Logo"
-              width={44}
-              height={44}
-              className="object-contain rounded-lg"
+              width={40}
+              height={40}
+              className="object-contain"
             />
           </div>
 

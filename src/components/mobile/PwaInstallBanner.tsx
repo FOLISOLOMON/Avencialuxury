@@ -58,9 +58,9 @@ export function PwaInstallBanner({ className = "" }: PwaInstallBannerProps) {
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#451E2D] border border-[#B69A65]/30 p-1 flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
+            <div className="w-9 h-9 rounded-lg bg-background border border-primary/30 p-1 flex items-center justify-center shrink-0 shadow-xs">
               <Image
-                src="/logo/avencia-tile-bordeaux.png"
+                src="/logo/Avencia gold icon logo.png"
                 alt="Avencia"
                 width={32}
                 height={32}

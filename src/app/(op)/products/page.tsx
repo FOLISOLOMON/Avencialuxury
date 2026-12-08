@@ -941,8 +941,8 @@ export default function ProductsPage() {
 
       {/* CAMERA BARCODE SCANNER FOR ADD MODAL */}
       {showAddCamera && (
-        <div className="fixed inset-0 z-50 bg-[#2F131E]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-md rounded-2xl overflow-hidden border border-border shadow-2xl p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-card w-full max-w-md rounded-lg overflow-hidden border border-border shadow-2xl p-4">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <Camera className="w-4 h-4 text-primary" />

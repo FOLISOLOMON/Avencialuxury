@@ -135,11 +135,11 @@ export function AttentionRequired({
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 space-y-5 shadow-card">
+    <div className="rounded-lg border border-border bg-card p-5 space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0 border border-warning/20">
+          <div className="w-9 h-9 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/20">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div>
@@ -147,7 +147,7 @@ export function AttentionRequired({
               <h2 className="text-sm font-semibold text-foreground uppercase tracking-wider">
                 Attention Required
               </h2>
-              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-warning/10 text-warning border border-warning/20">
+              <span className="px-2 py-0.5 rounded text-xs font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
                 {totalAttentionCount} {totalAttentionCount === 1 ? "Item" : "Items"}
               </span>
             </div>
@@ -162,9 +162,9 @@ export function AttentionRequired({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Category 1: Low / Out of Stock */}
         <div
-          className={`p-4 rounded-xl border ${
+          className={`p-4 rounded-md border ${
             lowOrOutOfStockProducts.length > 0
-              ? "bg-warning/5 border-warning/20"
+              ? "bg-amber-500/5 border-amber-500/20"
               : "bg-muted/30 border-border"
           } space-y-3 flex flex-col justify-between`}
         >
@@ -173,7 +173,7 @@ export function AttentionRequired({
               <div className="flex items-center gap-2">
                 <Package
                   className={`w-4 h-4 ${
-                    lowOrOutOfStockProducts.length > 0 ? "text-warning" : "text-muted-foreground"
+                    lowOrOutOfStockProducts.length > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
                   }`}
                 />
                 <h3 className="font-semibold text-xs text-foreground uppercase tracking-wider">
@@ -181,9 +181,9 @@ export function AttentionRequired({
                 </h3>
               </div>
               <span
-                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
                   lowOrOutOfStockProducts.length > 0
-                    ? "bg-warning/10 text-warning border border-warning/20"
+                    ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20"
                     : "bg-muted text-muted-foreground"
                 }`}
               >
@@ -198,14 +198,14 @@ export function AttentionRequired({
                 {lowOrOutOfStockProducts.slice(0, 3).map((item) => (
                   <div
                     key={item.id}
-                    className="bg-card p-2 rounded-lg border border-border flex items-center justify-between text-xs"
+                    className="bg-card p-2 rounded-md border border-border flex items-center justify-between text-xs"
                   >
                     <span className="font-medium text-foreground truncate max-w-[130px]" title={item.name}>
                       {item.name}
                     </span>
                     <span
-                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
-                        item.isOutOfStock ? "bg-destructive/10 text-destructive border border-destructive/20" : "bg-warning/10 text-warning border border-warning/20"
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                        item.isOutOfStock ? "bg-destructive/10 text-destructive border border-destructive/20" : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20"
                       }`}
                     >
                       {item.isOutOfStock ? "Out of Stock" : `${item.stock} left`}
@@ -213,7 +213,7 @@ export function AttentionRequired({
                   </div>
                 ))}
                 {lowOrOutOfStockProducts.length > 3 && (
-                  <p className="text-[11px] text-warning font-medium">
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
                     +{lowOrOutOfStockProducts.length - 3} more product(s) low
                   </p>
                 )}

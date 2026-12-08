@@ -27,26 +27,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   const shellContent = (
-    <div className="h-screen h-[100dvh] flex w-full bg-[#451E2D] text-foreground antialiased font-sans overflow-hidden">
-      {/* 1. Desktop Fixed Sidebar in Bordeaux Frame */}
+    <div className="h-screen h-[100dvh] flex w-full bg-background text-foreground antialiased font-sans overflow-hidden">
+      {/* 1. Desktop Fixed Sidebar: Normal app navigation OR dedicated Settings navigation */}
       {isSettingsMode ? (
         <SettingsSidebar />
       ) : (
         <DesktopSidebar />
       )}
 
-      {/* 2. Right Column: Top Bordeaux Header + Floating Rounded Ivory Canvas */}
+      {/* 2. Main Content Column */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Fixed Top Bar */}
         <AppHeader />
 
-        {/* Scrollable Floating Rounded Content Canvas */}
-        <main className="flex-1 overflow-y-auto min-h-0 custom-scrollbar bg-background text-foreground rounded-t-[20px] md:rounded-[24px] md:mr-3 md:mb-3 shadow-[0_10px_40px_-10px_rgba(0,0,0,0.45)] border border-border/50">
+        {/* Scrollable Page Viewport */}
+        <main className="flex-1 overflow-y-auto min-h-0 custom-scrollbar">
           <div
             className={cn(
               "w-full mx-auto",
               isSettingsMode
-                ? "max-w-5xl px-4 sm:px-6 md:px-8 py-5 sm:py-6 pb-28 md:pb-12"
-                : "max-w-7xl px-4 sm:px-6 md:px-8 py-6 pb-28 md:pb-12"
+                ? "max-w-5xl px-3.5 sm:px-6 md:px-8 py-4 sm:py-6 pb-28 md:pb-12"
+                : "max-w-7xl px-3.5 sm:px-6 md:px-8 py-5 pb-24 md:pb-12"
             )}
           >
             {children}

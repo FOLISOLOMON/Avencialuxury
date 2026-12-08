@@ -111,9 +111,9 @@ export function ProductInsightsView({
 
       {/* Flagged Recurring Concerns / Customer-Reported Patterns */}
       {insights.flaggedPatterns.length > 0 && (
-        <div className="p-4 rounded-2xl bg-[#B69A65]/10 border border-[#B69A65]/30 space-y-2.5">
+        <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2.5">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-5 h-5 text-[#B69A65] flex-shrink-0 mt-0.5" />
+            <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
             <div className="space-y-1">
               <h3 className="text-xs font-bold text-foreground tracking-tight">
                 Customer-Reported Product Patterns ({insights.flaggedPatterns.length})
@@ -129,11 +129,11 @@ export function ProductInsightsView({
             {insights.flaggedPatterns.map((pat, idx) => (
               <div
                 key={`${pat.productId}-${pat.category}-${idx}`}
-                className="p-2.5 rounded-xl bg-card/90 border border-[#B69A65]/25 text-xs space-y-1"
+                className="p-2.5 rounded-md bg-card/80 border border-amber-500/20 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between font-semibold text-foreground">
                   <span className="truncate">{pat.productName}</span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#B69A65]/15 text-[#7A6234] dark:text-[#D8C49B] text-[10px] flex-shrink-0">
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] flex-shrink-0">
                     {pat.count} reports
                   </span>
                 </div>
@@ -216,8 +216,8 @@ export function ProductInsightsView({
                   {/* Rating & Counts */}
                   <div className="flex items-center gap-3">
                     {p.averageRating !== null && (
-                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#B69A65]/15 border border-[#B69A65]/30 text-[#7A6234] dark:text-[#D8C49B] text-xs font-bold">
-                        <Star className="w-3.5 h-3.5 fill-current text-[#B69A65]" />
+                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-500 text-xs font-bold">
+                        <Star className="w-3.5 h-3.5 fill-current" />
                         <span>{p.averageRating} / 5</span>
                       </div>
                     )}
@@ -311,7 +311,7 @@ export function ProductInsightsView({
                           <div className="flex items-center justify-between text-[10px] text-muted-foreground mb-1">
                             <span>{new Date(rf.feedbackDate).toLocaleDateString()}</span>
                             {rf.rating && (
-                              <span className="text-[#B69A65] font-semibold">{rf.rating}★</span>
+                              <span className="text-amber-500 font-semibold">{rf.rating}★</span>
                             )}
                           </div>
                           <p className="line-clamp-2">&ldquo;{rf.comments}&rdquo;</p>

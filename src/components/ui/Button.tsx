@@ -32,28 +32,33 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      "inline-flex items-center justify-center font-medium transition-all duration-150 select-none disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne/60 focus-visible:ring-offset-1 ring-offset-background";
+      "inline-flex items-center justify-center font-medium transition-all duration-150 select-none disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-1 ring-offset-background";
 
     const variantStyles: Record<ButtonVariant, string> = {
       primary:
-        "bg-[#451E2D] text-[#F3EBDD] hover:bg-[#2F131E] active:bg-[#240E17] shadow-xs font-semibold dark:bg-[#B69A65] dark:text-[#2F131E] dark:hover:bg-[#C3A876]",
+        "bg-primary text-primary-foreground hover:bg-gold-600 active:bg-gold-700 shadow-xs font-semibold",
       gold:
-        "bg-[#B69A65] text-[#2F131E] hover:bg-[#C3A876] active:bg-[#9B804E] shadow-xs font-bold",
+        "bg-primary text-primary-foreground hover:bg-gold-600 active:bg-gold-700 shadow-xs font-semibold",
       secondary:
         "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border font-medium",
       outline:
-        "border border-border bg-card hover:bg-secondary text-foreground font-medium",
+        "border border-border bg-card hover:bg-secondary text-foreground hover:border-border font-medium",
       ghost:
         "text-foreground hover:bg-secondary hover:text-foreground font-medium",
       destructive:
         "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-xs font-semibold",
     };
 
+    // Standardized dimensions across desktop & mobile
+    // sm: ~32px height, 12px padding, 12px text
+    // md: ~40px height, 16px padding, 14px text
+    // lg: ~44-48px height, 20px padding, 15px text (mobile hero/primary checkout)
+    // icon: 40px square
     const sizeStyles: Record<ButtonSize, string> = {
-      sm: "h-8 px-3.5 text-xs rounded-xl gap-1.5",
-      md: "h-10 px-4 text-sm rounded-xl gap-2",
-      lg: "h-11 sm:h-12 px-5 text-sm sm:text-base rounded-xl gap-2.5 font-semibold",
-      icon: "h-10 w-10 p-0 rounded-xl shrink-0",
+      sm: "h-8 px-3 text-xs rounded-md gap-1.5",
+      md: "h-10 px-4 text-sm rounded-md gap-2",
+      lg: "h-11 sm:h-12 px-5 text-sm sm:text-base rounded-md gap-2.5 font-semibold",
+      icon: "h-10 w-10 p-0 rounded-md shrink-0",
     };
 
     return (
