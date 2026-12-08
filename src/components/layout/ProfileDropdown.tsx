@@ -52,28 +52,28 @@ export function ProfileDropdown() {
         aria-label="User Profile & Settings Menu"
         aria-expanded={isOpen}
       >
-        <div className="w-9 h-9 rounded-full bg-[#0D0D0D] border border-gold-500/30 p-1 flex items-center justify-center overflow-hidden shadow-xs">
+        <div className="w-9 h-9 rounded-full bg-[#141417] border border-border p-1 flex items-center justify-center overflow-hidden shadow-xs">
           <Image
-            src="/logo/Avencia gold icon logo.png"
+            src="/logo/avencia-tile-dark.png"
             alt="Avencia Profile"
             width={32}
             height={32}
-            className="w-full h-full object-contain"
+            className="w-full h-full object-contain rounded-full"
           />
         </div>
-        <ChevronDown className={`w-3.5 h-3.5 text-gold-600 dark:text-gold-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+        <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {/* Popover Menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 bg-card rounded-md border border-border shadow-lg py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 space-y-1 text-foreground">
+        <div className="absolute right-0 mt-2 w-64 bg-card rounded-2xl border border-border shadow-floating py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 space-y-1 text-foreground">
           {/* Header Info */}
           <div className="px-3.5 py-2 border-b border-border space-y-0.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-foreground truncate">
                 {userData?.name || "Avencia Perfumes"}
               </p>
-              <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 uppercase">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border uppercase">
                 {userData?.role || "OWNER"}
               </span>
             </div>

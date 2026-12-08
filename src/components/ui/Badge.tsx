@@ -27,11 +27,11 @@ export function Badge({
 }: BadgeProps) {
   const variantStyles: Record<BadgeVariant, string> = {
     default: "bg-secondary text-secondary-foreground border-border/80",
-    gold: "bg-primary/10 text-gold-ink border-primary/20",
-    success: "bg-success/10 text-success border-success/20",
-    warning: "bg-warning/10 text-warning border-warning/20",
-    destructive: "bg-destructive/10 text-destructive border-destructive/20",
-    info: "bg-info/10 text-info border-info/20",
+    gold: "bg-primary/10 text-foreground border-border",
+    success: "bg-success/12 text-success border-success/25",
+    warning: "bg-warning/12 text-warning border-warning/25",
+    destructive: "bg-destructive/12 text-destructive border-destructive/25",
+    info: "bg-secondary text-muted-foreground border-border",
     secondary: "bg-secondary text-muted-foreground border-border/80",
     outline: "bg-transparent text-muted-foreground border-border",
   };
@@ -50,7 +50,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium border select-none leading-normal",
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border select-none leading-normal",
         variantStyles[variant],
         className
       )}

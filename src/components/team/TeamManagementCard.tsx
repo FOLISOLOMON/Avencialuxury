@@ -293,8 +293,8 @@ export function TeamManagementCard() {
             <span>{inviteSuccessMsg}</span>
           </div>
           {lastCreatedInviteUrl && (
-            <div className="bg-black/40 p-2.5 rounded border border-emerald-500/30 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono text-neutral-300 truncate">
+            <div className="bg-secondary p-2.5 rounded-xl border border-emerald-500/30 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono text-foreground truncate">
                 {lastCreatedInviteUrl}
               </span>
               <button
@@ -381,8 +381,8 @@ export function TeamManagementCard() {
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                         w.role === "OWNER"
-                          ? "bg-amber-500/15 text-amber-500 border border-amber-500/30"
-                          : "bg-blue-500/15 text-blue-400 border border-blue-500/30"
+                          ? "bg-primary text-primary-foreground border border-border"
+                          : "bg-secondary text-foreground border border-border"
                       }`}
                     >
                       {w.role}
@@ -433,7 +433,7 @@ export function TeamManagementCard() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-foreground">{inv.name}</span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-400">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-warning/15 text-warning">
                       Pending Acceptance
                     </span>
                   </div>

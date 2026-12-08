@@ -62,18 +62,18 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] text-white flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-[#09090B] text-white flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none" />
 
       <div className="w-full max-w-sm sm:max-w-md relative z-10 space-y-6">
         <div className="text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-black border border-amber-500/30 p-2.5 flex items-center justify-center mx-auto shadow-xl shadow-amber-500/5">
+          <div className="w-16 h-16 rounded-2xl bg-[#121215] border border-[#26262B] p-2 flex items-center justify-center mx-auto shadow-floating">
             <Image
-              src="/logo/Avencia gold icon logo.png"
+              src="/logo/avencia-tile-dark.png"
               alt="Avencia"
-              width={48}
-              height={48}
-              className="w-full h-full object-contain"
+              width={52}
+              height={52}
+              className="w-full h-full object-contain rounded-xl"
               priority
             />
           </div>
@@ -81,20 +81,20 @@ export default function ResetPasswordPage() {
             <h1 className="text-2xl font-bold tracking-tight text-white">
               Create New Password
             </h1>
-            <p className="text-xs text-amber-500/80 font-medium tracking-wider uppercase mt-1">
+            <p className="text-[11px] text-zinc-400 font-medium tracking-wider uppercase mt-1">
               Secure Session Invalidation
             </p>
           </div>
         </div>
 
-        <div className="bg-[#151515] border border-[#262626] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
+        <div className="bg-[#121215] border border-[#26262B] rounded-2xl p-6 sm:p-8 shadow-floating space-y-5">
           {success ? (
             <div className="text-center py-6 space-y-3 animate-in fade-in">
               <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h2 className="text-lg font-bold text-white">Password Updated!</h2>
-              <p className="text-xs text-neutral-400">
+              <p className="text-xs text-zinc-400">
                 Your password has been reset. All previous sessions have been revoked. Redirecting to sign in...
               </p>
             </div>
@@ -102,13 +102,13 @@ export default function ResetPasswordPage() {
             <>
               <div className="space-y-1">
                 <h2 className="text-lg font-semibold text-white">Set New Password</h2>
-                <p className="text-xs text-neutral-400">
+                <p className="text-xs text-zinc-400">
                   Choose a strong password to secure your Avencia account.
                 </p>
               </div>
 
               {error && (
-                <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
+                <div className="p-3.5 rounded-xl bg-destructive/15 border border-destructive/30 text-red-300 text-xs font-medium flex items-center gap-2.5 animate-in fade-in">
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -116,8 +116,8 @@ export default function ResetPasswordPage() {
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-neutral-300 flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-500" />
+                  <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-zinc-400" />
                     New Password
                   </label>
                   <Input
@@ -127,13 +127,13 @@ export default function ResetPasswordPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 8 characters"
-                    className="bg-[#1C1C1C] border-[#2E2E2E] text-white focus:border-amber-500 text-sm h-11"
+                    className="bg-[#1A1A1F] border-[#26262B] text-white placeholder:text-zinc-500 focus:border-white text-sm h-11 rounded-xl"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-neutral-300 flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-500" />
+                  <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-zinc-400" />
                     Confirm Password
                   </label>
                   <Input
@@ -143,7 +143,7 @@ export default function ResetPasswordPage() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-type new password"
-                    className="bg-[#1C1C1C] border-[#2E2E2E] text-white focus:border-amber-500 text-sm h-11"
+                    className="bg-[#1A1A1F] border-[#26262B] text-white placeholder:text-zinc-500 focus:border-white text-sm h-11 rounded-xl"
                   />
                 </div>
 
@@ -151,7 +151,7 @@ export default function ResetPasswordPage() {
                   type="submit"
                   variant="primary"
                   size="lg"
-                  className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold h-11 text-sm border-0 shadow-lg shadow-amber-500/20"
+                  className="w-full bg-white hover:bg-zinc-200 text-[#09090B] font-bold h-11 text-sm border-0 rounded-full shadow-lg"
                   isLoading={loading}
                 >
                   <span>Update Password</span>
@@ -161,7 +161,7 @@ export default function ResetPasswordPage() {
             </>
           )}
 
-          <div className="pt-3 border-t border-[#262626] flex items-center justify-between text-[11px] text-neutral-500">
+          <div className="pt-3 border-t border-[#26262B] flex items-center justify-between text-[11px] text-zinc-500">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               Automated Session Revocation

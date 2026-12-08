@@ -37,15 +37,15 @@ export function SyncStatusBadge() {
         };
       case "syncing":
         return {
-          icon: <RefreshCw className="w-3 h-3 text-amber-400 animate-spin" />,
+          icon: <RefreshCw className="w-3 h-3 text-warning animate-spin" />,
           label: "Syncing...",
-          classes: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+          classes: "bg-warning/10 text-warning border-warning/25",
         };
       case "pending":
         return {
-          icon: <RefreshCw className="w-3 h-3 text-amber-400" />,
+          icon: <RefreshCw className="w-3 h-3 text-warning" />,
           label: `${pendingCount} to sync`,
-          classes: "bg-amber-500/10 text-amber-300 border-amber-500/20 animate-pulse",
+          classes: "bg-warning/10 text-warning border-warning/25 animate-pulse",
         };
       case "synced":
       default:
@@ -159,7 +159,7 @@ export function SyncStatusBadge() {
                 {pendingCustomers.map((c) => (
                   <div
                     key={c.offlineId}
-                    className="p-3 rounded-lg bg-card/60 border border-amber-500/30 space-y-2"
+                    className="p-3 rounded-xl bg-card/60 border border-warning/30 space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <div>
@@ -169,10 +169,10 @@ export function SyncStatusBadge() {
                         <p className="text-[11px] text-muted-foreground">{c.phone || "No phone"}</p>
                       </div>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                           c.status === "failed"
-                            ? "bg-red-500/20 text-red-400"
-                            : "bg-amber-500/20 text-amber-300"
+                            ? "bg-destructive/20 text-destructive"
+                            : "bg-warning/20 text-warning"
                         }`}
                       >
                         {c.status === "failed" ? "Sync failed" : "Waiting to sync"}
@@ -196,8 +196,8 @@ export function SyncStatusBadge() {
                 {pendingSales.map((s) => (
                   <div
                     key={s.offlineId}
-                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
-                      s.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
+                    className={`p-3 rounded-xl bg-card/60 border space-y-2 ${
+                      s.status === "failed" ? "border-destructive/40" : "border-warning/30"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -210,10 +210,10 @@ export function SyncStatusBadge() {
                         </p>
                       </div>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                           s.status === "failed"
-                            ? "bg-red-500/20 text-red-400"
-                            : "bg-amber-500/20 text-amber-300"
+                            ? "bg-destructive/20 text-destructive"
+                            : "bg-warning/20 text-warning"
                         }`}
                       >
                         {s.status === "failed" ? "Needs attention" : "Waiting to sync"}
@@ -254,8 +254,8 @@ export function SyncStatusBadge() {
                 {pendingDebtPayments.map((d) => (
                   <div
                     key={d.offlineId}
-                    className={`p-3 rounded-lg bg-card/60 border space-y-2 ${
-                      d.status === "failed" ? "border-red-500/40" : "border-amber-500/30"
+                    className={`p-3 rounded-xl bg-card/60 border space-y-2 ${
+                      d.status === "failed" ? "border-destructive/40" : "border-warning/30"
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -268,10 +268,10 @@ export function SyncStatusBadge() {
                         </p>
                       </div>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded font-medium ${
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                           d.status === "failed"
-                            ? "bg-red-500/20 text-red-400"
-                            : "bg-amber-500/20 text-amber-300"
+                            ? "bg-destructive/20 text-destructive"
+                            : "bg-warning/20 text-warning"
                         }`}
                       >
                         {d.status === "failed" ? "Needs attention" : "Waiting to sync"}

@@ -36,29 +36,24 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 
     const variantStyles: Record<ButtonVariant, string> = {
       primary:
-        "bg-primary text-primary-foreground hover:bg-gold-600 active:bg-gold-700 shadow-xs font-semibold",
+        "bg-primary text-primary-foreground hover:opacity-90 shadow-xs font-semibold",
       gold:
-        "bg-primary text-primary-foreground hover:bg-gold-600 active:bg-gold-700 shadow-xs font-semibold",
+        "bg-primary text-primary-foreground hover:opacity-90 shadow-xs font-semibold",
       secondary:
         "bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border font-medium",
       outline:
-        "border border-border bg-card hover:bg-secondary text-foreground hover:border-border font-medium",
+        "border border-border bg-card hover:bg-secondary text-foreground font-medium",
       ghost:
         "text-foreground hover:bg-secondary hover:text-foreground font-medium",
       destructive:
         "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-xs font-semibold",
     };
 
-    // Standardized dimensions across desktop & mobile
-    // sm: ~32px height, 12px padding, 12px text
-    // md: ~40px height, 16px padding, 14px text
-    // lg: ~44-48px height, 20px padding, 15px text (mobile hero/primary checkout)
-    // icon: 40px square
     const sizeStyles: Record<ButtonSize, string> = {
-      sm: "h-8 px-3 text-xs rounded-md gap-1.5",
-      md: "h-10 px-4 text-sm rounded-md gap-2",
-      lg: "h-11 sm:h-12 px-5 text-sm sm:text-base rounded-md gap-2.5 font-semibold",
-      icon: "h-10 w-10 p-0 rounded-md shrink-0",
+      sm: "h-8 px-3.5 text-xs rounded-full gap-1.5",
+      md: "h-10 px-4.5 text-sm rounded-full gap-2",
+      lg: "h-11 sm:h-12 px-5 text-sm sm:text-base rounded-full gap-2.5 font-semibold",
+      icon: "h-10 w-10 p-0 rounded-full shrink-0",
     };
 
     return (

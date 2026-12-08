@@ -41,11 +41,11 @@ function MobileNavBarContent() {
           aria-label="New Sale"
           className={cn(
             "absolute -top-6 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full",
-            "bg-[#0a1e3b] dark:bg-primary text-white dark:text-primary-foreground",
-            "shadow-[0_10px_25px_-3px_rgba(10,30,59,0.55)] dark:shadow-[0_10px_25px_-3px_rgba(0,0,0,0.85)]",
+            "bg-primary text-primary-foreground",
+            "shadow-[0_10px_25px_-3px_rgba(0,0,0,0.45)] dark:shadow-[0_10px_25px_-3px_rgba(0,0,0,0.85)]",
             "border-[3.5px] border-card flex items-center justify-center",
             "active:scale-90 hover:scale-105 transition-all z-20 group",
-            isSellActive && "ring-4 ring-primary/30"
+            isSellActive && "ring-4 ring-ring/30"
           )}
         >
           <Plus className="w-6 h-6 stroke-[3] transition-transform group-hover:rotate-90 duration-300" />

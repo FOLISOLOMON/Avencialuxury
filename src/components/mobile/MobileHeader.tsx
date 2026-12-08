@@ -31,19 +31,19 @@ export function MobileHeader({ title, subtitle }: MobileHeaderProps) {
       <div className="flex items-center justify-between max-w-md mx-auto w-full">
         {/* Brand Logo & Name */}
         <Link href="/mobile" className="flex items-center gap-2.5 active:opacity-80 transition-opacity">
-          <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-primary/30 shadow-sm flex items-center justify-center bg-card">
+          <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-border shadow-xs flex items-center justify-center bg-[#141417]">
             <Image
-              src="/logo/Avencia gold icon logo.png"
+              src="/logo/avencia-tile-dark.png"
               alt="Avencia"
               width={32}
               height={32}
-              className="object-contain"
+              className="object-contain rounded-md"
               priority
             />
           </div>
           <div>
             <span className="text-sm font-bold tracking-tight text-foreground flex items-center gap-1.5">
-              Avencia <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.2 rounded bg-primary/20 text-primary border border-primary/30">Mobile</span>
+              Avencia <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-secondary text-foreground border border-border">Mobile</span>
             </span>
             {subtitle && (
               <p className="text-[10px] text-muted-foreground leading-none">{subtitle}</p>
@@ -56,7 +56,7 @@ export function MobileHeader({ title, subtitle }: MobileHeaderProps) {
           {isOwner && (
             <Link
               href="/"
-              className="h-8 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95"
+              className="h-8 px-2.5 rounded-full bg-primary text-primary-foreground flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95"
               title="Switch to Avencia OP Desktop Dashboard"
             >
               <Laptop className="w-3.5 h-3.5" />

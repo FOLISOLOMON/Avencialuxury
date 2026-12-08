@@ -52,19 +52,19 @@ export function PwaInstallBanner({ className = "" }: PwaInstallBannerProps) {
   return (
     <>
       <div
-        className={`p-4 rounded-xl bg-card border border-border shadow-xs space-y-3 transition-all ${className}`}
+        className={`p-4 rounded-2xl bg-card border border-border shadow-card space-y-3 transition-all ${className}`}
         role="region"
         aria-label="Install Avencia Application"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-background border border-primary/30 p-1 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center shrink-0 shadow-xs">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-tile-dark.png"
                 alt="Avencia"
                 width={32}
                 height={32}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain rounded-md"
                 priority
               />
             </div>
@@ -73,7 +73,7 @@ export function PwaInstallBanner({ className = "" }: PwaInstallBannerProps) {
                 <h3 className="text-xs font-bold text-foreground tracking-tight">
                   Install Avencia
                 </h3>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-primary/15 text-primary border border-primary/25 uppercase">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border uppercase">
                   Fast POS
                 </span>
               </div>

@@ -8,6 +8,7 @@ import {
   Select,
   Sheet,
   Card,
+  MetricCard,
   Badge,
 } from "@/components/ui";
 import {
@@ -316,29 +317,33 @@ export default function LandedCostPage() {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Card className="p-3.5">
-            <div className="text-[11px] text-muted-foreground font-semibold">Posted to 1390</div>
-            <div className="text-lg font-black text-foreground mt-0.5">
-              {fmtPesewas(summary.totalPosted1390Pesewas)}
-            </div>
-          </Card>
-          <Card className="p-3.5">
-            <div className="text-[11px] text-muted-foreground font-semibold">Net Capitalized (1310)</div>
-            <div className="text-lg font-black text-foreground mt-0.5">
-              {fmtPesewas(summary.totalNetAllocatedPesewas)}
-            </div>
-          </Card>
-          <Card className="p-3.5">
-            <div className="text-[11px] text-muted-foreground font-semibold">Outstanding Clearing (1390)</div>
-            <div className="text-lg font-black text-foreground mt-0.5">
-              {fmtPesewas(summary.totalOutstanding1390Pesewas)}
-            </div>
-          </Card>
-          <Card className="p-3.5">
-            <div className="text-[11px] text-muted-foreground font-semibold">Exceptions</div>
-            <div className="text-lg font-black text-foreground mt-0.5">{summary.exceptionCount}</div>
-          </Card>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <MetricCard
+            variant="hero"
+            label="Posted to 1390"
+            value={fmtPesewas(summary.totalPosted1390Pesewas)}
+            description="Gross clearing debits"
+            icon={Scale}
+          />
+          <MetricCard
+            label="Net Capitalized (1310)"
+            value={fmtPesewas(summary.totalNetAllocatedPesewas)}
+            description="Allocated to inventory"
+            icon={CheckCircle2}
+          />
+          <MetricCard
+            label="Outstanding Clearing (1390)"
+            value={fmtPesewas(summary.totalOutstanding1390Pesewas)}
+            description="Pending capitalization"
+            icon={Layers}
+          />
+          <MetricCard
+            label="Exceptions"
+            value={summary.exceptionCount}
+            description="Requires review"
+            icon={AlertTriangle}
+            variant={summary.exceptionCount > 0 ? "amber" : "default"}
+          />
         </div>
       )}
 

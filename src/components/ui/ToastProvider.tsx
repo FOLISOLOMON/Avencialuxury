@@ -76,7 +76,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             t.type === "success"
               ? "border-emerald-500/30 text-foreground"
               : t.type === "warning"
-              ? "border-amber-500/30 text-foreground"
+              ? "border-warning/30 text-foreground"
               : t.type === "error"
               ? "border-destructive/30 text-foreground"
               : "border-border text-foreground";

@@ -169,36 +169,36 @@ export default function MobileHomePage() {
         </div>
       </div>
 
-      {/* PRIMARY HERO ACTION: + NEW SALE */}
+      {/* PRIMARY HERO ACTION: + NEW SALE (Obsidian Satin Card) */}
       <Link
         href="/mobile/sell"
-        className="block w-full p-4 rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-95"
+        className="block w-full p-5 rounded-2xl hero-obsidian border shadow-floating transition-transform active:scale-[0.99]"
       >
         <div className="flex items-center justify-between">
           <div className="space-y-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider block opacity-90">
+            <span className="text-[10px] font-semibold uppercase tracking-wider block text-zinc-400">
               Point of Sale
             </span>
-            <h2 className="text-xl font-bold tracking-tight">
+            <h2 className="text-xl font-bold tracking-tight text-white">
               + New Sale
             </h2>
-            <p className="text-xs opacity-80">
+            <p className="text-xs text-zinc-400">
               Record customer checkout
             </p>
           </div>
-          <div className="w-10 h-10 rounded border border-primary-foreground/20 flex items-center justify-center">
+          <div className="w-11 h-11 rounded-full bg-white text-[#09090B] flex items-center justify-center shadow-sm">
             <ShoppingBag className="w-5 h-5 stroke-[2]" />
           </div>
         </div>
       </Link>
 
       {/* Today's Metrics Card */}
-      <div className="p-4 rounded-md bg-card border border-border">
+      <div className="p-4 rounded-2xl bg-card border border-border shadow-card">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium text-muted-foreground">
             Today&apos;s Revenue
           </span>
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-muted text-foreground">
+          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-foreground">
             {todaySalesCount} {todaySalesCount === 1 ? "Sale" : "Sales"}
           </span>
         </div>
@@ -228,11 +228,11 @@ export default function MobileHomePage() {
       {debtSummary && (debtSummary.overdue.count > 0 || debtSummary.dueToday.count > 0 || debtSummary.totalOutstandingDebt > 0) && (
         <Link
           href="/mobile/customers?filter=debt"
-          className={`flex items-center justify-between p-3.5 rounded-md border transition-all ${
+          className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
             debtSummary.overdue.count > 0
-              ? "bg-red-500/10 border-red-500/25 text-red-500"
+              ? "bg-destructive/10 border-destructive/25 text-destructive"
               : debtSummary.dueToday.count > 0
-              ? "bg-amber-500/10 border-amber-500/25 text-amber-500"
+              ? "bg-warning/10 border-warning/25 text-warning"
               : "bg-warning/10 border-warning/20 text-warning"
           }`}
         >
@@ -357,17 +357,17 @@ export default function MobileHomePage() {
                   </p>
                   <div className="flex items-center gap-1.5 justify-end">
                     {(sale as any).cancellationRequest?.status === "PENDING" && (
-                      <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 border border-amber-500/30">
+                      <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30">
                         Cancel Pending
                       </span>
                     )}
                     <span
-                      className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                      className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
                         sale.paymentStatus === "PAID"
-                          ? "bg-emerald-500/10 text-success"
+                          ? "bg-success/10 text-success"
                           : sale.paymentStatus === "PARTIAL"
-                          ? "bg-amber-500/10 text-warning"
-                          : "bg-red-500/10 text-destructive"
+                          ? "bg-warning/10 text-warning"
+                          : "bg-destructive/10 text-destructive"
                       }`}
                     >
                       {sale.paymentStatus}

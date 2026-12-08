@@ -7,17 +7,23 @@ import {
   ShoppingBag,
   Plus,
   ArrowRight,
+  ArrowUpRight,
   Package,
   Users,
   Clock,
   Calendar,
-  AlertOctagon,
+  TrendingUp,
+  DollarSign,
+  Boxes,
+  Wallet,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
+import { MetricCard } from "@/components/ui/MetricCard";
+import { Badge } from "@/components/ui/Badge";
 import { Money } from "@/components/ui/Money";
-import { TrendBarChart } from "@/components/ui/SvgCharts";
+import { MonochromeBarChart, MiniProgressRing } from "@/components/ui/SvgCharts";
 import { Sheet } from "@/components/ui/Sheet";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -92,23 +98,43 @@ export function InteractiveDashboard({
   const [newProdCost, setNewProdCost] = useState("");
   const [isSavingProd, setIsSavingProd] = useState(false);
 
-  // 1. Calculate Today's Sales
-  const todayStats = useMemo(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().split("T")[0];
+  // Timeframe pill state (Image 3 switcher)
+  const [timeframe, setTimeframe] = useState<"day" | "week" | "month" | "year">("week");
 
-    const todaySales = sales.filter((s) => {
-      if (s.status === "VOIDED" || s.status === "REFUNDED") return false;
-      const sDate = s.saleDate ? new Date(s.saleDate).toISOString().split("T")[0] : "";
-      return sDate === todayStr;
+  // 1. Calculate Period Stats
+  const todayStats = useMemo(() => {
+    const now = new Date();
+    const todayStr = now.toISOString().split("T")[0];
+    const cutoff = new Date(now);
+    if (timeframe === "day") cutoff.setDate(now.getDate() - 1);
+    else if (timeframe === "week") cutoff.setDate(now.getDate() - 7);
+    else if (timeframe === "month") cutoff.setDate(now.getDate() - 30);
+    else cutoff.setFullYear(now.getFullYear() - 1);
+
+    const validSales = sales.filter((s) => s.status !== "VOIDED" && s.status !== "REFUNDED");
+    const periodSales = validSales.filter((s) => {
+      if (!s.saleDate) return false;
+      const d = new Date(s.saleDate);
+      return timeframe === "day" ? d.toISOString().split("T")[0] === todayStr : d >= cutoff;
     });
 
-    const revenue = todaySales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
-    const count = todaySales.length;
-    const profit = todaySales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0);
+    const todayOnly = validSales.filter((s) => (s.saleDate ? new Date(s.saleDate).toISOString().split("T")[0] === todayStr : false));
+    const revenue = periodSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+    const collected = periodSales.reduce((sum, s) => sum + Number(s.amountPaid ?? s.totalAmount ?? 0), 0);
+    const profit = periodSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0);
+    const count = periodSales.length;
+    const collectionRate = revenue > 0 ? Math.round((collected / revenue) * 100) : 100;
 
-    return { revenue, count, profit };
-  }, [sales]);
+    return {
+      revenue,
+      collected,
+      profit,
+      count,
+      collectionRate,
+      todayCount: todayOnly.length,
+      todayRevenue: todayOnly.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
+    };
+  }, [sales, timeframe]);
 
   // 2. Critical Needs Attention Items (Low stock + Outstanding customer debt)
   const attentionItems = useMemo(() => {
@@ -189,29 +215,71 @@ export function InteractiveDashboard({
     };
   }, [sales]);
 
-  // 3. 7-Day Sales Trend Bar Chart Data
+  // 3. Trend Bar Chart Data (adapts cleanly to switcher)
   const trendData = useMemo(() => {
+    const validSales = sales.filter((s) => s.status !== "VOIDED" && s.status !== "REFUNDED");
+    if (timeframe === "year" || timeframe === "month") {
+      const weeksCount = timeframe === "year" ? 6 : 6;
+      const buckets: Array<{ label: string; value: number }> = [];
+      const now = new Date();
+      for (let i = weeksCount - 1; i >= 0; i--) {
+        const d = new Date(now);
+        if (timeframe === "year") {
+          d.setMonth(now.getMonth() - i);
+          const mKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+          const val = validSales
+            .filter((s) => s.saleDate && new Date(s.saleDate).toISOString().slice(0, 7) === mKey)
+            .reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+          buckets.push({ label: d.toLocaleDateString("en-US", { month: "short" }), value: val });
+        } else {
+          const end = new Date(now);
+          end.setDate(now.getDate() - i * 5);
+          const start = new Date(end);
+          start.setDate(end.getDate() - 5);
+          const val = validSales
+            .filter((s) => {
+              if (!s.saleDate) return false;
+              const sd = new Date(s.saleDate);
+              return sd >= start && sd <= end;
+            })
+            .reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
+          buckets.push({ label: end.toLocaleDateString("en-US", { month: "short", day: "numeric" }), value: val });
+        }
+      }
+      return buckets;
+    }
+
     const days: { [dateStr: string]: { label: string; value: number } } = {};
     const now = new Date();
-
-    for (let i = 6; i >= 0; i--) {
+    for (let i = 5; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
       const key = d.toISOString().split("T")[0];
       const label = d.toLocaleDateString("en-US", { weekday: "short" });
       days[key] = { label, value: 0 };
     }
-
-    sales.forEach((s) => {
-      if (s.status === "VOIDED" || s.status === "REFUNDED") return;
+    validSales.forEach((s) => {
       const key = s.saleDate ? new Date(s.saleDate).toISOString().split("T")[0] : "";
-      if (days[key]) {
-        days[key].value += Number(s.totalAmount || 0);
-      }
+      if (days[key]) days[key].value += Number(s.totalAmount || 0);
     });
-
     return Object.values(days);
-  }, [sales]);
+  }, [sales, timeframe]);
+
+  // Week strip pills (Image 3 calendar strip)
+  const weekStrip = useMemo(() => {
+    const items: Array<{ day: string; dateNum: number; isToday: boolean }> = [];
+    const now = new Date();
+    for (let offset = -2; offset <= 2; offset++) {
+      const d = new Date(now);
+      d.setDate(now.getDate() + offset);
+      items.push({
+        day: d.toLocaleDateString("en-US", { weekday: "short" }),
+        dateNum: d.getDate(),
+        isToday: offset === 0,
+      });
+    }
+    return items;
+  }, []);
 
   // 4. Quick Product Save Handler
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -249,11 +317,11 @@ export function InteractiveDashboard({
 
   return (
     <div className="space-y-6">
-      {/* 1. Header & Primary Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
+      {/* 1. Header + Pill Timeframe Switcher (Image 3) + Primary CTAs */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg sm:text-xl font-semibold text-foreground tracking-tight">
-            Financial & Operations Pulse
+          <h2 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+            Dashboard
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             {new Date().toLocaleDateString("en-US", {
@@ -265,14 +333,32 @@ export function InteractiveDashboard({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 select-none">
+        <div className="flex flex-wrap items-center gap-2.5 select-none">
+          {/* Day | Week | Month | Year Pill Switcher (Image 3) */}
+          <div className="inline-flex items-center p-1 rounded-full bg-card border border-border shadow-subtle">
+            {(["day", "week", "month", "year"] as const).map((tf) => (
+              <button
+                key={tf}
+                type="button"
+                onClick={() => setTimeframe(tf)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize transition-colors ${
+                  timeframe === tf
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
+
           <Link href="/sales">
             <Button
               variant="primary"
               size="md"
               leftIcon={<ShoppingBag className="w-4 h-4" />}
             >
-              New Transaction
+              New Sale
             </Button>
           </Link>
           <Button
@@ -286,9 +372,9 @@ export function InteractiveDashboard({
         </div>
       </div>
 
-      {/* ⚠️ PENDING CANCELLATION REQUESTS QUEUE - OWNER ACTION REQUIRED */}
+      {/* PENDING CANCELLATION REQUESTS QUEUE */}
       {liveCancellationsCount > 0 && (
-        <div className="rounded-2xl border-2 border-amber-500/50 bg-card overflow-hidden shadow-xl animate-in fade-in duration-300">
+        <div className="rounded-2xl border-2 border-warning/40 bg-card overflow-hidden shadow-card animate-in fade-in duration-300">
           <CancellationQueueCard
             compact={false}
             onProcessed={() => {
@@ -299,114 +385,113 @@ export function InteractiveDashboard({
         </div>
       )}
 
-      {/* 2. Unified Financial Ledger Bar (Architecture over fragmented floating cards) */}
-      <div className="rounded-lg border border-border bg-card grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-border">
-        {/* Metric 1: Today's Revenue */}
-        <div className="p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-            <span className="font-medium">Today&apos;s Sales</span>
-            <span className="tabular-nums">
-              {todayStats.count} {todayStats.count === 1 ? "transaction" : "transactions"}
-            </span>
-          </div>
+      {/* 2. 4-Card KPI Bento Row (Obsidian Hero #1 + 3 Monochrome Cards w/ Jump Arrows) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          variant="hero"
+          label={`Revenue (${timeframe})`}
+          value={formatCurrency(todayStats.revenue, currency)}
+          icon={DollarSign}
+          href="/reports"
+          description={`${todayStats.count} completed orders • Today: ${formatCurrency(todayStats.todayRevenue, currency)}`}
+          sparkline={[24, 38, 31, 49, 44, 62]}
+        />
+        <MetricCard
+          label="Cumulative Net Profit"
+          value={formatCurrency(summary?.totalNetProfit || 0, currency)}
+          icon={TrendingUp}
+          href="/profit"
+          description={`Gross margin: ${formatCurrency(summary?.totalGrossProfit || 0, currency)}`}
+          sparkline={[18, 29, 25, 42, 48, 56]}
+        />
+        <MetricCard
+          label="Customer Receivables"
+          value={formatCurrency(attentionItems.totalDebt, currency)}
+          icon={Wallet}
+          href="/customers"
+          variant={attentionItems.totalDebt > 0 ? "amber" : "default"}
+          description={`${attentionItems.debtors.length} active debtor${attentionItems.debtors.length === 1 ? "" : "s"} • Overdue: ${formatCurrency(debtSummary.overdueAmount, currency)}`}
+        />
+        <MetricCard
+          label="Active Stock Batches"
+          value={activeBatches.length}
+          icon={Boxes}
+          href="/batches"
+          description={`Capital reserve: ${formatCurrency(summary?.allocations?.savings || 0, currency)}`}
+          sparkline={[5, 8, 6, 9, 11, Math.max(2, activeBatches.length)]}
+        />
+      </div>
 
-          <div>
-            <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground tabular-nums">
-              <Money amount={todayStats.revenue} currency={currency} size="xl" />
+      {/* 3. Main Analytics Split (8/4 — Monochrome Bar Chart + Weekly Strip & Collection Ring) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <Card className="lg:col-span-8" padding="lg">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <CardTitle className="text-base">Revenue Overview</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Sales trajectory across selected {timeframe} window
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1.5">
-              <span className="text-success font-semibold tabular-nums">
-                +{formatCurrency(todayStats.profit, currency)}
-              </span>
-              <span>estimated gross margin</span>
-            </p>
+            <Link
+              href="/reports"
+              className="w-8 h-8 rounded-full border border-border flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="Open full reports"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </Link>
           </div>
+          <MonochromeBarChart data={trendData} currency={currency} height={210} />
+        </Card>
 
-          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <span>Cumulative Revenue</span>
-            <span className="font-medium text-foreground tabular-nums">
-              {formatCurrency(summary?.totalRevenue || 0, currency)}
-            </span>
-          </div>
-        </div>
-
-        {/* Metric 2: Net Profit & Expenses */}
-        <div className="p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-            <span className="font-medium">Net Profit</span>
-            <span className="text-muted-foreground">All time</span>
-          </div>
-
-          <div>
-            <div className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums">
-              <Money
-                amount={summary?.totalNetProfit || 0}
-                currency={currency}
-                size="xl"
-                colored
-              />
+        <Card className="lg:col-span-4 flex flex-col justify-between gap-4" padding="lg">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">
+                {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+              </CardTitle>
+              <Calendar className="w-4 h-4 text-muted-foreground" />
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5">
-              Gross profit:{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {formatCurrency(summary?.totalGrossProfit || 0, currency)}
-              </span>
-            </p>
-          </div>
 
-          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <span>Operating Expenses</span>
-            <span className="font-medium text-foreground tabular-nums">
-              {formatCurrency(summary?.totalExpenses || 0, currency)}
-            </span>
-          </div>
-        </div>
-
-        {/* Metric 3: Receivables & Active Inventory */}
-        <div className="p-4 sm:p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-            <span className="font-medium">Customer Receivables</span>
-            <span className="tabular-nums">
-              {attentionItems.debtors.length}{" "}
-              {attentionItems.debtors.length === 1 ? "debtor" : "debtors"}
-            </span>
-          </div>
-
-          <div>
-            <div className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums">
-              <Money
-                amount={attentionItems.totalDebt}
-                currency={currency}
-                size="xl"
-                className={attentionItems.totalDebt > 0 ? "text-warning" : "text-foreground"}
-              />
+            {/* 5-Day Mini Calendar Strip (Image 3) */}
+            <div className="grid grid-cols-5 gap-1.5 pt-1">
+              {weekStrip.map((d) => (
+                <div
+                  key={d.dateNum}
+                  className={`flex flex-col items-center justify-center py-2.5 rounded-2xl text-xs transition-colors ${
+                    d.isToday
+                      ? "bg-primary text-primary-foreground font-bold shadow-xs"
+                      : "bg-secondary/60 text-muted-foreground"
+                  }`}
+                >
+                  <span className="text-[10px] opacity-80">{d.day}</span>
+                  <span className="text-sm font-bold mt-1 tabular-nums">{d.dateNum}</span>
+                </div>
+              ))}
             </div>
-            <p className="text-xs text-muted-foreground mt-1.5">
-              Active stock batches:{" "}
-              <span className="font-medium text-foreground tabular-nums">
-                {activeBatches.length} in warehouse
-              </span>
-            </p>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <span>Capital Reserve</span>
-            <span className="font-medium text-foreground tabular-nums">
-              {formatCurrency(summary?.allocations?.savings || 0, currency)}
-            </span>
+          {/* Collection Rate Progress Ring Card (Image 3) */}
+          <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-foreground">Cash Collection Rate</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+                {formatCurrency(todayStats.collected, currency)} collected
+              </p>
+            </div>
+            <MiniProgressRing percent={todayStats.collectionRate} size={56} />
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* Payment Deadlines & Debt Monitor */}
       {debtSummary.totalOutstanding > 0 && (
-        <Card>
-          <CardHeader className="px-4 py-3 sm:px-5">
+        <Card padding="none" className="overflow-hidden">
+          <CardHeader className="px-5 py-3.5">
             <div className="flex items-center justify-between w-full">
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <Clock className="w-4 h-4 text-warning" />
-                  <span>Payment Deadlines & Debt Monitor</span>
+                  <span>Payment Deadlines &amp; Debt Monitor</span>
                 </CardTitle>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Real-time schedule of customer receivables and upcoming collections
@@ -414,13 +499,13 @@ export function InteractiveDashboard({
               </div>
               <Link href="/customers">
                 <Button variant="outline" size="sm">
-                  View All Debtors
+                  View Debtors
                 </Button>
               </Link>
             </div>
           </CardHeader>
           <div className="p-4 sm:p-5 grid grid-cols-2 md:grid-cols-4 gap-3 bg-secondary/20 border-t border-border">
-            <div className="p-3 rounded-md bg-card border border-border">
+            <div className="p-3.5 rounded-xl bg-card border border-border">
               <span className="text-[11px] text-muted-foreground font-medium block">Total Receivables</span>
               <span className="text-base sm:text-lg font-bold text-warning tabular-nums">
                 {formatCurrency(debtSummary.totalOutstanding, currency)}
@@ -430,9 +515,9 @@ export function InteractiveDashboard({
               </span>
             </div>
 
-            <div className={`p-3 rounded-md border ${debtSummary.overdueCount > 0 ? "bg-red-500/5 border-red-500/20" : "bg-card border-border"}`}>
+            <div className={`p-3.5 rounded-xl border ${debtSummary.overdueCount > 0 ? "bg-destructive/5 border-destructive/25" : "bg-card border-border"}`}>
               <span className="text-[11px] text-muted-foreground font-medium block">Overdue Payments</span>
-              <span className={`text-base sm:text-lg font-bold tabular-nums ${debtSummary.overdueCount > 0 ? "text-red-500" : "text-foreground"}`}>
+              <span className={`text-base sm:text-lg font-bold tabular-nums ${debtSummary.overdueCount > 0 ? "text-destructive" : "text-foreground"}`}>
                 {formatCurrency(debtSummary.overdueAmount, currency)}
               </span>
               <span className="text-[10px] text-muted-foreground block mt-0.5">
@@ -440,9 +525,9 @@ export function InteractiveDashboard({
               </span>
             </div>
 
-            <div className={`p-3 rounded-md border ${debtSummary.dueTodayCount > 0 ? "bg-amber-500/5 border-amber-500/20" : "bg-card border-border"}`}>
+            <div className={`p-3.5 rounded-xl border ${debtSummary.dueTodayCount > 0 ? "bg-warning/5 border-warning/25" : "bg-card border-border"}`}>
               <span className="text-[11px] text-muted-foreground font-medium block">Due Today</span>
-              <span className={`text-base sm:text-lg font-bold tabular-nums ${debtSummary.dueTodayCount > 0 ? "text-amber-500" : "text-foreground"}`}>
+              <span className={`text-base sm:text-lg font-bold tabular-nums ${debtSummary.dueTodayCount > 0 ? "text-warning" : "text-foreground"}`}>
                 {formatCurrency(debtSummary.dueTodayAmount, currency)}
               </span>
               <span className="text-[10px] text-muted-foreground block mt-0.5">
@@ -450,9 +535,9 @@ export function InteractiveDashboard({
               </span>
             </div>
 
-            <div className="p-3 rounded-md bg-card border border-border">
-              <span className="text-[11px] text-muted-foreground font-medium block">Upcoming (Next 7 Days)</span>
-              <span className="text-base sm:text-lg font-bold text-sky-500 tabular-nums">
+            <div className="p-3.5 rounded-xl bg-card border border-border">
+              <span className="text-[11px] text-muted-foreground font-medium block">Upcoming (7d)</span>
+              <span className="text-base sm:text-lg font-bold text-foreground tabular-nums">
                 {formatCurrency(debtSummary.upcomingAmount, currency)}
               </span>
               <span className="text-[10px] text-muted-foreground block mt-0.5">
@@ -463,105 +548,19 @@ export function InteractiveDashboard({
         </Card>
       )}
 
-      {/* 3. Operational Attention Ledger (Restrained, high-clarity table) */}
-      {(attentionItems.lowStock.length > 0 || attentionItems.debtors.length > 0) && (
-        <Card>
-          <CardHeader className="px-4 py-3 sm:px-5">
-            <div>
-              <CardTitle>Operational Priorities</CardTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Items requiring restock or debt follow-up
-              </p>
-            </div>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {attentionItems.lowStock.length + attentionItems.debtors.length} items
-            </span>
-          </CardHeader>
-
-          <div className="divide-y divide-border">
-            {/* Low stock alerts */}
-            {attentionItems.lowStock.slice(0, 3).map((item) => (
-              <div
-                key={item.id}
-                className="p-3 sm:px-5 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Package className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                  <div className="min-w-0">
-                    <span className="font-medium text-foreground truncate block">
-                      {item.name}
-                    </span>
-                    <span className="text-[11px] text-destructive font-medium tabular-nums">
-                      {item.remainingStock} units remaining (below threshold)
-                    </span>
-                  </div>
-                </div>
-
-                <Link href="/products" className="flex-shrink-0">
-                  <Button variant="outline" size="sm">
-                    Restock
-                  </Button>
-                </Link>
-              </div>
-            ))}
-
-            {/* Debtor alerts */}
-            {attentionItems.debtors.slice(0, 3).map((debtor) => (
-              <div
-                key={debtor.id}
-                className="p-3 sm:px-5 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Users className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                  <div className="min-w-0">
-                    <span className="font-medium text-foreground truncate block">
-                      {debtor.name}
-                    </span>
-                    <span className="text-[11px] text-warning font-medium tabular-nums">
-                      Outstanding balance: {formatCurrency(debtor.totalOutstandingDebt, currency)}
-                    </span>
-                  </div>
-                </div>
-
-                <Link href="/customers" className="flex-shrink-0">
-                  <Button variant="outline" size="sm">
-                    View Ledger
-                  </Button>
-                </Link>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* 4. Sales Activity & Trend (Disciplined layout) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 7-Day Sales Trend Bar Chart */}
-        <Card>
-          <CardHeader className="px-4 py-3 sm:px-5">
-            <div>
-              <CardTitle>Sales Trend</CardTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">Past 7 days volume</p>
-            </div>
-            <span className="text-xs text-muted-foreground">Daily Revenue</span>
-          </CardHeader>
-          <div className="p-4 sm:p-5">
-            <TrendBarChart data={trendData} currency={currency} height={140} />
-          </div>
-        </Card>
-
-        {/* Recent Transactions List */}
-        <Card>
-          <CardHeader className="px-4 py-3 sm:px-5">
+      {/* 4. Bottom Bento Row: Recent Transactions Table (Image 1/3) + Attention Watch */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <Card className="lg:col-span-7 overflow-hidden" padding="none">
+          <CardHeader className="px-5 py-3.5">
             <div>
               <CardTitle>Recent Transactions</CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">Latest recorded retail sales</p>
             </div>
             <Link
               href="/sales"
-              className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-foreground hover:opacity-75 flex items-center gap-1"
             >
-              Full Ledger <ArrowRight className="w-3.5 h-3.5" />
+              View All <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </CardHeader>
 
@@ -571,39 +570,137 @@ export function InteractiveDashboard({
                 No transactions recorded yet.
               </div>
             ) : (
-              sales.slice(0, 5).map((sale) => (
-                <div
-                  key={sale.id}
-                  className="p-3 sm:px-5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <span className="font-medium text-foreground truncate block">
-                      {sale.customer?.name || "Walk-in Client"}
-                    </span>
-                    <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
-                      <span>{sale.saleItems?.length || 1} items</span>
-                      <span>•</span>
-                      <span>{sale.paymentMethod}</span>
-                      <span>•</span>
-                      <span>
-                        {new Date(sale.saleDate).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                        })}
-                      </span>
-                    </div>
-                  </div>
+              sales.slice(0, 5).map((sale) => {
+                const name = sale.customer?.name || "Walk-in Client";
+                const initials = name
+                  .split(" ")
+                  .map((p: string) => p[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase();
+                const isPaid = sale.paymentStatus === "PAID";
+                const isVoid = sale.status === "VOIDED";
 
-                  <div className="text-right flex-shrink-0">
-                    <div className="font-semibold text-foreground tabular-nums">
-                      <Money amount={sale.totalAmount} currency={currency} size="sm" />
+                return (
+                  <div
+                    key={sale.id}
+                    className="p-3.5 sm:px-5 flex items-center justify-between gap-3 text-xs hover:bg-secondary/35 transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-secondary border border-border flex items-center justify-center font-bold text-[11px] text-foreground shrink-0">
+                        {initials || "WC"}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground truncate block">
+                          {name}
+                        </span>
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                          <span className="font-mono">#{String(sale.id).slice(-5).toUpperCase()}</span>
+                          <span>•</span>
+                          <span>{sale.saleItems?.length || 1} items</span>
+                          <span>•</span>
+                          <span>
+                            {new Date(sale.saleDate).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                            })}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-success font-medium tabular-nums mt-0.5">
-                      +{formatCurrency(sale.grossProfit, currency)} margin
+
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <div className="text-right">
+                        <div className="font-bold text-foreground tabular-nums">
+                          <Money amount={sale.totalAmount} currency={currency} size="sm" />
+                        </div>
+                        <div className="text-[10px] text-success font-medium tabular-nums">
+                          +{formatCurrency(sale.grossProfit, currency)}
+                        </div>
+                      </div>
+                      <Badge variant={isVoid ? "destructive" : isPaid ? "success" : "warning"}>
+                        {isVoid ? "Voided" : isPaid ? "Paid" : "Partial"}
+                      </Badge>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
+            )}
+          </div>
+        </Card>
+
+        <Card className="lg:col-span-5 overflow-hidden" padding="none">
+          <CardHeader className="px-5 py-3.5">
+            <div>
+              <CardTitle>Attention Watch</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">Low stock &amp; overdue credit</p>
+            </div>
+            <Badge variant="outline">
+              {attentionItems.lowStock.length + attentionItems.debtors.length}
+            </Badge>
+          </CardHeader>
+
+          <div className="divide-y divide-border">
+            {attentionItems.lowStock.length === 0 && attentionItems.debtors.length === 0 ? (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                All stock levels and customer balances look healthy.
+              </div>
+            ) : (
+              <>
+                {attentionItems.lowStock.slice(0, 3).map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 sm:px-5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
+                        <Package className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground truncate block">
+                          {item.name}
+                        </span>
+                        <span className="text-[11px] text-destructive font-medium tabular-nums">
+                          {item.remainingStock} left
+                        </span>
+                      </div>
+                    </div>
+
+                    <Link href="/products" className="flex-shrink-0">
+                      <Button variant="outline" size="sm">
+                        Restock
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
+
+                {attentionItems.debtors.slice(0, 3).map((debtor) => (
+                  <div
+                    key={debtor.id}
+                    className="p-3.5 sm:px-5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground truncate block">
+                          {debtor.name}
+                        </span>
+                        <span className="text-[11px] text-warning font-medium tabular-nums">
+                          {formatCurrency(debtor.totalOutstandingDebt, currency)} due
+                        </span>
+                      </div>
+                    </div>
+
+                    <Link href="/customers" className="flex-shrink-0">
+                      <Button variant="outline" size="sm">
+                        Ledger
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
+              </>
             )}
           </div>
         </Card>

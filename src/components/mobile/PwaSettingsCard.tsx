@@ -52,7 +52,7 @@ export function PwaSettingsCard() {
                     Installed
                   </span>
                 ) : (
-                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 uppercase">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border uppercase">
                     Browser Mode
                   </span>
                 )}

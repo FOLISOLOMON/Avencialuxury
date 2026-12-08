@@ -14,6 +14,7 @@ import {
   SearchField,
   Sheet,
   Card,
+  MetricCard,
   Badge,
   Money,
   ConfirmDialog,
@@ -428,60 +429,36 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {/* Financial & Inventory Overview */}
-      <Card className="p-0 overflow-hidden">
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Total Investment
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={batch.totalInvestment} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              Products: {formatCurrency(batch.purchaseCost)}
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Extra Landed Costs
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={batch.additionalCosts} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              Shipping & customs duties
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Units Remaining
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
-              {totalRemaining} / {totalPurchased}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {totalSold} units sold
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5 bg-muted/20">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Sell-Through
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              {sellThroughRate}%
-            </div>
-            <div className="w-full h-1.5 bg-muted rounded overflow-hidden mt-2">
-              <div
-                className="h-full bg-primary"
-                style={{ width: `${sellThroughRate}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </Card>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          variant="hero"
+          label="Total Investment"
+          value={formatCurrency(batch.totalInvestment)}
+          description={`Products: ${formatCurrency(batch.purchaseCost)}`}
+          icon={DollarSign}
+          sparkline={[35, 48, 52, 68, 74, 88]}
+        />
+        <MetricCard
+          label="Extra Landed Costs"
+          value={formatCurrency(batch.additionalCosts)}
+          description="Shipping & customs duties"
+          icon={Truck}
+          sparkline={[15, 22, 18, 28, 25, 32]}
+        />
+        <MetricCard
+          label="Units Remaining"
+          value={`${totalRemaining} / ${totalPurchased}`}
+          description={`${totalSold} units sold`}
+          icon={Boxes}
+          sparkline={[100, 88, 76, 65, 52, Math.max(5, 100 - sellThroughRate)]}
+        />
+        <MetricCard
+          label="Sell-Through"
+          value={`${sellThroughRate}%`}
+          description={`${totalSold} of ${totalPurchased} units cleared`}
+          icon={TrendingUp}
+        />
+      </div>
 
       {/* Shipment Manifest / Items Table */}
       <Card className="p-0 overflow-hidden">

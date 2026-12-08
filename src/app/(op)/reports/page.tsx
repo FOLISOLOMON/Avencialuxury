@@ -6,12 +6,13 @@ import {
   Button,
   IconButton,
   Card,
+  MetricCard,
   Badge,
   Money,
   DateRangeBar,
   QuickDateRange,
 } from "@/components/ui";
-import { TrendBarChart, DonutChart, MiniSparkline } from "@/components/ui/SvgCharts";
+import { MonochromeBarChart, ConcentricRingChart } from "@/components/ui/SvgCharts";
 import {
   BarChart3,
   Calendar,
@@ -316,58 +317,39 @@ export default function ReportsPage() {
         />
       </Card>
 
-      {/* Period Executive Financial Ledger Bar */}
-      <Card className="p-0 overflow-hidden">
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Turnover (Revenue)
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={totalRevenue} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {validSalesCount} completed orders
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Gross Profit
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-primary mt-1 tracking-tight">
-              <Money amount={totalGrossProfit} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {profitMarginPercent}% gross margin
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Operating Expenses
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-destructive mt-1 tracking-tight">
-              <Money amount={totalExpensesAmt} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {filteredExpenses.length} expense vouchers
-            </div>
-          </div>
-
-          <div className="p-4 sm:p-5 bg-muted/20">
-            <span className="text-[11px] font-semibold text-foreground uppercase tracking-wider block">
-              Net Realized Profit
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={netEstimatedProfit} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              Gross profit minus overhead
-            </div>
-          </div>
-        </div>
-      </Card>
+      {/* Period Executive Financial Ledger Bento */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          variant="hero"
+          label="Turnover (Revenue)"
+          value={formatCurrency(totalRevenue)}
+          description={`${validSalesCount} completed orders`}
+          icon={DollarSign}
+          sparkline={[22, 34, 29, 46, 52, 68]}
+        />
+        <MetricCard
+          variant="emerald"
+          label="Gross Profit"
+          value={formatCurrency(totalGrossProfit)}
+          description={`${profitMarginPercent}% gross margin`}
+          icon={TrendingUp}
+          sparkline={[18, 28, 25, 40, 48, 56]}
+        />
+        <MetricCard
+          variant="rose"
+          label="Operating Expenses"
+          value={formatCurrency(totalExpensesAmt)}
+          description={`${filteredExpenses.length} expense vouchers`}
+          icon={Receipt}
+        />
+        <MetricCard
+          label="Net Realized Profit"
+          value={formatCurrency(netEstimatedProfit)}
+          description="Gross profit minus overhead"
+          icon={PiggyBank}
+          sparkline={[12, 22, 19, 34, 41, 49]}
+        />
+      </div>
 
       {/* Charts Section: 7-Day Trend + Expense Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -382,11 +364,11 @@ export default function ReportsPage() {
           </div>
 
           <div className="py-2">
-            <TrendBarChart data={trendBars} height={160} />
+            <MonochromeBarChart data={trendBars} height={180} />
           </div>
         </Card>
 
-        {/* Right: Expense Breakdown Donut */}
+        {/* Right: Concentric Expense Breakdown */}
         <Card className="lg:col-span-5 p-5 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-border">
             <div>
@@ -404,7 +386,12 @@ export default function ReportsPage() {
             </div>
           ) : (
             <div className="py-2">
-              <DonutChart data={expenseDonutSlices} size={160} />
+              <ConcentricRingChart
+                data={expenseDonutSlices}
+                centerValue={formatCurrency(totalExpensesAmt)}
+                centerLabel="Expenses"
+                size={164}
+              />
             </div>
           )}
         </Card>

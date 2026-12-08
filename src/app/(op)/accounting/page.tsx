@@ -262,41 +262,41 @@ export default function AccountingPage() {
         <Card className="p-8 text-center text-xs text-muted-foreground">Loading General Ledger...</Card>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Card className="p-3.5">
-              <div className="text-[11px] text-muted-foreground font-semibold">Financial Cutover Gate</div>
-              <div className="mt-1 flex items-center gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card variant="hero" className="p-4">
+              <div className="text-[11px] text-zinc-400 font-semibold uppercase tracking-wider">Financial Cutover Gate</div>
+              <div className="mt-1.5 flex items-center gap-2">
                 <Badge variant={data.cutoverStatus.isActivated ? "success" : "warning"}>
                   {data.cutoverStatus.isActivated ? "ACTIVE" : "OFF (FAIL-CLOSED)"}
                 </Badge>
               </div>
               {data.cutoverStatus.cutoverActivatedAt && (
-                <div className="text-[11px] text-muted-foreground mt-1">
+                <div className="text-[11px] text-zinc-400 mt-1.5">
                   {new Date(data.cutoverStatus.cutoverActivatedAt).toLocaleString()}
                 </div>
               )}
             </Card>
-            <Card className="p-3.5">
-              <div className="text-[11px] text-muted-foreground font-semibold">Chart of Accounts</div>
-              <div className="text-lg font-black text-foreground mt-0.5">
+            <Card className="p-4">
+              <div className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">Chart of Accounts</div>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {data.accounts.length} accounts
               </div>
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-[11px] text-muted-foreground mt-0.5">
                 {data.cutoverStatus.coaReady ? "All required accounts active" : `Missing: ${data.cutoverStatus.missingRequiredCodes.join(", ")}`}
               </div>
             </Card>
-            <Card className="p-3.5">
-              <div className="text-[11px] text-muted-foreground font-semibold">GL 1390 Clearing Balance</div>
-              <div className="text-lg font-black text-foreground mt-0.5">
+            <Card className="p-4">
+              <div className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">GL 1390 Clearing Balance</div>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {formatCurrency(data.legacyInventoryAudit.gl1390Balance)}
               </div>
             </Card>
-            <Card className="p-3.5">
-              <div className="text-[11px] text-muted-foreground font-semibold">D-4 Legacy BatchItems</div>
-              <div className="text-lg font-black text-foreground mt-0.5">
+            <Card className="p-4">
+              <div className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">D-4 Legacy BatchItems</div>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {data.legacyInventoryAudit.unverifiedLegacyCount} legacy batches
               </div>
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-[11px] text-muted-foreground mt-0.5">
                 {data.legacyInventoryAudit.nullPesewaBatchItemCount} BatchItems with null pesewas
               </div>
             </Card>

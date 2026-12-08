@@ -197,7 +197,7 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black dark:bg-slate-950 flex flex-col font-sans">
+    <div className="fixed inset-0 z-[60] bg-[#09090B] flex flex-col font-sans">
       {/* Hidden native camera/photo file picker input */}
       <input
         type="file"
@@ -209,21 +209,21 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
       />
 
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 bg-black/90 dark:bg-slate-950/90 border-b border-slate-800 z-10">
+      <div className="flex items-center justify-between px-4 py-3 bg-[#121215] border-b border-[#26262B] z-10">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-md bg-gold-500 text-slate-950 flex items-center justify-center font-bold">
+          <div className="w-8 h-8 rounded-xl bg-white text-[#09090B] flex items-center justify-center font-bold">
             <Camera className="w-4 h-4" />
           </div>
           <div>
             <p className="text-white text-xs font-semibold">Scan Barcode / QR Code</p>
-            <p className="text-slate-400 text-[10px]">
+            <p className="text-zinc-400 text-[10px]">
               {hint || "Point camera at product barcode or upload a photo"}
             </p>
           </div>
         </div>
         <button
           onClick={() => { stopCamera(); onClose(); }}
-          className="p-1.5 rounded-md bg-white/10 text-white hover:bg-white/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gold-500"
+          className="p-1.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
           aria-label="Close scanner"
         >
           <X className="w-4 h-4" />
@@ -231,8 +231,7 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
       </div>
 
       {/* Viewport Area */}
-      <div className="flex-1 relative overflow-hidden bg-black dark:bg-slate-950 flex items-center justify-center">
-        {/* Video stream */}
+      <div className="flex-1 relative overflow-hidden bg-[#09090B] flex items-center justify-center">
         <video
           ref={videoRef}
           className="absolute inset-0 w-full h-full object-cover"
@@ -241,38 +240,35 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
           autoPlay
         />
 
-        {/* Loading spinner */}
         {(loading || imageDecoding) && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 dark:bg-slate-950/90 z-20">
-            <Loader2 className="w-8 h-8 text-gold-500 animate-spin" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#09090B]/95 z-20">
+            <Loader2 className="w-8 h-8 text-white animate-spin" />
             <p className="text-white text-xs font-medium">
               {imageDecoding ? "Analyzing barcode photo..." : "Starting camera..."}
             </p>
           </div>
         )}
 
-        {/* Error / HTTP Insecure Explanation Overlay */}
         {error && !imageDecoding && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 bg-slate-950/95 dark:bg-slate-950/95 text-center overflow-y-auto space-y-4">
-            <div className="w-12 h-12 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 bg-[#09090B]/95 text-center overflow-y-auto space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-warning/15 text-warning border border-warning/30 flex items-center justify-center">
               {isInsecureHttp ? <Lock className="w-6 h-6" /> : <AlertTriangle className="w-6 h-6" />}
             </div>
-            
+
             <div className="space-y-1 max-w-sm">
               <h3 className="text-white font-semibold text-sm">
                 {isInsecureHttp ? "HTTPS Connection Required for Live Camera" : "Camera Access Notice"}
               </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-zinc-300 leading-relaxed">
                 {error}
               </p>
             </div>
 
-            {/* Direct Solution 1: Take or Upload Photo */}
             <div className="w-full max-w-xs pt-2 space-y-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full py-2.5 px-4 rounded-md bg-gold-500 hover:bg-gold-600 text-slate-950 font-semibold text-xs transition-colors flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-full bg-white hover:bg-zinc-200 text-[#09090B] font-semibold text-xs transition-colors flex items-center justify-center gap-2"
               >
                 <Upload className="w-4 h-4" />
                 <span>Take or Upload Barcode Photo</span>
@@ -282,41 +278,39 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
                 <button
                   type="button"
                   onClick={() => startScanner(selectedCamera)}
-                  className="w-full py-2 px-4 rounded-md bg-white/10 text-slate-200 hover:bg-white/20 font-medium text-xs transition-colors flex items-center justify-center gap-2"
+                  className="w-full py-2 px-4 rounded-full bg-white/10 text-zinc-200 hover:bg-white/20 font-medium text-xs transition-colors flex items-center justify-center gap-2"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Try Live Camera Again
                 </button>
               )}
             </div>
 
-            {/* HTTP Chrome Flag Instructions */}
             {isInsecureHttp && (
-              <div className="bg-slate-900 border border-slate-800 rounded-md p-3 max-w-xs text-left text-[11px] text-slate-400 space-y-1">
-                <p className="font-semibold text-slate-200 flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-400" /> Mobile Development Tip:
+              <div className="bg-[#121215] border border-[#26262B] rounded-xl p-3 max-w-xs text-left text-[11px] text-zinc-400 space-y-1">
+                <p className="font-semibold text-zinc-200 flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5 text-warning" /> Mobile Development Tip:
                 </p>
-                <p>To enable live camera on local HTTP, open <code className="text-gold-400 font-mono">chrome://flags</code> on your phone, search <em>&quot;Insecure origins&quot;</em>, add your URL, and enable it.</p>
+                <p>To enable live camera on local HTTP, open <code className="text-white font-mono">chrome://flags</code> on your phone, search <em>&quot;Insecure origins&quot;</em>, add your URL, and enable it.</p>
               </div>
             )}
           </div>
         )}
 
-        {/* Live Viewfinder */}
         {!loading && !error && !imageDecoding && (
           <>
             <div className="absolute inset-0 pointer-events-none">
-              <div className="absolute top-0 left-0 right-0 h-[20%] bg-black/60 dark:bg-black/80" />
-              <div className="absolute bottom-0 left-0 right-0 h-[20%] bg-black/60 dark:bg-black/80" />
-              <div className="absolute top-[20%] bottom-[20%] left-0 w-[10%] bg-black/60 dark:bg-black/80" />
-              <div className="absolute top-[20%] bottom-[20%] right-0 w-[10%] bg-black/60 dark:bg-black/80" />
+              <div className="absolute top-0 left-0 right-0 h-[20%] bg-[#09090B]/70" />
+              <div className="absolute bottom-0 left-0 right-0 h-[20%] bg-[#09090B]/70" />
+              <div className="absolute top-[20%] bottom-[20%] left-0 w-[10%] bg-[#09090B]/70" />
+              <div className="absolute top-[20%] bottom-[20%] right-0 w-[10%] bg-[#09090B]/70" />
 
-              <div className="absolute top-[20%] left-[10%] w-6 h-6 border-t-2 border-l-2 border-gold-500" />
-              <div className="absolute top-[20%] right-[10%] w-6 h-6 border-t-2 border-r-2 border-gold-500" />
-              <div className="absolute bottom-[20%] left-[10%] w-6 h-6 border-b-2 border-l-2 border-gold-500" />
-              <div className="absolute bottom-[20%] right-[10%] w-6 h-6 border-b-2 border-r-2 border-gold-500" />
+              <div className="absolute top-[20%] left-[10%] w-6 h-6 border-t-2 border-l-2 border-white" />
+              <div className="absolute top-[20%] right-[10%] w-6 h-6 border-t-2 border-r-2 border-white" />
+              <div className="absolute bottom-[20%] left-[10%] w-6 h-6 border-b-2 border-l-2 border-white" />
+              <div className="absolute bottom-[20%] right-[10%] w-6 h-6 border-b-2 border-r-2 border-white" />
 
               <div
-                className="absolute left-[10%] right-[10%] h-0.5 bg-gold-400/80"
+                className="absolute left-[10%] right-[10%] h-0.5 bg-white/85"
                 style={{
                   top: "20%",
                   animation: "scanline 2s ease-in-out infinite",
@@ -325,8 +319,8 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
             </div>
 
             {lastScan && (
-              <div className="absolute bottom-[22%] left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-md animate-in fade-in duration-150 z-10">
-                <Zap className="w-3.5 h-3.5 text-amber-300" />
+              <div className="absolute bottom-[22%] left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-emerald-600 text-white px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-md animate-in fade-in duration-150 z-10">
+                <Zap className="w-3.5 h-3.5 text-white" />
                 Scanned: {lastScan}
               </div>
             )}
@@ -335,13 +329,13 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
       </div>
 
       {/* Action Footer Bar */}
-      <div className="bg-black/90 dark:bg-slate-950/90 px-4 py-3 border-t border-slate-800 flex items-center justify-between gap-3 z-10">
+      <div className="bg-[#121215] px-4 py-3 border-t border-[#26262B] flex items-center justify-between gap-3 z-10">
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="flex-1 py-2 px-3 rounded-md bg-slate-800 dark:bg-slate-900 hover:bg-slate-700 dark:hover:bg-slate-800 text-slate-100 text-xs font-medium flex items-center justify-center gap-2 transition-colors border border-slate-700 dark:border-slate-800"
+          className="flex-1 py-2.5 px-4 rounded-full bg-[#1A1A1F] hover:bg-[#222228] text-white text-xs font-medium flex items-center justify-center gap-2 transition-colors border border-[#26262B]"
         >
-          <Upload className="w-3.5 h-3.5 text-gold-400" />
+          <Upload className="w-3.5 h-3.5 text-white" />
           <span>Snap / Upload Photo</span>
         </button>
 
@@ -351,10 +345,10 @@ export default function CameraScanner({ onScan, onClose, hint }: CameraScannerPr
               <button
                 key={cam.deviceId}
                 onClick={() => switchCamera(cam.deviceId)}
-                className={`px-2.5 py-1 rounded-md text-[10px] font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-full text-[10px] font-medium transition-colors ${
                   selectedCamera === cam.deviceId
-                    ? "bg-gold-500 text-slate-950"
-                    : "bg-white/10 dark:bg-white/10 text-white hover:bg-white/20"
+                    ? "bg-white text-[#09090B]"
+                    : "bg-white/10 text-white hover:bg-white/20"
                 }`}
               >
                 {cam.label || `Cam ${i + 1}`}

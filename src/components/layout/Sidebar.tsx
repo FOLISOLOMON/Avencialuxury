@@ -78,17 +78,17 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden md:flex flex-col w-[250px] bg-white dark:bg-[#151515] border-r border-[#E5E2D8] dark:border-[#2A2A2A] min-h-screen sticky top-0 h-screen z-30 font-sans flex-shrink-0 text-[#171717] dark:text-[#F5F5F5]">
-      {/* Header: Avencia Gold Logo + Business Name + v2.0.0 */}
+    <aside className="hidden md:flex flex-col w-[250px] bg-card border-r border-border min-h-screen sticky top-0 h-screen z-30 font-sans flex-shrink-0 text-foreground">
+      {/* Header: Avencia Monochrome Logo + v2.0 */}
       <div className="p-4 border-b border-border flex items-center justify-between">
         <Link href="/" className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-md bg-[#0D0D0D] border border-border p-1.5 flex items-center justify-center overflow-hidden flex-shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-[#141417] border border-border p-1.5 flex items-center justify-center overflow-hidden flex-shrink-0">
             <Image
-              src="/logo/Avencia gold icon logo.png"
+              src="/logo/avencia-tile-dark.png"
               alt="Avencia Logo"
               width={32}
               height={32}
-              className="w-full h-full object-contain"
+              className="w-full h-full object-contain rounded-md"
             />
           </div>
           <div className="min-w-0">
@@ -156,13 +156,13 @@ export function Sidebar() {
               : "bg-muted/40 hover:bg-muted border-border text-foreground"
           }`}
         >
-          <div className="w-7 h-7 rounded-sm bg-[#0D0D0D] border border-border flex items-center justify-center p-0.5 flex-shrink-0 overflow-hidden">
+          <div className="w-7 h-7 rounded-lg bg-[#141417] border border-border flex items-center justify-center p-0.5 flex-shrink-0 overflow-hidden">
             <Image
-              src="/logo/Avencia gold icon logo.png"
+              src="/logo/avencia-tile-dark.png"
               alt="Avencia Profile"
               width={24}
               height={24}
-              className="w-full h-full object-contain"
+              className="w-full h-full object-contain rounded-sm"
             />
           </div>
           <div className="flex-1 min-w-0">

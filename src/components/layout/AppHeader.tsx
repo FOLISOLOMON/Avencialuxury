@@ -3,8 +3,8 @@
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ArrowLeft, Search } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { ProfileDropdown } from "./ProfileDropdown";
 import { useOptionalSettings } from "@/components/settings/SettingsContext";
@@ -15,21 +15,53 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/products": { title: "Products", subtitle: "Fragrance catalog, inventory & pricing" },
   "/customers": { title: "Customers & Debt", subtitle: "Client ledgers, receivables & history" },
   "/batches": { title: "Batches & Supply", subtitle: "Inventory shipments & cost allocations" },
+  "/shipments": { title: "Inbound Shipments", subtitle: "Receiving, customs & PO approvals" },
+  "/supplier-invoices": { title: "Supplier Invoices & AP", subtitle: "Vendor bills, payments & credits" },
+  "/landed-cost": { title: "Landed Cost Clearing", subtitle: "GL 1390 clearing & capitalization" },
+  "/accounting": { title: "Accounting & GL", subtitle: "Chart of accounts, statements & journals" },
   "/inventory": { title: "Inventory Ledger", subtitle: "Stock balance adjustments & audit logs" },
   "/expenses": { title: "Expenses", subtitle: "Operating outflows & expenditure tracking" },
   "/profit": { title: "Profit Allocation", subtitle: "Capital reserve, operating needs & distributions" },
   "/suppliers": { title: "Suppliers", subtitle: "Vendor directory & purchase records" },
+  "/feedback": { title: "Customer Feedback", subtitle: "Ratings, product insights & follow-ups" },
   "/reports": { title: "Reports & Analytics", subtitle: "Business performance & exports" },
   "/settings": { title: "Settings", subtitle: "Preferences & configuration" },
   "/profile": { title: "Business Profile", subtitle: "Company credentials & entity details" },
   "/ai": { title: "Avencia AI Assistant", subtitle: "Ledger-grounded query assistant" },
 };
 
+const QUICK_ROUTES = [
+  { label: "Dashboard", href: "/" },
+  { label: "Sales & POS", href: "/sales" },
+  { label: "Products", href: "/products" },
+  { label: "Customers", href: "/customers" },
+  { label: "Batches", href: "/batches" },
+  { label: "Inbound Shipments", href: "/shipments" },
+  { label: "Inventory", href: "/inventory" },
+  { label: "Expenses", href: "/expenses" },
+  { label: "Supplier Invoices", href: "/supplier-invoices" },
+  { label: "Landed Cost", href: "/landed-cost" },
+  { label: "Accounting & GL", href: "/accounting" },
+  { label: "Profit Allocation", href: "/profit" },
+  { label: "Reports", href: "/reports" },
+  { label: "Avencia AI", href: "/ai" },
+  { label: "Settings", href: "/settings" },
+];
+
 export function AppHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const settings = useOptionalSettings();
   const isSettingsMode = pathname === "/settings" || pathname.startsWith("/settings/");
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
+  const [quickQuery, setQuickQuery] = React.useState("");
+  const [searchOpen, setSearchOpen] = React.useState(false);
+
+  const matchingRoutes = React.useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    if (!q) return [];
+    return QUICK_ROUTES.filter((r) => r.label.toLowerCase().includes(q)).slice(0, 6);
+  }, [quickQuery]);
 
   React.useEffect(() => {
     let mounted = true;
@@ -92,13 +124,13 @@ export function AppHeader() {
           ) : (
             /* Standard Mobile Logo Mark */
             <Link href="/" className="md:hidden flex items-center gap-2 flex-shrink-0">
-              <div className="w-8 h-8 rounded-md bg-black border border-border p-1 flex items-center justify-center overflow-hidden">
+              <div className="w-8 h-8 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center overflow-hidden">
                 <Image
-                  src="/logo/Avencia gold icon logo.png"
+                  src="/logo/avencia-tile-dark.png"
                   alt="Avencia"
                   width={24}
                   height={24}
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-contain rounded-md"
                   priority
                 />
               </div>
@@ -108,32 +140,73 @@ export function AppHeader() {
           {/* Title & Subtitle */}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-semibold text-sm sm:text-base text-foreground tracking-tight leading-tight truncate">
+              <h1 className="font-bold text-sm sm:text-base text-foreground tracking-tight leading-tight truncate">
                 {current.title}
               </h1>
               {isSettingsMode && settings && settings.activeCategoryMeta.ownerOnly && (
-                <span className="hidden sm:inline-block text-[9px] uppercase tracking-wide font-bold px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                <span className="hidden sm:inline-block text-[9px] uppercase tracking-wide font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30">
                   Owner Protected
                 </span>
               )}
             </div>
-            <p className="text-xs text-muted-foreground hidden sm:block truncate leading-tight mt-0.5">
+            <p className="text-[11px] text-muted-foreground hidden sm:block truncate leading-tight mt-0.5">
               {current.subtitle}
             </p>
           </div>
         </div>
 
-        {/* Right Side: Quick Action Notifications & Profile Menu */}
-        <div className="flex items-center gap-2 flex-shrink-0">
+        {/* Center/Right: Pill Quick Search + Actions */}
+        <div className="flex items-center gap-2.5 flex-shrink-0">
+          <div className="relative hidden lg:block w-64">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={quickQuery}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+              onChange={(e) => {
+                setQuickQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && matchingRoutes.length > 0) {
+                  router.push(matchingRoutes[0].href);
+                  setQuickQuery("");
+                  setSearchOpen(false);
+                }
+              }}
+              placeholder="Jump to page..."
+              className="w-full h-9 pl-8 pr-3 rounded-full bg-muted/70 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/25"
+            />
+            {searchOpen && matchingRoutes.length > 0 && (
+              <div className="absolute left-0 right-0 mt-1.5 rounded-2xl bg-popover border border-border shadow-floating py-1.5 z-50">
+                {matchingRoutes.map((r) => (
+                  <button
+                    key={r.href}
+                    type="button"
+                    onMouseDown={() => {
+                      router.push(r.href);
+                      setQuickQuery("");
+                      setSearchOpen(false);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-foreground hover:bg-secondary transition-colors"
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {pendingCancellations > 0 && (
             <Link
               href="/sales?tab=cancellations"
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-500 hover:bg-amber-500/25 transition-colors text-xs font-medium cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning/15 border border-warning/35 text-warning hover:bg-warning/25 transition-colors text-xs font-medium cursor-pointer"
               title={`${pendingCancellations} pending worker cancellation request${pendingCancellations > 1 ? "s" : ""} awaiting review`}
             >
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping inline-block" />
+              <span className="w-2 h-2 rounded-full bg-warning animate-ping inline-block" />
               <span className="font-semibold hidden sm:inline">Cancellations</span>
-              <span className="bg-amber-500 text-black text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+              <span className="bg-warning text-warning-foreground text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
                 {pendingCancellations}
               </span>
             </Link>

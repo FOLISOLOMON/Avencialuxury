@@ -257,7 +257,7 @@ export function RecordPaymentModal({
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4 pt-1">
           {!isOnline && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-2xl bg-warning/10 border border-warning/30 text-warning text-xs flex items-start gap-2">
               <CloudOff className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
                 <p className="font-bold text-foreground">No Internet Connection — Draft Preserved</p>

@@ -137,7 +137,7 @@ export function FeedbackDetailSheet({
 
               {/* Rating Display */}
               {feedback.rating ? (
-                <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md text-amber-500">
+                <div className="flex items-center gap-1 bg-secondary border border-border px-2.5 py-0.5 rounded-full text-foreground">
                   <div className="flex">
                     {[1, 2, 3, 4, 5].map((s) => (
                       <Star

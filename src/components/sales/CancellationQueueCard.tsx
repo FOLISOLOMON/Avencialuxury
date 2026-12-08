@@ -144,10 +144,10 @@ export function CancellationQueueCard({ onProcessed, compact = false }: Cancella
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <AlertOctagon className="w-4 h-4 text-amber-500 animate-pulse" />
+            <AlertOctagon className="w-4 h-4 text-warning animate-pulse" />
             Worker Sale Cancellation Requests
             {requests.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500 text-black text-[11px] font-black">
+              <span className="px-2 py-0.5 rounded-full bg-warning text-warning-foreground text-[11px] font-black">
                 {requests.length} pending
               </span>
             )}
@@ -189,11 +189,11 @@ export function CancellationQueueCard({ onProcessed, compact = false }: Cancella
             return (
               <div
                 key={req.id}
-                className="p-4 rounded-xl border-2 border-amber-500/40 bg-gradient-to-br from-amber-500/10 via-card to-card space-y-3 text-xs shadow-sm"
+                className="p-4 rounded-2xl border border-warning/40 bg-card space-y-3 text-xs shadow-card"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/80 pb-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-500 font-mono font-bold text-xs">
+                    <span className="px-2 py-0.5 rounded-full bg-warning/15 text-warning font-mono font-bold text-xs">
                       #{receiptIdentifier}
                     </span>
                     <span className="text-foreground font-semibold">
@@ -201,7 +201,7 @@ export function CancellationQueueCard({ onProcessed, compact = false }: Cancella
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground text-[11px]">
-                    <User className="w-3.5 h-3.5 text-amber-500" />
+                    <User className="w-3.5 h-3.5 text-warning" />
                     <span className="font-medium text-foreground">Requested by: {requesterName}</span>
                     <span>•</span>
                     <Clock className="w-3.5 h-3.5" />
@@ -231,8 +231,8 @@ export function CancellationQueueCard({ onProcessed, compact = false }: Cancella
                 </div>
 
                 {/* Worker's Reason */}
-                <div className="p-3 rounded-lg bg-card/90 border border-amber-500/30">
-                  <p className="text-[11px] text-amber-400 font-bold uppercase tracking-wider">
+                <div className="p-3 rounded-xl bg-secondary/50 border border-border">
+                  <p className="text-[11px] text-warning font-bold uppercase tracking-wider">
                     Worker&apos;s Stated Reason:
                   </p>
                   <p className="text-sm text-foreground mt-1 font-medium italic">

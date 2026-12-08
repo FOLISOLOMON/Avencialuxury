@@ -76,16 +76,16 @@ export async function sendWorkerInvitationEmail(options: SendWorkerInvitationOpt
       <head>
         <meta charset="utf-8">
         <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0D0D0D; color: #FFFFFF; margin: 0; padding: 24px; }
-          .container { max-width: 520px; margin: 0 auto; background-color: #151515; border: 1px solid #2A2A2A; border-radius: 16px; padding: 32px; }
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #09090B; color: #FAFAFA; margin: 0; padding: 24px; }
+          .container { max-width: 520px; margin: 0 auto; background-color: #121215; border: 1px solid #26262B; border-radius: 16px; padding: 32px; }
           .header { text-align: center; margin-bottom: 24px; }
-          .title { font-size: 20px; font-weight: 700; color: #D4AF37; margin-top: 8px; margin-bottom: 4px; }
-          .subtitle { font-size: 12px; color: #888888; text-transform: uppercase; letter-spacing: 1px; }
-          .content { font-size: 14px; line-height: 1.6; color: #CCCCCC; margin-bottom: 28px; }
+          .title { font-size: 20px; font-weight: 700; color: #FAFAFA; margin-top: 8px; margin-bottom: 4px; letter-spacing: 0.04em; }
+          .subtitle { font-size: 12px; color: #8E8E98; text-transform: uppercase; letter-spacing: 1px; }
+          .content { font-size: 14px; line-height: 1.6; color: #D1D1D9; margin-bottom: 28px; }
           .button-wrap { text-align: center; margin: 28px 0; }
-          .button { display: inline-block; background: linear-gradient(135deg, #D4AF37, #AA820A); color: #000000; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 8px; box-shadow: 0 4px 14px rgba(212, 175, 55, 0.25); }
-          .footer { font-size: 11px; color: #666666; text-align: center; border-top: 1px solid #222222; padding-top: 20px; margin-top: 24px; }
-          .link-box { word-break: break-all; font-family: monospace; font-size: 11px; background-color: #000000; padding: 10px; border-radius: 6px; border: 1px solid #262626; color: #AAAAAA; margin-top: 12px; }
+          .button { display: inline-block; background-color: #FAFAFA; color: #09090B; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 999px; }
+          .footer { font-size: 11px; color: #71717A; text-align: center; border-top: 1px solid #26262B; padding-top: 20px; margin-top: 24px; }
+          .link-box { word-break: break-all; font-family: monospace; font-size: 11px; background-color: #09090B; padding: 10px; border-radius: 8px; border: 1px solid #26262B; color: #A1A1AA; margin-top: 12px; }
         </style>
       </head>
       <body>
@@ -155,15 +155,15 @@ export async function sendPasswordResetEmail(options: SendPasswordResetOptions):
       <head>
         <meta charset="utf-8">
         <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0D0D0D; color: #FFFFFF; margin: 0; padding: 24px; }
-          .container { max-width: 520px; margin: 0 auto; background-color: #151515; border: 1px solid #2A2A2A; border-radius: 16px; padding: 32px; }
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #09090B; color: #FAFAFA; margin: 0; padding: 24px; }
+          .container { max-width: 520px; margin: 0 auto; background-color: #121215; border: 1px solid #26262B; border-radius: 16px; padding: 32px; }
           .header { text-align: center; margin-bottom: 24px; }
-          .title { font-size: 20px; font-weight: 700; color: #D4AF37; margin-top: 8px; margin-bottom: 4px; }
-          .subtitle { font-size: 12px; color: #888888; text-transform: uppercase; letter-spacing: 1px; }
-          .content { font-size: 14px; line-height: 1.6; color: #CCCCCC; margin-bottom: 28px; }
+          .title { font-size: 20px; font-weight: 700; color: #FAFAFA; margin-top: 8px; margin-bottom: 4px; letter-spacing: 0.04em; }
+          .subtitle { font-size: 12px; color: #8E8E98; text-transform: uppercase; letter-spacing: 1px; }
+          .content { font-size: 14px; line-height: 1.6; color: #D1D1D9; margin-bottom: 28px; }
           .button-wrap { text-align: center; margin: 28px 0; }
-          .button { display: inline-block; background: linear-gradient(135deg, #D4AF37, #AA820A); color: #000000; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 8px; }
-          .footer { font-size: 11px; color: #666666; text-align: center; border-top: 1px solid #222222; padding-top: 20px; margin-top: 24px; }
+          .button { display: inline-block; background-color: #FAFAFA; color: #09090B; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 999px; }
+          .footer { font-size: 11px; color: #71717A; text-align: center; border-top: 1px solid #26262B; padding-top: 20px; margin-top: 24px; }
         </style>
       </head>
       <body>
@@ -238,12 +238,12 @@ export async function testEmailConnection(testRecipient: string): Promise<{
       to: testRecipient,
       subject: "Avencia Perfumes — SMTP Test Verification",
       html: `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #141414; color: #FFFFFF; padding: 28px; border-radius: 12px; border: 1px solid #2A2A2A; max-width: 480px;">
-          <h2 style="color: #D4AF37; margin-top: 0;">Avencia Email Verified</h2>
-          <p style="font-size: 14px; line-height: 1.6; color: #CCCCCC;">
+        <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #121215; color: #FAFAFA; padding: 28px; border-radius: 16px; border: 1px solid #26262B; max-width: 480px;">
+          <h2 style="color: #FAFAFA; margin-top: 0;">Avencia Email Verified</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #D1D1D9;">
             Your production email delivery system has successfully connected to Gmail SMTP and is operational!
           </p>
-          <p style="font-size: 12px; color: #888888; border-top: 1px solid #262626; padding-top: 12px; margin-top: 20px;">
+          <p style="font-size: 12px; color: #8E8E98; border-top: 1px solid #26262B; padding-top: 12px; margin-top: 20px;">
             Sent to: ${testRecipient} &bull; ${new Date().toLocaleString()}
           </p>
         </div>

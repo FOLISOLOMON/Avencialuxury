@@ -71,7 +71,7 @@ export function Sheet({
       {/* Backdrop */}
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-black/60 dark:bg-black/75 backdrop-blur-xs transition-opacity animate-fade-in cursor-pointer"
+        className="fixed inset-0 bg-[#09090B]/75 backdrop-blur-xs transition-opacity animate-fade-in cursor-pointer"
         aria-hidden="true"
       />
 
@@ -83,7 +83,7 @@ export function Sheet({
         className={cn(
           // Mobile: slide up bottom sheet
           "relative w-full max-h-[92vh] max-h-[92dvh] bg-card text-foreground",
-          "rounded-t-lg md:rounded-lg border-t md:border border-border shadow-lg",
+          "rounded-t-2xl md:rounded-2xl border-t md:border border-border shadow-floating",
           "flex flex-col overflow-hidden animate-slide-up z-10",
           // Desktop: centered floating dialog
           sizeClasses[size],

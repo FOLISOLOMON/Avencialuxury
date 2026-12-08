@@ -59,13 +59,13 @@ export function PwaInstallModal({
         {/* Header with Brand Logo & Close Button */}
         <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-background border border-primary/30 p-1.5 flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#141417] border border-border p-1.5 flex items-center justify-center shadow-xs">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-tile-dark.png"
                 alt="Avencia"
                 width={36}
                 height={36}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain rounded-md"
                 priority
               />
             </div>
@@ -77,7 +77,7 @@ export function PwaInstallModal({
                 >
                   Install Avencia
                 </h2>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-primary/15 text-primary border border-primary/25 uppercase">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border uppercase">
                   Mobile App
                 </span>
               </div>

@@ -78,7 +78,7 @@ export function SettingsSidebar() {
                   type="button"
                   onClick={() => selectCategory(cat.id)}
                   className={cn(
-                    "w-full flex items-center justify-between px-2.5 py-2 rounded-md text-left text-xs font-medium transition-colors cursor-pointer",
+                    "w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer",
                     isActive
                       ? "bg-primary text-primary-foreground font-semibold shadow-xs"
                       : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground"
@@ -120,13 +120,13 @@ export function SettingsSidebar() {
 
         {/* Footer: User Identity & Business Context */}
         <div className="p-3 border-t border-border bg-card">
-          <div className="flex items-center gap-2.5 p-2 rounded-md bg-secondary/40 border border-border">
-            <div className="w-7 h-7 rounded-md bg-black border border-border flex items-center justify-center shrink-0 overflow-hidden">
+          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-secondary/40 border border-border">
+            <div className="w-7 h-7 rounded-lg bg-[#141417] border border-border flex items-center justify-center shrink-0 overflow-hidden">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-tile-dark.png"
                 alt="Avencia"
-                width={20}
-                height={20}
+                width={22}
+                height={22}
                 className="w-full h-full object-contain"
               />
             </div>

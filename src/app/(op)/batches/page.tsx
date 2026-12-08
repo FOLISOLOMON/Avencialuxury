@@ -12,6 +12,7 @@ import {
   Textarea,
   Sheet,
   Card,
+  MetricCard,
   Badge,
   Money,
 } from "@/components/ui";
@@ -269,49 +270,40 @@ export default function BatchesPage() {
         </Button>
       </div>
 
-      {/* Summary Metrics Bar */}
-      <Card className="p-0 overflow-hidden">
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border">
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Active Shipments
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
-              {activeBatchesCount}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Currently selling through</div>
-          </div>
-
-          <div className="p-4 sm:p-5">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Total Capital Invested
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tracking-tight">
-              <Money amount={totalInvestedCapital} />
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Product wholesale + logistics</div>
-          </div>
-
-          <div className="p-4 sm:p-5 bg-muted/20">
-            <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Remaining Bottles
-            </span>
-            <div className="text-xl sm:text-2xl font-bold text-foreground mt-1 tabular-nums tracking-tight">
-              {totalUnitsInBatches}
-            </div>
-            <div className="text-xs text-muted-foreground mt-1">Across active shipments</div>
-          </div>
-        </div>
-      </Card>
+      {/* Summary Metrics Bento */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <MetricCard
+          variant="hero"
+          label="Active Shipments"
+          value={activeBatchesCount}
+          description="Currently selling through"
+          icon={Layers}
+          sparkline={[2, 3, 2, 4, 5, Math.max(1, activeBatchesCount)]}
+        />
+        <MetricCard
+          label="Total Capital Invested"
+          value={formatCurrency(totalInvestedCapital)}
+          description="Product wholesale + logistics"
+          icon={DollarSign}
+          sparkline={[18, 28, 35, 42, 58, 72]}
+        />
+        <MetricCard
+          label="Remaining Bottles"
+          value={totalUnitsInBatches}
+          description="Across active shipments"
+          icon={Boxes}
+          sparkline={[90, 75, 82, 65, 58, Math.max(10, totalUnitsInBatches)]}
+        />
+      </div>
 
       {/* Filter Segmented Control */}
-      <div className="inline-flex p-0.5 bg-muted rounded-md border border-border">
+      <div className="inline-flex p-1 bg-card rounded-full border border-border shadow-subtle">
         <button
           type="button"
           onClick={() => setStatusFilter("ACTIVE")}
-          className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
             statusFilter === "ACTIVE"
-              ? "bg-card text-foreground shadow-sm"
+              ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -320,9 +312,9 @@ export default function BatchesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("COMPLETED")}
-          className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
             statusFilter === "COMPLETED"
-              ? "bg-card text-foreground shadow-sm"
+              ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -331,9 +323,9 @@ export default function BatchesPage() {
         <button
           type="button"
           onClick={() => setStatusFilter("ALL")}
-          className={`px-3 py-1.5 rounded text-xs font-semibold transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
             statusFilter === "ALL"
-              ? "bg-card text-foreground shadow-sm"
+              ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >

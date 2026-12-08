@@ -77,7 +77,7 @@ export default function MobileMorePage() {
                 <h3 className="text-xs font-bold text-foreground">
                   {user?.name || "Mobile User"}
                 </h3>
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-500 border border-amber-500/30 uppercase">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-foreground border border-border uppercase">
                   {user?.role || "WORKER"}
                 </span>
               </div>
@@ -215,26 +215,57 @@ export default function MobileMorePage() {
       {/* 6. EXTERNAL WEB PUSH NOTIFICATIONS & DEBT REMINDERS */}
       <NotificationSettingsCard />
 
-      {/* 7. SWITCH TO DESKTOP AVENCIA OP (OWNER ONLY) */}
+      {/* 7. OBSIDIAN OWNER COMMAND CARD (OWNER ONLY) */}
       {user?.role === "OWNER" && (
-        <div className="p-4 rounded-2xl bg-card border border-amber-500/30 shadow-xs space-y-2">
+        <div className="p-4 rounded-2xl hero-obsidian border shadow-card space-y-3 text-white">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-white text-[#09090B] flex items-center justify-center">
               <Laptop className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-xs font-bold text-foreground">Avencia OP (Main Desktop System)</h3>
-              <p className="text-[11px] text-muted-foreground">
-                Batches, inventory ledger, 50/30/20 profit & reports
+              <h3 className="text-xs font-bold text-white">Avencia OP &amp; Supply Finance</h3>
+              <p className="text-[11px] text-zinc-400">
+                Batches, shipments, AP invoices, landed cost, GL &amp; reports
               </p>
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href="/shipments"
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
+            >
+              <span>Shipments</span>
+              <ExternalLink className="w-3 h-3 text-zinc-300" />
+            </Link>
+            <Link
+              href="/supplier-invoices"
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
+            >
+              <span>Supplier AP</span>
+              <ExternalLink className="w-3 h-3 text-zinc-300" />
+            </Link>
+            <Link
+              href="/landed-cost"
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
+            >
+              <span>Landed Cost</span>
+              <ExternalLink className="w-3 h-3 text-zinc-300" />
+            </Link>
+            <Link
+              href="/accounting"
+              className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
+            >
+              <span>Accounting GL</span>
+              <ExternalLink className="w-3 h-3 text-zinc-300" />
+            </Link>
+          </div>
+
           <Link
             href="/"
-            className="w-full mt-2 h-10 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-400 inline-flex items-center justify-center gap-1.5 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="w-full h-10 px-3 rounded-full bg-white hover:bg-zinc-200 text-xs font-bold text-[#09090B] inline-flex items-center justify-center gap-1.5 transition-colors shadow-xs"
           >
-            <span>Open Desktop Business System</span>
+            <span>Open Full Desktop System</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
         </div>

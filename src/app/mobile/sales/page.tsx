@@ -264,7 +264,7 @@ export default function MobileSalesPage() {
                       sale.paymentStatus === "PAID"
                         ? "bg-emerald-500/10 text-emerald-400"
                         : sale.paymentStatus === "PARTIAL"
-                        ? "bg-amber-500/10 text-amber-400"
+                        ? "bg-warning/15 text-warning"
                         : sale.paymentStatus === "CANCELLED"
                         ? "bg-neutral-500/15 text-neutral-400 line-through"
                         : "bg-red-500/10 text-red-400"
@@ -273,7 +273,7 @@ export default function MobileSalesPage() {
                     {sale.paymentStatus}
                   </span>
                   {sale.cancellationRequest?.status === "PENDING" && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 border border-amber-500/30 flex items-center gap-1">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30 flex items-center gap-1">
                       <Clock className="w-2.5 h-2.5 shrink-0" />
                       <span>Pending Cancellation: &quot;{sale.cancellationRequest.reason}&quot;</span>
                     </span>
@@ -315,13 +315,13 @@ export default function MobileSalesPage() {
           <div className="space-y-4 pt-1">
             {/* Status alerts */}
             {selectedSale.cancellationRequest?.status === "PENDING" && (
-              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-500 text-xs space-y-2">
+              <div className="p-3.5 rounded-2xl bg-warning/10 border border-warning/30 text-warning text-xs space-y-2">
                 <div className="flex items-center justify-between font-bold">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 shrink-0" />
                     <span>Cancellation Request Sent</span>
                   </div>
-                  <span className="text-[10px] uppercase tracking-wider font-extrabold px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
+                  <span className="text-[10px] uppercase tracking-wider font-extrabold px-2 py-0.5 rounded-full bg-warning/20 border border-warning/40">
                     Awaiting Owner Review
                   </span>
                 </div>
@@ -498,10 +498,10 @@ export default function MobileSalesPage() {
 
       {/* Cancellation Request Modal */}
       {cancelModalOpen && selectedSale && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl p-5 max-w-sm w-full space-y-3">
+        <div className="fixed inset-0 z-50 bg-[#09090B]/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl p-5 max-w-sm w-full space-y-3 shadow-floating">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <AlertOctagon className="w-4 h-4 text-amber-500" />
+              <AlertOctagon className="w-4 h-4 text-warning" />
               Request Sale Cancellation
             </h3>
             <p className="text-xs text-muted-foreground">
@@ -557,8 +557,8 @@ export default function MobileSalesPage() {
 
       {/* 30-Minute Edit Modal */}
       {editModalOpen && selectedSale && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl p-5 max-w-sm w-full space-y-3">
+        <div className="fixed inset-0 z-50 bg-[#09090B]/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl p-5 max-w-sm w-full space-y-3 shadow-floating">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Edit3 className="w-4 h-4 text-primary" />
               Edit Sale Information

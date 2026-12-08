@@ -56,14 +56,14 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
     : `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200 font-sans" role="dialog" aria-modal="true" aria-label="Customer Sales Receipt">
-      <div className="bg-card text-foreground rounded-lg max-w-md w-full overflow-hidden shadow-xl border border-border flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090B]/70 backdrop-blur-xs animate-in fade-in duration-200 font-sans" role="dialog" aria-modal="true" aria-label="Customer Sales Receipt">
+      <div className="bg-card text-foreground rounded-2xl max-w-md w-full overflow-hidden shadow-xl border border-border flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-4 bg-muted/30 flex items-center justify-between border-b border-border">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded border border-border p-1 flex items-center justify-center bg-card">
+            <div className="w-7 h-7 rounded-lg border border-border p-1 flex items-center justify-center bg-[#141417]">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-mark-light.png"
                 alt="Logo"
                 width={20}
                 height={20}
@@ -84,12 +84,12 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
         {/* Printable Receipt Body */}
         <div className="p-5 overflow-y-auto space-y-4 bg-card font-mono text-xs text-foreground border-b border-border">
           <div className="text-center space-y-1">
-            <div className="w-28 h-8 mx-auto flex items-center justify-center mb-1 bg-white rounded p-1 border border-border">
+            <div className="w-32 h-9 mx-auto flex items-center justify-center mb-1 bg-white rounded-lg p-1.5 border border-border">
               <Image
-                src="/logo/Avencia black logo.png"
+                src="/logo/avencia-lockup-dark.png"
                 alt="Avencia Perfumes Logo"
-                width={110}
-                height={32}
+                width={120}
+                height={34}
                 className="h-full w-auto object-contain"
               />
             </div>

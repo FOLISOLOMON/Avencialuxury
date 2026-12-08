@@ -68,58 +68,65 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0D0D0D] text-white flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
-      {/* Background Subtle Glows */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-[#09090B] text-white flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+      {/* Subtle Monochrome Spotlight */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-white/5 rounded-full blur-3xl pointer-events-none" />
 
       <div className="w-full max-w-sm sm:max-w-md relative z-10 space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-3">
-          <div className="w-16 h-16 rounded-2xl bg-black border border-amber-500/30 p-2.5 flex items-center justify-center mx-auto shadow-xl shadow-amber-500/5">
+          <div className="w-16 h-16 rounded-2xl bg-[#121215] border border-[#26262B] p-2 flex items-center justify-center mx-auto shadow-floating">
             <Image
-              src="/logo/Avencia gold icon logo.png"
+              src="/logo/avencia-tile-dark.png"
               alt="Avencia"
-              width={48}
-              height={48}
-              className="w-full h-full object-contain"
+              width={52}
+              height={52}
+              className="w-full h-full object-contain rounded-xl"
               priority
             />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white flex items-center justify-center gap-2">
-              Avencia Perfumes
-            </h1>
-            <p className="text-xs text-amber-500/80 font-medium tracking-wider uppercase mt-1">
-              Business & Sales Operating System
+            <div className="flex items-center justify-center">
+              <Image
+                src="/logo/avencia-lockup-light.png"
+                alt="Avencia Perfumes"
+                width={150}
+                height={36}
+                className="h-8 w-auto object-contain"
+                priority
+              />
+            </div>
+            <p className="text-[11px] text-zinc-400 font-medium tracking-wider uppercase mt-1.5">
+              Business &amp; Sales Operating System
             </p>
           </div>
         </div>
 
-        {/* Login Card */}
-        <div className="bg-[#151515] border border-[#262626] rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
+        {/* Obsidian Noir Auth Card */}
+        <div className="bg-[#121215] border border-[#26262B] rounded-2xl p-6 sm:p-8 shadow-floating space-y-5">
           <div className="space-y-1">
             <h2 className="text-lg font-semibold text-white">Sign In</h2>
-            <p className="text-xs text-neutral-400">
+            <p className="text-xs text-zinc-400">
               Enter your credentials to access the Avencia terminal
             </p>
           </div>
 
           {isDeactivated && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
-              <ShieldAlert className="w-4 h-4 flex-shrink-0 text-amber-400" />
+            <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 text-warning text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
+              <ShieldAlert className="w-4 h-4 flex-shrink-0" />
               <span>Your account has been deactivated by the administrator. Contact your manager if you believe this is an error.</span>
             </div>
           )}
 
           {isSessionRevoked && !isDeactivated && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
-              <ShieldAlert className="w-4 h-4 flex-shrink-0 text-amber-400" />
+            <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 text-warning text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
+              <ShieldAlert className="w-4 h-4 flex-shrink-0" />
               <span>Your session has been terminated by the administrator. Please sign in again.</span>
             </div>
           )}
 
           {error && (
-            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
+            <div className="p-3.5 rounded-xl bg-destructive/15 border border-destructive/30 text-red-300 text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
               <span>{error}</span>
             </div>
@@ -127,8 +134,8 @@ function LoginForm() {
 
           <form onSubmit={handleSubmit} className="space-y-4" suppressHydrationWarning>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-neutral-300 flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5 text-amber-500" />
+              <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-zinc-400" />
                 Email Address
               </label>
               <Input
@@ -138,20 +145,20 @@ function LoginForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@avencialuxury.com"
-                className="bg-[#1C1C1C] border-[#2E2E2E] text-white focus:border-amber-500 text-sm h-11"
+                className="bg-[#1A1A1F] border-[#26262B] text-white placeholder:text-zinc-500 focus:border-white text-sm h-11 rounded-xl"
                 suppressHydrationWarning
               />
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-neutral-300 flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5 text-amber-500" />
+                <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-zinc-400" />
                   Password
                 </label>
                 <Link
                   href="/forgot-password"
-                  className="text-xs text-amber-500/80 hover:text-amber-400 transition-colors"
+                  className="text-xs text-zinc-400 hover:text-white transition-colors"
                 >
                   Forgot password?
                 </Link>
@@ -163,7 +170,7 @@ function LoginForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="bg-[#1C1C1C] border-[#2E2E2E] text-white focus:border-amber-500 text-sm h-11"
+                className="bg-[#1A1A1F] border-[#26262B] text-white placeholder:text-zinc-500 focus:border-white text-sm h-11 rounded-xl"
                 suppressHydrationWarning
               />
             </div>
@@ -172,7 +179,7 @@ function LoginForm() {
               type="submit"
               variant="primary"
               size="lg"
-              className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black font-bold h-11 text-sm border-0 shadow-lg shadow-amber-500/20"
+              className="w-full bg-white hover:bg-zinc-200 text-[#09090B] font-bold h-11 text-sm border-0 rounded-full shadow-lg"
               isLoading={loading}
             >
               <span>Authenticate Session</span>
@@ -180,7 +187,7 @@ function LoginForm() {
             </Button>
           </form>
 
-          <div className="pt-3 border-t border-[#262626] flex items-center justify-between text-[11px] text-neutral-500">
+          <div className="pt-3 border-t border-[#26262B] flex items-center justify-between text-[11px] text-zinc-500">
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               Role-Based Access
@@ -190,9 +197,9 @@ function LoginForm() {
         </div>
 
         {/* Footer Note */}
-        <p className="text-center text-[11px] text-neutral-500">
+        <p className="text-center text-[11px] text-zinc-500">
           Workers sign in via invite link sent by the owner.{" "}
-          <Link href="/setup" className="text-neutral-400 hover:text-white underline">
+          <Link href="/setup" className="text-zinc-300 hover:text-white underline">
             Owner setup
           </Link>
         </p>
@@ -203,7 +210,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#0D0D0D] flex items-center justify-center text-amber-500 text-xs">Loading Avencia Terminal...</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#09090B] flex items-center justify-center text-zinc-300 text-xs">Loading Avencia Terminal...</div>}>
       <LoginForm />
     </Suspense>
   );

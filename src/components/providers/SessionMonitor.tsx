@@ -189,23 +189,23 @@ export function SessionMonitor() {
   if (!ejection.active) return null;
 
   return (
-    <div className="fixed inset-0 z-[99999] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
-      <div className="bg-[#141414] border border-amber-500/30 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl shadow-amber-500/10">
-        <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500">
-          <ShieldAlert className="w-7 h-7 text-amber-400 animate-pulse" />
+    <div className="fixed inset-0 z-[99999] bg-[#09090B]/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
+      <div className="bg-[#121215] border border-[#26262B] rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-floating">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-warning/10 border border-warning/30 flex items-center justify-center text-warning">
+          <ShieldAlert className="w-7 h-7 text-warning animate-pulse" />
         </div>
 
         <div className="space-y-1.5">
           <h3 className="text-lg font-bold text-white tracking-tight">
             {ejection.title}
           </h3>
-          <p className="text-xs text-neutral-300 leading-relaxed">
+          <p className="text-xs text-zinc-400 leading-relaxed">
             {ejection.message}
           </p>
         </div>
 
-        <div className="pt-2 flex items-center justify-center gap-2 text-xs font-medium text-amber-400/90">
-          <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+        <div className="pt-2 flex items-center justify-center gap-2 text-xs font-medium text-zinc-300">
+          <Loader2 className="w-4 h-4 animate-spin text-white" />
           <span>Redirecting to sign in...</span>
         </div>
       </div>

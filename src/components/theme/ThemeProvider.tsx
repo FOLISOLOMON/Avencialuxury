@@ -16,11 +16,11 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 const STORAGE_KEY = "avencia_theme";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("system");
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
+  const [theme, setThemeState] = useState<Theme>("dark");
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("dark");
 
   const getSystemTheme = (): ResolvedTheme => {
-    if (typeof window === "undefined") return "light";
+    if (typeof window === "undefined") return "dark";
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   };
 
@@ -39,8 +39,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const savedTheme = (localStorage.getItem(STORAGE_KEY) as Theme) || "system";
-    const validTheme: Theme = ["light", "dark", "system"].includes(savedTheme) ? savedTheme : "system";
+    const savedTheme = (localStorage.getItem(STORAGE_KEY) as Theme) || "dark";
+    const validTheme: Theme = ["light", "dark", "system"].includes(savedTheme) ? savedTheme : "dark";
     setThemeState(validTheme);
     applyTheme(validTheme);
   }, [applyTheme]);

@@ -73,7 +73,7 @@ export function MobileBottomNav() {
                 <div className="relative">
                   <Icon className="w-5 h-5" />
                   {item.hasBadge && (
-                    <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse border border-card" />
+                    <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-warning animate-pulse border border-card" />
                   )}
                 </div>
                 <span className="text-[11px] tracking-tight mt-0.5 leading-none">

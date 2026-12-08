@@ -263,7 +263,7 @@ export function FeedbackHistoryList({
                     <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
                       {/* Rating */}
                       {f.rating !== null && f.rating !== undefined && (
-                        <div className="flex items-center gap-1 text-amber-500 text-xs font-semibold">
+                        <div className="flex items-center gap-1 text-foreground text-xs font-semibold">
                           <Star className="w-3.5 h-3.5 fill-current" />
                           <span>{f.rating}/5</span>
                         </div>

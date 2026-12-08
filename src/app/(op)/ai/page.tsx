@@ -477,15 +477,15 @@ export default function AskAvenciaPage() {
               className={`flex gap-3 ${m.role === "user" ? "justify-end" : "justify-start"}`}
             >
               {m.role === "assistant" && (
-                <div className="w-7 h-7 rounded-md bg-primary/10 text-primary border border-primary/20 flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-7 h-7 rounded-xl bg-primary text-primary-foreground border border-border flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
                   <Bot className="w-3.5 h-3.5" />
                 </div>
               )}
 
               <div
-                className={`max-w-[85%] sm:max-w-[75%] rounded-md p-3 text-xs leading-relaxed ${
+                className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-3.5 text-xs leading-relaxed ${
                   m.role === "user"
-                    ? "bg-primary text-primary-foreground font-semibold"
+                    ? "bg-primary text-primary-foreground font-medium shadow-xs"
                     : m.isError
                     ? "bg-destructive/10 border border-destructive/30 text-destructive"
                     : "bg-muted/40 border border-border text-foreground"

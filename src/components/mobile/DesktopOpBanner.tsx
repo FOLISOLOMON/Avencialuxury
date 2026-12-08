@@ -39,14 +39,14 @@ export function DesktopOpBanner() {
   return (
     <aside
       aria-label="Desktop Platform Switcher"
-      className="w-full bg-[#121622] border-b border-amber-500/30 px-4 py-2.5 text-xs text-white z-40 transition-all shadow-md"
+      className="w-full bg-[#121215] border-b border-[#26262B] px-4 py-2.5 text-xs text-white z-40 transition-all shadow-md"
     >
       <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center flex-shrink-0 text-amber-400">
+          <div className="w-7 h-7 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center flex-shrink-0 text-white">
             <Laptop className="w-4 h-4" />
           </div>
-          <p className="truncate text-neutral-200">
+          <p className="truncate text-zinc-300">
             <span className="font-semibold text-white">Avencia Mobile</span> opened on desktop.
             Switch to the full business dashboard anytime.
           </p>
@@ -55,7 +55,7 @@ export function DesktopOpBanner() {
         <div className="flex items-center gap-2 flex-shrink-0">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#09090B] font-semibold text-xs transition-colors shadow-xs"
           >
             <span>Open Main OP</span>
             <ArrowRight className="w-3.5 h-3.5" />

@@ -49,7 +49,7 @@ export function SideDrawer({ isOpen: controlledIsOpen, onClose: controlledOnClos
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-[#0D0D0D]/70 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-[#09090B]/75 backdrop-blur-sm transition-opacity"
         onClick={handleClose}
       />
 
@@ -58,13 +58,13 @@ export function SideDrawer({ isOpen: controlledIsOpen, onClose: controlledOnClos
         {/* Drawer Header */}
         <div className="p-4 border-b border-border flex items-center justify-between bg-card">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-md bg-[#0D0D0D] border border-border p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <div className="w-8 h-8 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-tile-dark.png"
                 alt="Avencia Logo"
                 width={32}
                 height={32}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain rounded-md"
               />
             </div>
             <div className="min-w-0">
@@ -141,13 +141,13 @@ export function SideDrawer({ isOpen: controlledIsOpen, onClose: controlledOnClos
                 : "bg-muted/40 border-border text-foreground hover:bg-muted"
             }`}
           >
-            <div className="w-6 h-6 rounded-sm bg-[#0D0D0D] border border-border flex items-center justify-center p-0.5 flex-shrink-0">
+            <div className="w-6 h-6 rounded-lg bg-[#141417] border border-border flex items-center justify-center p-0.5 flex-shrink-0">
               <Image
-                src="/logo/Avencia gold icon logo.png"
+                src="/logo/avencia-tile-dark.png"
                 alt="Profile"
                 width={20}
                 height={20}
-                className="w-full h-full object-contain"
+                className="w-full h-full object-contain rounded-sm"
               />
             </div>
             <span className="flex-1 truncate">Profile & Security</span>
