@@ -229,3 +229,16 @@
     scrollbar-width: none;
   }
 }
+
+@media print {
+  aside,
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111114 !important;
+  }
+}

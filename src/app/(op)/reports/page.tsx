@@ -1,35 +1,42 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import {
   Button,
-  IconButton,
   Card,
   MetricCard,
   Badge,
   Money,
   DateRangeBar,
   QuickDateRange,
+  Pagination,
+  usePagination,
 } from "@/components/ui";
-import { MonochromeBarChart, ConcentricRingChart } from "@/components/ui/SvgCharts";
+import {
+  AnimatedTrendChart,
+  AnimatedDonutChart,
+  ProfitabilityWaterfall,
+  type TrendBucket,
+  type DonutSlice,
+} from "@/components/reports/ReportCharts";
+import {
+  exportExecutiveReportPdf,
+  exportExecutiveReportCsv,
+  type ExecutiveReportPayload,
+} from "@/lib/reports/exportReport";
 import {
   BarChart3,
-  Calendar,
-  Printer,
-  ShoppingBag,
-  Package,
-  Layers,
+  Download,
+  FileText,
   Receipt,
   PiggyBank,
   TrendingUp,
   DollarSign,
-  AlertTriangle,
-  ArrowRight,
-  TrendingDown,
-  Boxes,
-  Percent,
   Landmark,
+  RefreshCw,
+  PieChart,
+  LineChart,
 } from "lucide-react";
 import { WeeklyCollectionsSection } from "@/components/reports/WeeklyCollectionsSection";
 
@@ -40,7 +47,7 @@ interface SaleItem {
   revenue: number;
   cost: number;
   profit: number;
-  product: { name: string; sku: string | null };
+  product: { id?: string; name: string; sku: string | null };
 }
 
 interface Sale {
@@ -56,8 +63,11 @@ interface Sale {
 interface Product {
   id: string;
   name: string;
+  sku?: string | null;
   category: string | null;
   remainingStock: number;
+  lowStockThreshold?: number;
+  isLowStock?: boolean;
   sellingPriceNum: number;
   defaultCostPriceNum: number;
   stockCostValue?: number;
@@ -71,42 +81,241 @@ interface Expense {
   expenseDate: string;
 }
 
+interface DateWindow {
+  start: Date;
+  end: Date;
+  prevStart: Date;
+  prevEnd: Date;
+  label: string;
+}
+
+const CHART_PALETTE = [
+  "#71717A",
+  "#10B981",
+  "#A1A1AA",
+  "#F59E0B",
+  "#52525B",
+  "#EF4444",
+];
+
+function startOfDay(d: Date): Date {
+  const c = new Date(d);
+  c.setHours(0, 0, 0, 0);
+  return c;
+}
+
+function endOfDay(d: Date): Date {
+  const c = new Date(d);
+  c.setHours(23, 59, 59, 999);
+  return c;
+}
+
+function fmtShortDate(d: Date): string {
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function getDateWindow(
+  range: QuickDateRange,
+  customStart: string,
+  customEnd: string
+): DateWindow {
+  const now = new Date();
+
+  if (range === "TODAY") {
+    const start = startOfDay(now);
+    const end = endOfDay(now);
+    const prev = new Date(start);
+    prev.setDate(prev.getDate() - 1);
+    return {
+      start,
+      end,
+      prevStart: startOfDay(prev),
+      prevEnd: endOfDay(prev),
+      label: `Today (${fmtShortDate(start)})`,
+    };
+  }
+
+  if (range === "YESTERDAY") {
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    const prev = new Date(y);
+    prev.setDate(prev.getDate() - 1);
+    return {
+      start: startOfDay(y),
+      end: endOfDay(y),
+      prevStart: startOfDay(prev),
+      prevEnd: endOfDay(prev),
+      label: `Yesterday (${fmtShortDate(y)})`,
+    };
+  }
+
+  if (range === "THIS_WEEK") {
+    const day = now.getDay();
+    const diffToMon = (day + 6) % 7;
+    const start = startOfDay(now);
+    start.setDate(start.getDate() - diffToMon);
+    const end = endOfDay(now);
+    const prevStart = new Date(start);
+    prevStart.setDate(prevStart.getDate() - 7);
+    const prevEnd = new Date(start);
+    prevEnd.setMilliseconds(-1);
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `This Week (${fmtShortDate(start)} – ${fmtShortDate(end)})`,
+    };
+  }
+
+  if (range === "LAST_WEEK") {
+    const day = now.getDay();
+    const diffToMon = (day + 6) % 7;
+    const thisMon = startOfDay(now);
+    thisMon.setDate(thisMon.getDate() - diffToMon);
+    const start = new Date(thisMon);
+    start.setDate(start.getDate() - 7);
+    const end = endOfDay(new Date(thisMon.getTime() - 86400000));
+    const prevStart = new Date(start);
+    prevStart.setDate(prevStart.getDate() - 7);
+    const prevEnd = new Date(start.getTime() - 1);
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `Last Week (${fmtShortDate(start)} – ${fmtShortDate(end)})`,
+    };
+  }
+
+  if (range === "LAST_7_DAYS") {
+    const start = startOfDay(now);
+    start.setDate(start.getDate() - 6);
+    const end = endOfDay(now);
+    const prevEnd = new Date(start.getTime() - 1);
+    const prevStart = startOfDay(new Date(start.getTime() - 7 * 86400000));
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `Last 7 Days (${fmtShortDate(start)} – ${fmtShortDate(end)})`,
+    };
+  }
+
+  if (range === "LAST_MONTH") {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    const prevStart = new Date(now.getFullYear(), now.getMonth() - 2, 1, 0, 0, 0, 0);
+    const prevEnd = new Date(now.getFullYear(), now.getMonth() - 1, 0, 23, 59, 59, 999);
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `Last Month (${start.toLocaleDateString("en-US", { month: "long", year: "numeric" })})`,
+    };
+  }
+
+  if (range === "THIS_YEAR") {
+    const start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+    const end = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
+    const prevStart = new Date(now.getFullYear() - 1, 0, 1, 0, 0, 0, 0);
+    const prevEnd = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59, 999);
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `Year ${now.getFullYear()}`,
+    };
+  }
+
+  if (range === "CUSTOM" && customStart && customEnd) {
+    const start = startOfDay(new Date(customStart));
+    const end = endOfDay(new Date(customEnd));
+    const spanMs = Math.max(86400000, end.getTime() - start.getTime() + 1);
+    const prevEnd = new Date(start.getTime() - 1);
+    const prevStart = new Date(start.getTime() - spanMs);
+    return {
+      start,
+      end,
+      prevStart,
+      prevEnd,
+      label: `${fmtShortDate(start)} – ${fmtShortDate(end)}`,
+    };
+  }
+
+  // Default: THIS_MONTH
+  const start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0);
+  const prevEnd = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+  return {
+    start,
+    end,
+    prevStart,
+    prevEnd,
+    label: `This Month (${start.toLocaleDateString("en-US", { month: "long", year: "numeric" })})`,
+  };
+}
+
+function calcTrend(curr: number, prev: number) {
+  if (prev === 0 && curr === 0) return undefined;
+  if (prev === 0) {
+    return {
+      value: "+100%",
+      isPositive: curr > 0 ? true : false,
+      label: "vs prior period",
+    };
+  }
+  const pct = Math.round(((curr - prev) / Math.abs(prev)) * 100);
+  return {
+    value: `${pct > 0 ? "+" : ""}${pct}%`,
+    isPositive: pct > 0 ? true : pct < 0 ? false : null,
+    label: "vs prior period",
+  };
+}
+
 export default function ReportsPage() {
   const [activeTab, setActiveTab] = useState<"overview" | "collections">("overview");
   const [dateRange, setDateRange] = useState<QuickDateRange>("THIS_MONTH");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [chartMode, setChartMode] = useState<"area" | "bars">("area");
+  const [donutTab, setDonutTab] = useState<"payment" | "category" | "expenses">("payment");
 
   const [loading, setLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [sales, setSales] = useState<Sale[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [profitSummary, setProfitSummary] = useState<any>(null);
 
   const fetchReportData = async () => {
     setLoading(true);
     setError(null);
     try {
-      const [salesRes, prodRes, expRes, profitRes] = await Promise.all([
+      const [salesRes, prodRes, expRes] = await Promise.all([
         fetch("/api/sales"),
         fetch("/api/products"),
         fetch("/api/expenses"),
-        fetch("/api/profit"),
       ]);
 
-      const [salesJson, prodJson, expJson, profitJson] = await Promise.all([
+      const [salesJson, prodJson, expJson] = await Promise.all([
         salesRes.json(),
         prodRes.json(),
         expRes.json(),
-        profitRes.json(),
       ]);
 
       if (salesJson.success) setSales(salesJson.data || []);
       if (prodJson.success) setProducts(prodJson.data || []);
       if (expJson.success) setExpenses(expJson.data || []);
-      if (profitJson.success) setProfitSummary(profitJson.data.summary || null);
     } catch (err: any) {
       setError(err.message || "Failed to load report analytics");
     } finally {
@@ -118,113 +327,352 @@ export default function ReportsPage() {
     fetchReportData();
   }, []);
 
-  // Filter sales & expenses by chosen date range
-  const filteredSales = useMemo(() => {
-    const now = new Date();
-    return sales.filter((s) => {
-      const d = new Date(s.saleDate);
-      if (dateRange === "TODAY") {
-        return d.toDateString() === now.toDateString();
-      }
-      if (dateRange === "LAST_7_DAYS") {
-        const past7 = new Date();
-        past7.setDate(now.getDate() - 7);
-        return d >= past7;
-      }
-      if (dateRange === "THIS_MONTH") {
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      }
-      if (dateRange === "CUSTOM" && customStart && customEnd) {
-        const start = new Date(customStart);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(customEnd);
-        end.setHours(23, 59, 59, 999);
-        return d >= start && d <= end;
-      }
-      return true;
-    });
-  }, [sales, dateRange, customStart, customEnd]);
+  const windowRange = useMemo(
+    () => getDateWindow(dateRange, customStart, customEnd),
+    [dateRange, customStart, customEnd]
+  );
 
-  const filteredExpenses = useMemo(() => {
-    const now = new Date();
-    return expenses.filter((e) => {
-      const d = new Date(e.expenseDate);
-      if (dateRange === "TODAY") {
-        return d.toDateString() === now.toDateString();
-      }
-      if (dateRange === "LAST_7_DAYS") {
-        const past7 = new Date();
-        past7.setDate(now.getDate() - 7);
-        return d >= past7;
-      }
-      if (dateRange === "THIS_MONTH") {
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      }
-      if (dateRange === "CUSTOM" && customStart && customEnd) {
-        const start = new Date(customStart);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(customEnd);
-        end.setHours(23, 59, 59, 999);
-        return d >= start && d <= end;
-      }
-      return true;
-    });
-  }, [expenses, dateRange, customStart, customEnd]);
+  // Valid (non-voided) sales in current & previous comparison window
+  const filteredSales = useMemo(
+    () =>
+      sales.filter((s) => {
+        if (s.status === "VOIDED") return false;
+        const d = new Date(s.saleDate);
+        return d >= windowRange.start && d <= windowRange.end;
+      }),
+    [sales, windowRange]
+  );
 
-  // Aggregated Analytics
+  const prevSales = useMemo(
+    () =>
+      sales.filter((s) => {
+        if (s.status === "VOIDED") return false;
+        const d = new Date(s.saleDate);
+        return d >= windowRange.prevStart && d <= windowRange.prevEnd;
+      }),
+    [sales, windowRange]
+  );
+
+  const filteredExpenses = useMemo(
+    () =>
+      expenses.filter((e) => {
+        const d = new Date(e.expenseDate);
+        return d >= windowRange.start && d <= windowRange.end;
+      }),
+    [expenses, windowRange]
+  );
+
+  const prevExpenses = useMemo(
+    () =>
+      expenses.filter((e) => {
+        const d = new Date(e.expenseDate);
+        return d >= windowRange.prevStart && d <= windowRange.prevEnd;
+      }),
+    [expenses, windowRange]
+  );
+
+  // Executive KPIs
   const totalRevenue = useMemo(
-    () => filteredSales.filter((s) => s.status !== "VOIDED").reduce((sum, s) => sum + s.totalAmount, 0),
+    () => filteredSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
     [filteredSales]
   );
   const totalGrossProfit = useMemo(
-    () => filteredSales.filter((s) => s.status !== "VOIDED").reduce((sum, s) => sum + s.grossProfit, 0),
+    () => filteredSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0),
     [filteredSales]
   );
+  const totalCogs = Math.max(0, totalRevenue - totalGrossProfit);
   const totalExpensesAmt = useMemo(
-    () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
+    () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
     [filteredExpenses]
   );
-  const netEstimatedProfit = totalGrossProfit - totalExpensesAmt;
+  const netRealizedProfit = totalGrossProfit - totalExpensesAmt;
 
-  const validSalesCount = filteredSales.filter((s) => s.status !== "VOIDED").length;
-  const avgOrderValue = validSalesCount > 0 ? Math.round(totalRevenue / validSalesCount) : 0;
-  const profitMarginPercent = totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 100) : 0;
+  const validSalesCount = filteredSales.length;
+  const avgOrderValue = validSalesCount > 0 ? totalRevenue / validSalesCount : 0;
+  const profitMarginPercent =
+    totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 100) : 0;
 
-  // Chart Data: 7-day Sales Trend
-  const trendBars = useMemo(() => {
-    const days: { label: string; value: number }[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dStr = d.toDateString();
-      const daySales = sales
-        .filter((s) => s.status !== "VOIDED" && new Date(s.saleDate).toDateString() === dStr)
-        .reduce((sum, s) => sum + s.totalAmount, 0);
+  // Previous period comparison KPIs
+  const prevRevenue = useMemo(
+    () => prevSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
+    [prevSales]
+  );
+  const prevGrossProfit = useMemo(
+    () => prevSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0),
+    [prevSales]
+  );
+  const prevExpensesAmt = useMemo(
+    () => prevExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [prevExpenses]
+  );
+  const prevNetProfit = prevGrossProfit - prevExpensesAmt;
 
-      days.push({
-        label: d.toLocaleDateString(undefined, { weekday: "narrow" }),
-        value: daySales,
+  // Dynamic Chart Buckets matching selected Date Range
+  const trendSeries = useMemo<TrendBucket[]>(() => {
+    if (dateRange === "TODAY" || dateRange === "YESTERDAY") {
+      // 6 intraday 4-hour blocks
+      const labels = ["12am", "4am", "8am", "12pm", "4pm", "8pm"];
+      const buckets: TrendBucket[] = labels.map((lbl, idx) => ({
+        label: lbl,
+        fullLabel: `${lbl} – ${idx === 5 ? "12am" : labels[idx + 1]}`,
+        revenue: 0,
+        profit: 0,
+        orders: 0,
+      }));
+      filteredSales.forEach((s) => {
+        const h = new Date(s.saleDate).getHours();
+        const b = Math.min(5, Math.floor(h / 4));
+        buckets[b].revenue += Number(s.totalAmount || 0);
+        buckets[b].profit += Number(s.grossProfit || 0);
+        buckets[b].orders += 1;
+      });
+      return buckets;
+    }
+
+    if (dateRange === "THIS_YEAR") {
+      const year = windowRange.start.getFullYear();
+      const buckets: TrendBucket[] = Array.from({ length: 12 }, (_, m) => {
+        const ref = new Date(year, m, 1);
+        return {
+          label: ref.toLocaleDateString("en-US", { month: "short" }),
+          fullLabel: ref.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+          revenue: 0,
+          profit: 0,
+          orders: 0,
+        };
+      });
+      filteredSales.forEach((s) => {
+        const m = new Date(s.saleDate).getMonth();
+        buckets[m].revenue += Number(s.totalAmount || 0);
+        buckets[m].profit += Number(s.grossProfit || 0);
+        buckets[m].orders += 1;
+      });
+      return buckets;
+    }
+
+    // Daily buckets across window (or capped weekly buckets if custom range > 45 days)
+    const spanDays = Math.max(
+      1,
+      Math.ceil((windowRange.end.getTime() - windowRange.start.getTime() + 1) / 86400000)
+    );
+
+    if (spanDays > 45) {
+      const weeks = Math.min(16, Math.ceil(spanDays / 7));
+      const buckets: TrendBucket[] = Array.from({ length: weeks }, (_, wIdx) => {
+        const wStart = new Date(windowRange.start.getTime() + wIdx * 7 * 86400000);
+        return {
+          label: wStart.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+          fullLabel: `Week of ${fmtShortDate(wStart)}`,
+          revenue: 0,
+          profit: 0,
+          orders: 0,
+        };
+      });
+      filteredSales.forEach((s) => {
+        const diffDays = Math.floor(
+          (new Date(s.saleDate).getTime() - windowRange.start.getTime()) / 86400000
+        );
+        const idx = Math.min(weeks - 1, Math.max(0, Math.floor(diffDays / 7)));
+        buckets[idx].revenue += Number(s.totalAmount || 0);
+        buckets[idx].profit += Number(s.grossProfit || 0);
+        buckets[idx].orders += 1;
+      });
+      return buckets;
+    }
+
+    const buckets: TrendBucket[] = [];
+    const lookup = new Map<string, number>();
+    for (let i = 0; i < spanDays; i++) {
+      const d = new Date(windowRange.start);
+      d.setDate(d.getDate() + i);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      lookup.set(key, i);
+      buckets.push({
+        label:
+          spanDays <= 7
+            ? d.toLocaleDateString("en-US", { weekday: "short" })
+            : String(d.getDate()),
+        fullLabel: d.toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        }),
+        revenue: 0,
+        profit: 0,
+        orders: 0,
       });
     }
-    return days;
-  }, [sales]);
 
-  // Donut Chart: Expense Breakdown by Category
-  const expenseDonutSlices = useMemo(() => {
-    const map: Record<string, number> = {};
-    filteredExpenses.forEach((e) => {
-      map[e.category] = (map[e.category] || 0) + Number(e.amount);
+    filteredSales.forEach((s) => {
+      const d = new Date(s.saleDate);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      const idx = lookup.get(key);
+      if (idx !== undefined) {
+        buckets[idx].revenue += Number(s.totalAmount || 0);
+        buckets[idx].profit += Number(s.grossProfit || 0);
+        buckets[idx].orders += 1;
+      }
     });
 
-    const colors = ["#C9A227", "#3B82F6", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B"];
-    return Object.entries(map).map(([label, value], i) => ({
-      label,
-      value,
-      color: colors[i % colors.length],
+    return buckets;
+  }, [dateRange, windowRange, filteredSales]);
+
+  // Payment Method Breakdown
+  const paymentBreakdown = useMemo(() => {
+    const map: Record<string, { count: number; amount: number }> = {};
+    filteredSales.forEach((s) => {
+      const method = (s.paymentMethod || "OTHER").replace(/_/g, " ");
+      if (!map[method]) map[method] = { count: 0, amount: 0 };
+      map[method].count += 1;
+      map[method].amount += Number(s.totalAmount || 0);
+    });
+    const entries = Object.entries(map).sort((a, b) => b[1].amount - a[1].amount);
+    const total = entries.reduce((sum, [, v]) => sum + v.amount, 0) || 1;
+    return entries.map(([method, v]) => ({
+      method,
+      count: v.count,
+      amount: v.amount,
+      sharePercent: Math.round((v.amount / total) * 100),
+    }));
+  }, [filteredSales]);
+
+  // Product Category Lookup Map
+  const productLookup = useMemo(() => {
+    const byId = new Map<string, Product>();
+    const byName = new Map<string, Product>();
+    products.forEach((p) => {
+      byId.set(p.id, p);
+      byName.set(p.name.toLowerCase(), p);
+    });
+    return { byId, byName };
+  }, [products]);
+
+  // Category Share Breakdown
+  const categoryBreakdown = useMemo(() => {
+    const map: Record<string, { count: number; amount: number }> = {};
+    filteredSales.forEach((s) => {
+      (s.saleItems || []).forEach((item) => {
+        const match =
+          (item.product?.id ? productLookup.byId.get(item.product.id) : undefined) ??
+          (item.product?.name ? productLookup.byName.get(item.product.name.toLowerCase()) : undefined);
+        const category = match?.category || "Perfumes";
+        if (!map[category]) map[category] = { count: 0, amount: 0 };
+        map[category].count += Number(item.quantity || 0);
+        map[category].amount += Number(item.revenue || 0);
+      });
+    });
+    return Object.entries(map)
+      .sort((a, b) => b[1].amount - a[1].amount)
+      .map(([category, v]) => ({ category, ...v }));
+  }, [filteredSales, productLookup]);
+
+  // Expense Category Breakdown
+  const expenseCategories = useMemo(() => {
+    const map: Record<string, { count: number; amount: number }> = {};
+    filteredExpenses.forEach((e) => {
+      const cat = e.category || "OTHER";
+      if (!map[cat]) map[cat] = { count: 0, amount: 0 };
+      map[cat].count += 1;
+      map[cat].amount += Number(e.amount || 0);
+    });
+    const entries = Object.entries(map).sort((a, b) => b[1].amount - a[1].amount);
+    const total = entries.reduce((sum, [, v]) => sum + v.amount, 0) || 1;
+    return entries.map(([category, v]) => ({
+      category,
+      count: v.count,
+      amount: v.amount,
+      sharePercent: Math.round((v.amount / total) * 100),
     }));
   }, [filteredExpenses]);
 
-  // Inventory Metrics (Grounded in actual active batch costs)
+  // Active Donut Slices
+  const activeDonutData = useMemo<{
+    slices: DonutSlice[];
+    centerLabel: string;
+    emptyMessage: string;
+  }>(() => {
+    if (donutTab === "payment") {
+      return {
+        slices: paymentBreakdown.map((p, idx) => ({
+          label: p.method,
+          value: p.amount,
+          count: p.count,
+          color: CHART_PALETTE[idx % CHART_PALETTE.length],
+        })),
+        centerLabel: "Payments",
+        emptyMessage: "No sales payments recorded in this period",
+      };
+    }
+    if (donutTab === "category") {
+      return {
+        slices: categoryBreakdown.map((c, idx) => ({
+          label: c.category,
+          value: c.amount,
+          count: c.count,
+          color: CHART_PALETTE[idx % CHART_PALETTE.length],
+        })),
+        centerLabel: "Categories",
+        emptyMessage: "No category sales data in this period",
+      };
+    }
+    return {
+      slices: expenseCategories.map((e, idx) => ({
+        label: e.category,
+        value: e.amount,
+        count: e.count,
+        color: CHART_PALETTE[idx % CHART_PALETTE.length],
+      })),
+      centerLabel: "Expenses",
+      emptyMessage: "No operating expenses recorded for this period",
+    };
+  }, [donutTab, paymentBreakdown, categoryBreakdown, expenseCategories]);
+
+  // Top-Selling Products Leaderboard
+  const topProducts = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        name: string;
+        sku: string;
+        unitsSold: number;
+        revenue: number;
+        cost: number;
+        profit: number;
+      }
+    > = {};
+
+    filteredSales.forEach((s) => {
+      (s.saleItems || []).forEach((item) => {
+        const key = item.product?.name || item.id;
+        if (!map[key]) {
+          map[key] = {
+            name: item.product?.name || "Perfume",
+            sku: item.product?.sku || "-",
+            unitsSold: 0,
+            revenue: 0,
+            cost: 0,
+            profit: 0,
+          };
+        }
+        map[key].unitsSold += Number(item.quantity || 0);
+        map[key].revenue += Number(item.revenue || 0);
+        map[key].cost += Number(item.cost || 0);
+        map[key].profit += Number(item.profit || 0);
+      });
+    });
+
+    return Object.values(map)
+      .sort((a, b) => b.revenue - a.revenue)
+      .map((p) => ({
+        ...p,
+        marginPercent: p.revenue > 0 ? Math.round((p.profit / p.revenue) * 100) : 0,
+      }));
+  }, [filteredSales]);
+
+  // Unconditional pagination hook for Top Products table
+  const topProductsPg = usePagination(topProducts, 8);
+
+  // Inventory Valuation & Stock Health
   const totalStockUnits = useMemo(
     () => products.reduce((sum, p) => sum + (p.remainingStock || 0), 0),
     [products]
@@ -242,43 +690,177 @@ export default function ReportsPage() {
     [products]
   );
   const totalStockPotentialRetail = useMemo(
-    () => products.reduce((sum, p) => sum + (p.remainingStock || 0) * (p.sellingPriceNum || 0), 0),
+    () =>
+      products.reduce(
+        (sum, p) => sum + (p.remainingStock || 0) * (p.sellingPriceNum || 0),
+        0
+      ),
     [products]
   );
+  const unrealizedMarginPotential = Math.max(
+    0,
+    totalStockPotentialRetail - totalStockCostValuation
+  );
+
+  const stockHealth = useMemo(() => {
+    let outOfStock = 0;
+    let lowStock = 0;
+    let healthy = 0;
+    const watchlist: Array<{
+      name: string;
+      category: string;
+      remainingStock: number;
+      costValue: number;
+    }> = [];
+
+    products.forEach((p) => {
+      const stock = p.remainingStock || 0;
+      const threshold = p.lowStockThreshold ?? 3;
+      if (stock <= 0) {
+        outOfStock += 1;
+        watchlist.push({
+          name: p.name,
+          category: p.category || "Perfumes",
+          remainingStock: stock,
+          costValue: 0,
+        });
+      } else if (p.isLowStock || stock <= threshold) {
+        lowStock += 1;
+        watchlist.push({
+          name: p.name,
+          category: p.category || "Perfumes",
+          remainingStock: stock,
+          costValue:
+            p.stockCostValue !== undefined
+              ? Number(p.stockCostValue)
+              : stock * (p.defaultCostPriceNum || 0),
+        });
+      } else {
+        healthy += 1;
+      }
+    });
+
+    const total = Math.max(1, products.length);
+    return {
+      outOfStock,
+      lowStock,
+      healthy,
+      healthyPct: Math.round((healthy / total) * 100),
+      lowPct: Math.round((lowStock / total) * 100),
+      outPct: Math.round((outOfStock / total) * 100),
+      watchlist: watchlist.sort((a, b) => a.remainingStock - b.remainingStock),
+    };
+  }, [products]);
+
+  const buildReportPayload = (): ExecutiveReportPayload => ({
+    periodLabel: windowRange.label,
+    generatedAt: new Date(),
+    currency: "GHS",
+    summary: {
+      totalRevenue,
+      totalCogs,
+      totalGrossProfit,
+      grossMarginPercent: profitMarginPercent,
+      totalExpenses: totalExpensesAmt,
+      netProfit: netRealizedProfit,
+      validSalesCount,
+      avgOrderValue,
+    },
+    paymentBreakdown,
+    topProducts,
+    expenseCategories,
+    expenseItems: filteredExpenses.map((e) => ({
+      date: fmtShortDate(new Date(e.expenseDate)),
+      category: e.category || "OTHER",
+      description: e.description || "-",
+      amount: Number(e.amount || 0),
+    })),
+    inventory: {
+      totalUnits: totalStockUnits,
+      skuCount: products.length,
+      costValuation: totalStockCostValuation,
+      retailValue: totalStockPotentialRetail,
+      unrealizedMargin: unrealizedMarginPotential,
+      lowStockCount: stockHealth.lowStock,
+      outOfStockCount: stockHealth.outOfStock,
+      watchlist: stockHealth.watchlist,
+    },
+  });
+
+  const handleExportPdf = () => {
+    setExportingPdf(true);
+    try {
+      exportExecutiveReportPdf(buildReportPayload());
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    exportExecutiveReportCsv(buildReportPayload());
+  };
 
   return (
     <div className="space-y-6 pb-24 md:pb-8">
-      {/* Header & Print Action */}
+      {/* Header & Real Data Export Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Executive Financial & Sales Reports
+            Executive Financial &amp; Sales Reports
           </h1>
           <p className="text-sm text-muted-foreground">
-            Period turnover, FIFO profitability, overhead ratio & stock valuation
+            Interactive period analytics, FIFO profitability &amp; structured financial exports
           </p>
         </div>
 
-        <Button
-          onClick={() => window.print()}
-          variant="outline"
-          size="md"
-          className="gap-2 font-bold self-start sm:self-auto"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Print / Export PDF</span>
-        </Button>
+        <div className="flex items-center gap-2 flex-wrap no-print">
+          <Button
+            onClick={fetchReportData}
+            variant="ghost"
+            size="icon"
+            disabled={loading}
+            aria-label="Refresh analytics"
+            title="Refresh report data"
+          >
+            <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
+          </Button>
+          <Button
+            onClick={handleExportCsv}
+            variant="outline"
+            size="md"
+            disabled={loading}
+            leftIcon={<Download className="w-4 h-4" />}
+          >
+            Export CSV
+          </Button>
+          <Button
+            onClick={handleExportPdf}
+            variant="primary"
+            size="md"
+            disabled={loading}
+            isLoading={exportingPdf}
+            leftIcon={<FileText className="w-4 h-4" />}
+          >
+            Export PDF
+          </Button>
+        </div>
       </div>
 
+      {error && (
+        <Card className="p-4 border-destructive/40 bg-destructive/10 text-destructive text-xs font-medium">
+          {error}
+        </Card>
+      )}
+
       {/* Report Section Tabs */}
-      <div className="flex items-center gap-2 border-b border-border pb-2">
+      <div className="flex items-center gap-2 border-b border-border pb-2 no-print">
         <button
           type="button"
           onClick={() => setActiveTab("overview")}
-          className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
             activeTab === "overview"
-              ? "bg-primary text-primary-foreground shadow-xs font-bold"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              ? "bg-primary text-primary-foreground shadow-subtle"
+              : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
           }`}
         >
           <BarChart3 className="w-3.5 h-3.5" />
@@ -288,14 +870,14 @@ export default function ReportsPage() {
         <button
           type="button"
           onClick={() => setActiveTab("collections")}
-          className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
             activeTab === "collections"
-              ? "bg-primary text-primary-foreground shadow-xs font-bold"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              ? "bg-primary text-primary-foreground shadow-subtle"
+              : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
           }`}
         >
           <Landmark className="w-3.5 h-3.5" />
-          Weekly Collections & Bank Deposits
+          Weekly Collections &amp; Bank Deposits
         </button>
       </div>
 
@@ -304,131 +886,353 @@ export default function ReportsPage() {
       ) : (
         <>
           {/* Date Range Selector Bar */}
-          <Card className="p-3">
-        <DateRangeBar
-          value={dateRange}
-          onChange={setDateRange}
-          startDate={customStart}
-          endDate={customEnd}
-          onCustomDateChange={(start: string, end: string) => {
-            setCustomStart(start);
-            setCustomEnd(end);
-          }}
-        />
-      </Card>
+          <Card className="p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 no-print">
+            <DateRangeBar
+              value={dateRange}
+              onChange={setDateRange}
+              startDate={customStart}
+              endDate={customEnd}
+              onCustomDateChange={(start: string, end: string) => {
+                setCustomStart(start);
+                setCustomEnd(end);
+              }}
+            />
+            <span className="text-xs text-muted-foreground font-medium px-2 whitespace-nowrap">
+              {windowRange.label}
+            </span>
+          </Card>
 
-      {/* Period Executive Financial Ledger Bento */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          variant="hero"
-          label="Turnover (Revenue)"
-          value={formatCurrency(totalRevenue)}
-          description={`${validSalesCount} completed orders`}
-          icon={DollarSign}
-          sparkline={[22, 34, 29, 46, 52, 68]}
-        />
-        <MetricCard
-          variant="emerald"
-          label="Gross Profit"
-          value={formatCurrency(totalGrossProfit)}
-          description={`${profitMarginPercent}% gross margin`}
-          icon={TrendingUp}
-          sparkline={[18, 28, 25, 40, 48, 56]}
-        />
-        <MetricCard
-          variant="rose"
-          label="Operating Expenses"
-          value={formatCurrency(totalExpensesAmt)}
-          description={`${filteredExpenses.length} expense vouchers`}
-          icon={Receipt}
-        />
-        <MetricCard
-          label="Net Realized Profit"
-          value={formatCurrency(netEstimatedProfit)}
-          description="Gross profit minus overhead"
-          icon={PiggyBank}
-          sparkline={[12, 22, 19, 34, 41, 49]}
-        />
-      </div>
-
-      {/* Charts Section: 7-Day Trend + Expense Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: 7-Day Revenue Trend */}
-        <Card className="lg:col-span-7 p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-border">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">7-Day Sales Trend</h3>
-              <p className="text-xs text-muted-foreground">Daily turnover pattern</p>
-            </div>
-            <Badge variant="outline">Last 7 Days</Badge>
+          {/* Period Executive Financial Ledger Bento */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              variant="hero"
+              label="Turnover (Revenue)"
+              value={formatCurrency(totalRevenue)}
+              trend={calcTrend(totalRevenue, prevRevenue)}
+              description={`${validSalesCount} completed orders · Avg ${formatCurrency(avgOrderValue)}`}
+              icon={DollarSign}
+            />
+            <MetricCard
+              variant="emerald"
+              label="Gross Profit"
+              value={formatCurrency(totalGrossProfit)}
+              trend={calcTrend(totalGrossProfit, prevGrossProfit)}
+              description={`${profitMarginPercent}% gross margin`}
+              icon={TrendingUp}
+            />
+            <MetricCard
+              variant="rose"
+              label="Operating Expenses"
+              value={formatCurrency(totalExpensesAmt)}
+              trend={calcTrend(totalExpensesAmt, prevExpensesAmt)}
+              description={`${filteredExpenses.length} expense vouchers`}
+              icon={Receipt}
+            />
+            <MetricCard
+              label="Net Realized Profit"
+              value={formatCurrency(netRealizedProfit)}
+              trend={calcTrend(netRealizedProfit, prevNetProfit)}
+              description="Gross profit minus overhead"
+              icon={PiggyBank}
+            />
           </div>
 
-          <div className="py-2">
-            <MonochromeBarChart data={trendBars} height={180} />
-          </div>
-        </Card>
+          {/* Interactive Animated Charts Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Animated Revenue vs Gross Profit Trend */}
+            <Card className="lg:col-span-7 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Turnover vs. Gross Profit Trend
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {windowRange.label}
+                  </p>
+                </div>
 
-        {/* Right: Concentric Expense Breakdown */}
-        <Card className="lg:col-span-5 p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-border">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Expense Distribution</h3>
-              <p className="text-xs text-muted-foreground">Category share</p>
-            </div>
-            <Badge variant="outline">
-              <Money amount={totalExpensesAmt} />
-            </Badge>
-          </div>
+                {/* Area | Bars Switcher */}
+                <div className="inline-flex items-center p-1 rounded-full bg-secondary border border-border">
+                  <button
+                    type="button"
+                    onClick={() => setChartMode("area")}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-colors",
+                      chartMode === "area"
+                        ? "bg-card text-foreground shadow-subtle"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <LineChart className="w-3.5 h-3.5" />
+                    <span>Area</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMode("bars")}
+                    className={cn(
+                      "px-3 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1 transition-colors",
+                      chartMode === "bars"
+                        ? "bg-card text-foreground shadow-subtle"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    <span>Bars</span>
+                  </button>
+                </div>
+              </div>
 
-          {expenseDonutSlices.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">
-              <p className="text-xs">No expenses recorded for this period</p>
-            </div>
-          ) : (
-            <div className="py-2">
-              <ConcentricRingChart
-                data={expenseDonutSlices}
-                centerValue={formatCurrency(totalExpensesAmt)}
-                centerLabel="Expenses"
-                size={164}
+              <AnimatedTrendChart data={trendSeries} mode={chartMode} height={235} />
+            </Card>
+
+            {/* Right: Interactive Animated Pie / Donut Breakdown */}
+            <Card className="lg:col-span-5 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+                <div className="flex items-center gap-2">
+                  <PieChart className="w-4 h-4 text-muted-foreground" />
+                  <div>
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Distribution Mix
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      Hover slice to inspect share
+                    </p>
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center p-0.5 rounded-full bg-secondary border border-border">
+                  {(
+                    [
+                      { id: "payment", label: "Payments" },
+                      { id: "category", label: "Categories" },
+                      { id: "expenses", label: "Expenses" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDonutTab(t.id)}
+                      className={cn(
+                        "px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors",
+                        donutTab === t.id
+                          ? "bg-card text-foreground shadow-subtle"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <AnimatedDonutChart
+                slices={activeDonutData.slices}
+                centerLabel={activeDonutData.centerLabel}
+                emptyMessage={activeDonutData.emptyMessage}
+                size={180}
               />
-            </div>
-          )}
-        </Card>
-      </div>
+            </Card>
+          </div>
 
-      {/* Inventory Health & Valuation Table */}
-      <Card className="p-5 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-border">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Asset Valuation & Stock Health</h3>
-            <p className="text-xs text-muted-foreground">
-              {totalStockUnits} bottles across {products.length} perfume lines
-            </p>
-          </div>
-        </div>
+          {/* Profitability Waterfall + Top Selling Fragrances Leaderboard */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Profitability Waterfall */}
+            <Card className="lg:col-span-5 p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Margin &amp; Cost Waterfall
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Turnover to net profit conversion
+                  </p>
+                </div>
+                <Badge variant="outline">{profitMarginPercent}% Gross Margin</Badge>
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-md border border-border bg-muted/20">
-          <div className="p-4">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Total Physical Units</div>
-            <div className="text-lg font-bold text-foreground mt-1 tabular-nums">
-              {totalStockUnits} bottles
-            </div>
+              <ProfitabilityWaterfall
+                revenue={totalRevenue}
+                cogs={totalCogs}
+                grossProfit={totalGrossProfit}
+                expenses={totalExpensesAmt}
+                netProfit={netRealizedProfit}
+              />
+            </Card>
+
+            {/* Top-Selling Fragrances Leaderboard (Paginated) */}
+            <Card className="lg:col-span-7 p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Top-Selling Fragrances
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Ranked by period revenue &amp; FIFO profit contribution
+                  </p>
+                </div>
+                <Badge variant="outline">{topProducts.length} SKUs sold</Badge>
+              </div>
+
+              {topProducts.length === 0 ? (
+                <div className="py-12 text-center text-xs text-muted-foreground">
+                  No product sales recorded for {windowRange.label}.
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-left text-muted-foreground">
+                          <th className="py-2 pr-3 font-medium">Product</th>
+                          <th className="py-2 px-2 text-right font-medium">Units</th>
+                          <th className="py-2 px-2 text-right font-medium">Revenue</th>
+                          <th className="py-2 px-2 text-right font-medium hidden sm:table-cell">Profit</th>
+                          <th className="py-2 pl-2 text-right font-medium">Margin</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/70">
+                        {topProductsPg.paginatedItems.map((item, idx) => {
+                          const rank = (topProductsPg.page - 1) * topProductsPg.pageSize + idx + 1;
+                          const revShare =
+                            totalRevenue > 0
+                              ? Math.min(100, Math.round((item.revenue / totalRevenue) * 100))
+                              : 0;
+
+                          return (
+                            <tr key={`${item.name}-${rank}`} className="hover:bg-secondary/35 transition-colors">
+                              <td className="py-2.5 pr-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="text-[11px] font-mono text-muted-foreground w-5 shrink-0 tabular-nums">
+                                    #{String(rank).padStart(2, "0")}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-foreground truncate max-w-[190px] sm:max-w-[240px]">
+                                      {item.name}
+                                    </div>
+                                    <div className="w-24 h-1 rounded-full bg-secondary overflow-hidden mt-1">
+                                      <div
+                                        className="h-full rounded-full bg-foreground transition-all duration-500"
+                                        style={{ width: `${Math.max(4, revShare)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2 text-right tabular-nums font-medium text-foreground">
+                                {item.unitsSold}
+                              </td>
+                              <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-foreground">
+                                {formatCurrency(item.revenue)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right tabular-nums font-semibold text-emerald-500 hidden sm:table-cell">
+                                {formatCurrency(item.profit)}
+                              </td>
+                              <td className="py-2.5 pl-2 text-right tabular-nums">
+                                <span className="inline-block px-2 py-0.5 rounded-full bg-secondary border border-border/70 text-[11px] font-semibold text-foreground">
+                                  {item.marginPercent}%
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    page={topProductsPg.page}
+                    pageSize={topProductsPg.pageSize}
+                    totalItems={topProductsPg.totalItems}
+                    onPageChange={topProductsPg.setPage}
+                    pageSizeOptions={[8, 16, 30]}
+                    itemLabel="products"
+                    className="pt-3 mt-2"
+                  />
+                </>
+              )}
+            </Card>
           </div>
-          <div className="p-4">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Cost Valuation</div>
-            <div className="text-lg font-bold text-primary mt-1">
-              <Money amount={totalStockCostValuation} />
+
+          {/* Inventory Health & Asset Valuation */}
+          <Card className="p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Asset Valuation &amp; Stock Health
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {totalStockUnits} bottles across {products.length} perfume lines
+                </p>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <span>Healthy: {stockHealth.healthy}</span>
+                <span>·</span>
+                <span className="text-warning font-medium">Low: {stockHealth.lowStock}</span>
+                <span>·</span>
+                <span className="text-destructive font-medium">Out: {stockHealth.outOfStock}</span>
+              </div>
             </div>
-          </div>
-          <div className="p-4">
-            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Potential Retail Value</div>
-            <div className="text-lg font-bold text-foreground mt-1">
-              <Money amount={totalStockPotentialRetail} />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-2xl border border-border bg-secondary/30">
+              <div className="p-4">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Total Physical Units
+                </div>
+                <div className="text-lg font-semibold text-foreground mt-1 tabular-nums">
+                  {totalStockUnits} bottles
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  FIFO Cost Valuation
+                </div>
+                <div className="text-lg font-semibold text-foreground mt-1">
+                  <Money amount={totalStockCostValuation} />
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Potential Retail Value
+                </div>
+                <div className="text-lg font-semibold text-foreground mt-1">
+                  <Money amount={totalStockPotentialRetail} />
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  Unrealized Margin
+                </div>
+                <div className="text-lg font-semibold text-emerald-500 mt-1 tabular-nums">
+                  {formatCurrency(unrealizedMarginPotential)}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      </Card>
+
+            {/* Stacked Animated Stock Health Progress Bar */}
+            {products.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>Catalog Stock Health Ratio</span>
+                  <span className="font-medium text-foreground tabular-nums">
+                    {stockHealth.healthyPct}% Healthy
+                  </span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-secondary overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-700"
+                    style={{ width: `${stockHealth.healthyPct}%` }}
+                  />
+                  <div
+                    className="h-full bg-warning transition-all duration-700"
+                    style={{ width: `${stockHealth.lowPct}%` }}
+                  />
+                  <div
+                    className="h-full bg-destructive transition-all duration-700"
+                    style={{ width: `${stockHealth.outPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </Card>
         </>
       )}
     </div>
