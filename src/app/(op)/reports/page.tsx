@@ -952,6 +952,8 @@ export default function ReportsPage() {
     exportExecutiveReportCsv(buildReportPayload());
   };
 
+  const animKey = `${dateRange}-${selectedBatchId}-${customStart}-${customEnd}`;
+
   return (
     <div className="space-y-6 pb-24 md:pb-8">
       {/* Header & Real Data Export Actions */}
@@ -1084,43 +1086,51 @@ export default function ReportsPage() {
 
           {/* Period Executive Financial Ledger Bento */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <MetricCard
-              variant="hero"
-              label="Turnover (Revenue)"
-              value={formatCurrency(totalRevenue)}
-              trend={calcTrend(totalRevenue, prevRevenue)}
-              description={`${validSalesCount} completed orders · Avg ${formatCurrency(avgOrderValue)}`}
-              icon={DollarSign}
-            />
-            <MetricCard
-              variant="emerald"
-              label="Gross Profit"
-              value={formatCurrency(totalGrossProfit)}
-              trend={calcTrend(totalGrossProfit, prevGrossProfit)}
-              description={`${profitMarginPercent}% gross margin`}
-              icon={TrendingUp}
-            />
-            <MetricCard
-              variant="rose"
-              label="Operating Expenses"
-              value={formatCurrency(totalExpensesAmt)}
-              trend={calcTrend(totalExpensesAmt, prevExpensesAmt)}
-              description={`${filteredExpenses.length} expense vouchers`}
-              icon={Receipt}
-            />
-            <MetricCard
-              label="Net Realized Profit"
-              value={formatCurrency(netRealizedProfit)}
-              trend={calcTrend(netRealizedProfit, prevNetProfit)}
-              description="Gross profit minus overhead"
-              icon={PiggyBank}
-            />
+            <div className="animate-fade-up" style={{ animationDelay: "0ms" }}>
+              <MetricCard
+                variant="hero"
+                label="Turnover (Revenue)"
+                value={formatCurrency(totalRevenue)}
+                trend={calcTrend(totalRevenue, prevRevenue)}
+                description={`${validSalesCount} completed orders · Avg ${formatCurrency(avgOrderValue)}`}
+                icon={DollarSign}
+              />
+            </div>
+            <div className="animate-fade-up" style={{ animationDelay: "90ms" }}>
+              <MetricCard
+                variant="emerald"
+                label="Gross Profit"
+                value={formatCurrency(totalGrossProfit)}
+                trend={calcTrend(totalGrossProfit, prevGrossProfit)}
+                description={`${profitMarginPercent}% gross margin`}
+                icon={TrendingUp}
+              />
+            </div>
+            <div className="animate-fade-up" style={{ animationDelay: "180ms" }}>
+              <MetricCard
+                variant="rose"
+                label="Operating Expenses"
+                value={formatCurrency(totalExpensesAmt)}
+                trend={calcTrend(totalExpensesAmt, prevExpensesAmt)}
+                description={`${filteredExpenses.length} expense vouchers`}
+                icon={Receipt}
+              />
+            </div>
+            <div className="animate-fade-up" style={{ animationDelay: "270ms" }}>
+              <MetricCard
+                label="Net Realized Profit"
+                value={formatCurrency(netRealizedProfit)}
+                trend={calcTrend(netRealizedProfit, prevNetProfit)}
+                description="Gross profit minus overhead"
+                icon={PiggyBank}
+              />
+            </div>
           </div>
 
           {/* Interactive Animated Charts Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left: Animated Revenue vs Gross Profit Trend */}
-            <Card className="lg:col-span-7 p-5 space-y-4">
+            <Card className="lg:col-span-7 p-5 space-y-4 animate-fade-up" style={{ animationDelay: "180ms" }}>
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
@@ -1162,11 +1172,16 @@ export default function ReportsPage() {
                 </div>
               </div>
 
-              <AnimatedTrendChart data={trendSeries} mode={chartMode} height={235} />
+              <AnimatedTrendChart
+                data={trendSeries}
+                mode={chartMode}
+                height={235}
+                animKey={`${animKey}-${chartMode}`}
+              />
             </Card>
 
             {/* Right: Interactive Animated Pie / Donut Breakdown */}
-            <Card className="lg:col-span-5 p-5 space-y-4">
+            <Card className="lg:col-span-5 p-5 space-y-4 animate-fade-up" style={{ animationDelay: "280ms" }}>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                 <div className="flex items-center gap-2">
                   <PieChart className="w-4 h-4 text-muted-foreground" />
@@ -1210,6 +1225,7 @@ export default function ReportsPage() {
                 centerLabel={activeDonutData.centerLabel}
                 emptyMessage={activeDonutData.emptyMessage}
                 size={180}
+                animKey={`${animKey}-${donutTab}`}
               />
             </Card>
           </div>
@@ -1217,7 +1233,7 @@ export default function ReportsPage() {
           {/* Profitability Waterfall + Top Selling Fragrances Leaderboard */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Profitability Waterfall */}
-            <Card className="lg:col-span-5 p-5 space-y-4">
+            <Card className="lg:col-span-5 p-5 space-y-4 animate-fade-up" style={{ animationDelay: "340ms" }}>
               <div className="flex items-center justify-between pb-3 border-b border-border">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
@@ -1236,11 +1252,12 @@ export default function ReportsPage() {
                 grossProfit={totalGrossProfit}
                 expenses={totalExpensesAmt}
                 netProfit={netRealizedProfit}
+                animKey={animKey}
               />
             </Card>
 
             {/* Top-Selling Fragrances Leaderboard (Paginated) */}
-            <Card className="lg:col-span-7 p-5 space-y-4">
+            <Card className="lg:col-span-7 p-5 space-y-4 animate-fade-up" style={{ animationDelay: "420ms" }}>
               <div className="flex items-center justify-between pb-3 border-b border-border">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
@@ -1291,8 +1308,12 @@ export default function ReportsPage() {
                                     </div>
                                     <div className="w-24 h-1 rounded-full bg-secondary overflow-hidden mt-1">
                                       <div
-                                        className="h-full rounded-full bg-foreground transition-all duration-500"
-                                        style={{ width: `${Math.max(4, revShare)}%` }}
+                                        key={`${animKey}-rev-${rank}`}
+                                        className="h-full rounded-full bg-foreground animate-bar-grow-x"
+                                        style={{
+                                          width: `${Math.max(4, revShare)}%`,
+                                          animationDelay: `${120 + idx * 60}ms`,
+                                        }}
                                       />
                                     </div>
                                   </div>
@@ -1334,7 +1355,7 @@ export default function ReportsPage() {
 
           {/* Batch-by-Batch Performance Comparison (Visible in All Batches Scope) */}
           {selectedBatchId === "ALL" && batchComparison.length > 0 && (
-            <Card className="p-5 space-y-4">
+            <Card className="p-5 space-y-4 animate-fade-up" style={{ animationDelay: "460ms" }}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
@@ -1384,8 +1405,12 @@ export default function ReportsPage() {
                             </div>
                             <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
                               <div
-                                className="h-full rounded-full bg-foreground transition-all duration-500"
-                                style={{ width: `${b.sellThroughPct}%` }}
+                                key={`${animKey}-sell-${b.id}`}
+                                className="h-full rounded-full bg-foreground animate-bar-grow-x"
+                                style={{
+                                  width: `${b.sellThroughPct}%`,
+                                  animationDelay: "180ms",
+                                }}
                               />
                             </div>
                           </div>
@@ -1501,16 +1526,19 @@ export default function ReportsPage() {
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-secondary overflow-hidden flex">
                   <div
-                    className="h-full bg-emerald-500 transition-all duration-700"
-                    style={{ width: `${stockHealth.healthyPct}%` }}
+                    key={`${animKey}-h`}
+                    className="h-full bg-emerald-500 animate-bar-grow-x"
+                    style={{ width: `${stockHealth.healthyPct}%`, animationDelay: "120ms" }}
                   />
                   <div
-                    className="h-full bg-warning transition-all duration-700"
-                    style={{ width: `${stockHealth.lowPct}%` }}
+                    key={`${animKey}-l`}
+                    className="h-full bg-warning animate-bar-grow-x"
+                    style={{ width: `${stockHealth.lowPct}%`, animationDelay: "220ms" }}
                   />
                   <div
-                    className="h-full bg-destructive transition-all duration-700"
-                    style={{ width: `${stockHealth.outPct}%` }}
+                    key={`${animKey}-o`}
+                    className="h-full bg-destructive animate-bar-grow-x"
+                    style={{ width: `${stockHealth.outPct}%`, animationDelay: "320ms" }}
                   />
                 </div>
               </div>

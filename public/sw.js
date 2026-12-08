@@ -1,4 +1,4 @@
-const CACHE_NAME = "avencia-mobile-v5";
+const CACHE_NAME = "avencia-mobile-v6";
 const SHELL_ASSETS = [
   "/mobile",
   "/mobile/sell",
@@ -8,8 +8,8 @@ const SHELL_ASSETS = [
   "/mobile/more",
   "/manifest.json",
   "/manifest-mobile.json",
-  "/pwa-icon-192.png?v=5",
-  "/pwa-icon-512.png?v=5",
+  "/pwa-icon-192.png?v=6",
+  "/pwa-icon-512.png?v=6",
   "/logo/avencia-mark-light.png",
   "/logo/avencia-mark-dark.png",
   "/logo/avencia-lockup-light.png",
@@ -132,7 +132,7 @@ self.addEventListener("push", (event) => {
   let data = {
     title: "Avencia — Payment Reminder",
     body: "You have an important business alert.",
-    icon: "/logo/avencia-tile-dark.png",
+    icon: "/pwa-icon-192.png?v=6",
     badge: "/icon.png",
     url: "/customers",
   };
@@ -148,7 +148,7 @@ self.addEventListener("push", (event) => {
 
   const notificationOptions = {
     body: data.body,
-    icon: data.icon || "/logo/avencia-tile-dark.png",
+    icon: data.icon || "/pwa-icon-192.png?v=6",
     badge: data.badge || "/icon.png",
     tag: data.tag || `avencia-alert-${Date.now()}`,
     renotify: true,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { cn, formatCurrency } from "@/lib/utils";
 
 export interface TrendBucket {
@@ -15,23 +15,16 @@ interface AnimatedTrendChartProps {
   data: TrendBucket[];
   mode: "area" | "bars";
   height?: number;
+  animKey?: string;
 }
 
 export function AnimatedTrendChart({
   data,
   mode,
   height = 230,
+  animKey = "default",
 }: AnimatedTrendChartProps) {
-  const [mounted, setMounted] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    setMounted(false);
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => setMounted(true));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [data, mode]);
 
   const maxVal = Math.max(
     1,
@@ -97,7 +90,7 @@ export function AnimatedTrendChart({
   return (
     <div className="w-full relative select-none font-sans">
       {/* Legend & Interactive Hover Readout */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs min-h-[28px]">
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-foreground" />
@@ -110,7 +103,7 @@ export function AnimatedTrendChart({
         </div>
 
         {hoveredItem ? (
-          <div className="inline-flex items-center gap-3 px-3 py-1 rounded-full bg-secondary border border-border text-[11px] tabular-nums animate-in fade-in duration-150">
+          <div className="inline-flex items-center gap-3 px-3 py-1 rounded-full bg-secondary border border-border text-[11px] tabular-nums animate-fade-up" style={{ animationDuration: "220ms" }}>
             <span className="font-semibold text-foreground">{hoveredItem.fullLabel}</span>
             <span className="text-muted-foreground">
               Rev <span className="font-semibold text-foreground">{formatCurrency(hoveredItem.revenue)}</span>
@@ -123,7 +116,7 @@ export function AnimatedTrendChart({
             </span>
           </div>
         ) : (
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground transition-opacity duration-200">
             Hover points or bars to inspect period figures
           </span>
         )}
@@ -139,7 +132,7 @@ export function AnimatedTrendChart({
         >
           <defs>
             <linearGradient id="avenciaRevGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.24" />
               <stop offset="100%" stopColor="currentColor" stopOpacity="0.01" />
             </linearGradient>
           </defs>
@@ -171,7 +164,7 @@ export function AnimatedTrendChart({
               No completed sales recorded in this period
             </text>
           ) : mode === "area" ? (
-            <>
+            <g key={`area-${animKey}`}>
               {/* Vertical Hover Crosshair */}
               {hoveredIdx !== null && revPoints[hoveredIdx] && (
                 <line
@@ -180,22 +173,21 @@ export function AnimatedTrendChart({
                   x2={revPoints[hoveredIdx].x}
                   y2={padTop + plotH}
                   stroke="currentColor"
-                  strokeOpacity={0.25}
+                  strokeOpacity={0.28}
                   strokeDasharray="3 3"
+                  className="transition-all duration-200"
                 />
               )}
 
-              {/* Area Fill */}
+              {/* Area Fill (soft delayed rise) */}
               <path
                 d={revArea}
                 fill="url(#avenciaRevGrad)"
-                className={cn(
-                  "text-foreground transition-opacity duration-700 ease-out",
-                  mounted ? "opacity-100" : "opacity-0"
-                )}
+                className="text-foreground animate-area-reveal"
+                style={{ animationDelay: "420ms" }}
               />
 
-              {/* Animated Revenue Line */}
+              {/* Smooth Drawn Revenue Line */}
               <path
                 d={revLine}
                 fill="none"
@@ -204,11 +196,11 @@ export function AnimatedTrendChart({
                 strokeLinecap="round"
                 pathLength={1}
                 strokeDasharray="1"
-                strokeDashoffset={mounted ? 0 : 1}
-                className="text-foreground transition-[stroke-dashoffset] duration-700 ease-out"
+                className="text-foreground animate-draw-line"
+                style={{ animationDelay: "120ms" }}
               />
 
-              {/* Animated Gross Profit Line */}
+              {/* Smooth Drawn Gross Profit Line */}
               <path
                 d={profLine}
                 fill="none"
@@ -217,16 +209,17 @@ export function AnimatedTrendChart({
                 strokeLinecap="round"
                 pathLength={1}
                 strokeDasharray="1"
-                strokeDashoffset={mounted ? 0 : 1}
-                className="transition-[stroke-dashoffset] duration-700 ease-out"
+                className="animate-draw-line"
+                style={{ animationDelay: "280ms" }}
               />
 
-              {/* Interactive Hit Targets & Dots */}
+              {/* Interactive Hit Targets & Staggered Dots + Hover Halo */}
               {data.map((d, i) => {
                 const rp = revPoints[i];
                 const pp = profPoints[i];
                 const isHovered = hoveredIdx === i;
                 const sliceW = data.length > 0 ? plotW / data.length : plotW;
+                const dotDelay = `${Math.min(380 + i * 45, 1100)}ms`;
 
                 return (
                   <g key={`${d.label}-${i}`}>
@@ -239,86 +232,102 @@ export function AnimatedTrendChart({
                       className="cursor-pointer"
                       onMouseEnter={() => setHoveredIdx(i)}
                     />
+                    {isHovered && (
+                      <circle
+                        cx={rp.x}
+                        cy={rp.y}
+                        r={10}
+                        fill="currentColor"
+                        fillOpacity={0.14}
+                        className="text-foreground transition-all duration-200 pointer-events-none"
+                      />
+                    )}
                     <circle
                       cx={rp.x}
                       cy={rp.y}
-                      r={isHovered ? 5 : 3}
-                      className="fill-foreground stroke-card stroke-2 transition-all duration-150 pointer-events-none"
+                      r={isHovered ? 5.5 : 3}
+                      className="fill-foreground stroke-card stroke-2 transition-all duration-200 pointer-events-none animate-pop-dot"
+                      style={{ animationDelay: dotDelay }}
                     />
                     <circle
                       cx={pp.x}
                       cy={pp.y}
                       r={isHovered ? 4.5 : 2.5}
                       fill="#10B981"
-                      className="stroke-card stroke-2 transition-all duration-150 pointer-events-none"
+                      className="stroke-card stroke-2 transition-all duration-200 pointer-events-none animate-pop-dot"
+                      style={{ animationDelay: `${Math.min(460 + i * 45, 1180)}ms` }}
                     />
                   </g>
                 );
               })}
-            </>
+            </g>
           ) : (
-            /* Grouped Pill Bars Mode */
-            data.map((d, i) => {
-              const slotW = plotW / Math.max(1, data.length);
-              const centerX = padX + slotW * i + slotW / 2;
-              const barW = Math.min(18, Math.max(6, slotW * 0.28));
-              const gap = 3;
+            /* Grouped Pill Bars Mode (Left-to-Right Staggered Wave) */
+            <g key={`bars-${animKey}`}>
+              {data.map((d, i) => {
+                const slotW = plotW / Math.max(1, data.length);
+                const centerX = padX + slotW * i + slotW / 2;
+                const barW = Math.min(18, Math.max(6, slotW * 0.28));
+                const gap = 3;
 
-              const revH = mounted ? Math.max(d.revenue > 0 ? 4 : 0, (d.revenue / maxVal) * plotH) : 0;
-              const profH = mounted ? Math.max(d.profit > 0 ? 4 : 0, (Math.max(0, d.profit) / maxVal) * plotH) : 0;
-              const isHovered = hoveredIdx === i;
+                const revH = Math.max(d.revenue > 0 ? 4 : 0, (d.revenue / maxVal) * plotH);
+                const profH = Math.max(
+                  d.profit > 0 ? 4 : 0,
+                  (Math.max(0, d.profit) / maxVal) * plotH
+                );
+                const isHovered = hoveredIdx === i;
+                const revDelay = `${Math.min(100 + i * 55, 850)}ms`;
+                const profDelay = `${Math.min(160 + i * 55, 910)}ms`;
 
-              return (
-                <g
-                  key={`${d.label}-${i}`}
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredIdx(i)}
-                >
-                  <rect
-                    x={centerX - slotW / 2}
-                    y={padTop}
-                    width={slotW}
-                    height={plotH}
-                    rx={8}
-                    fill="currentColor"
-                    fillOpacity={isHovered ? 0.06 : 0}
-                    className="text-foreground transition-all duration-150"
-                  />
-                  {/* Revenue Pill Bar */}
-                  <rect
-                    x={centerX - barW - gap / 2}
-                    y={padTop + plotH - revH}
-                    width={barW}
-                    height={revH}
-                    rx={Math.min(6, barW / 2)}
-                    className={cn(
-                      "fill-foreground transition-all duration-500 ease-out",
-                      isHovered ? "opacity-100" : "opacity-90"
-                    )}
-                    style={{ transitionDelay: `${Math.min(i * 25, 250)}ms` }}
-                  />
-                  {/* Gross Profit Pill Bar */}
-                  <rect
-                    x={centerX + gap / 2}
-                    y={padTop + plotH - profH}
-                    width={barW}
-                    height={profH}
-                    rx={Math.min(6, barW / 2)}
-                    fill="#10B981"
-                    className={cn(
-                      "transition-all duration-500 ease-out",
-                      isHovered ? "opacity-100" : "opacity-85"
-                    )}
-                    style={{ transitionDelay: `${Math.min(i * 25 + 40, 300)}ms` }}
-                  />
-                </g>
-              );
-            })
+                return (
+                  <g
+                    key={`${d.label}-${i}`}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredIdx(i)}
+                  >
+                    <rect
+                      x={centerX - slotW / 2}
+                      y={padTop}
+                      width={slotW}
+                      height={plotH}
+                      rx={8}
+                      fill="currentColor"
+                      fillOpacity={isHovered ? 0.06 : 0}
+                      className="text-foreground transition-all duration-200"
+                    />
+                    <rect
+                      x={centerX - barW - gap / 2}
+                      y={padTop + plotH - revH}
+                      width={barW}
+                      height={revH}
+                      rx={Math.min(6, barW / 2)}
+                      className={cn(
+                        "fill-foreground animate-bar-rise transition-opacity duration-200",
+                        isHovered ? "opacity-100" : "opacity-90"
+                      )}
+                      style={{ animationDelay: revDelay }}
+                    />
+                    <rect
+                      x={centerX + gap / 2}
+                      y={padTop + plotH - profH}
+                      width={barW}
+                      height={profH}
+                      rx={Math.min(6, barW / 2)}
+                      fill="#10B981"
+                      className={cn(
+                        "animate-bar-rise transition-opacity duration-200",
+                        isHovered ? "opacity-100" : "opacity-85"
+                      )}
+                      style={{ animationDelay: profDelay }}
+                    />
+                  </g>
+                );
+              })}
+            </g>
           )}
 
           {/* X-Axis Labels */}
           {data.map((d, i) => {
-            // Skip intermediate labels if there are many points (>16) so text stays crisp
             if (data.length > 16 && i % Math.ceil(data.length / 8) !== 0 && i !== data.length - 1) {
               return null;
             }
@@ -336,7 +345,7 @@ export function AnimatedTrendChart({
                 y={h - 6}
                 textAnchor="middle"
                 className={cn(
-                  "text-[10px] font-medium transition-colors",
+                  "text-[10px] font-medium transition-colors duration-200",
                   hoveredIdx === i ? "fill-foreground font-semibold" : "fill-muted-foreground"
                 )}
               >
@@ -362,6 +371,7 @@ interface AnimatedDonutChartProps {
   centerLabel: string;
   emptyMessage?: string;
   size?: number;
+  animKey?: string;
 }
 
 export function AnimatedDonutChart({
@@ -369,24 +379,16 @@ export function AnimatedDonutChart({
   centerLabel,
   emptyMessage = "No records for this period",
   size = 180,
+  animKey = "default",
 }: AnimatedDonutChartProps) {
-  const [mounted, setMounted] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    setMounted(false);
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => setMounted(true));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [slices, centerLabel]);
 
   const cleanSlices = slices.filter((s) => s.value > 0);
   const total = cleanSlices.reduce((sum, s) => sum + s.value, 0);
 
   if (cleanSlices.length === 0 || total <= 0) {
     return (
-      <div className="py-12 text-center text-muted-foreground">
+      <div className="py-12 text-center text-muted-foreground animate-fade-up">
         <p className="text-xs">{emptyMessage}</p>
       </div>
     );
@@ -402,8 +404,8 @@ export function AnimatedDonutChart({
     : 100;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5 font-sans select-none">
-      {/* Interactive Radial Donut */}
+    <div key={animKey} className="flex flex-col sm:flex-row items-center gap-5 font-sans select-none">
+      {/* Interactive Radial Donut with Sweep-In Animation */}
       <div
         className="relative shrink-0 flex items-center justify-center"
         style={{ width: size, height: size }}
@@ -423,12 +425,13 @@ export function AnimatedDonutChart({
 
           {cleanSlices.map((slice, idx) => {
             const fraction = slice.value / total;
-            const dashLen = fraction * circumference;
+            const dashLen = Math.max(2, fraction * circumference - 2);
             const dashOffset = -cumulativeFraction * circumference;
             cumulativeFraction += fraction;
 
             const isHovered = hoveredIdx === idx;
             const dimmed = hoveredIdx !== null && !isHovered;
+            const dashTarget = `${dashLen.toFixed(2)} ${circumference.toFixed(2)}`;
 
             return (
               <circle
@@ -438,21 +441,30 @@ export function AnimatedDonutChart({
                 r={radius}
                 fill="none"
                 stroke={slice.color}
-                strokeWidth={isHovered ? 23 : 18}
-                strokeDasharray={`${mounted ? Math.max(0, dashLen - 2) : 0} ${circumference}`}
+                strokeWidth={isHovered ? 24 : 18}
+                strokeDasharray={dashTarget}
                 strokeDashoffset={dashOffset}
                 strokeLinecap="butt"
                 opacity={dimmed ? 0.35 : 1}
                 onMouseEnter={() => setHoveredIdx(idx)}
-                className="cursor-pointer transition-all duration-500 ease-out"
-                style={{ transitionDelay: `${Math.min(idx * 60, 240)}ms` }}
+                className="cursor-pointer animate-donut-sweep transition-[stroke-width,opacity] duration-300 ease-out"
+                style={
+                  {
+                    "--dash-target": dashTarget,
+                    animationDelay: `${120 + idx * 110}ms`,
+                  } as React.CSSProperties
+                }
               />
             );
           })}
         </svg>
 
-        {/* Center Readout */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
+        {/* Smooth Center Readout */}
+        <div
+          key={activeSlice ? activeSlice.label : "total"}
+          className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none animate-fade-up"
+          style={{ animationDuration: "240ms" }}
+        >
           <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground truncate max-w-[105px]">
             {activeSlice ? activeSlice.label : centerLabel}
           </span>
@@ -467,7 +479,7 @@ export function AnimatedDonutChart({
         </div>
       </div>
 
-      {/* Interactive Breakdown Legend */}
+      {/* Cascading Interactive Legend */}
       <div className="flex-1 w-full space-y-2 min-w-0">
         {cleanSlices.map((slice, idx) => {
           const pct = Math.round((slice.value / total) * 100);
@@ -479,11 +491,15 @@ export function AnimatedDonutChart({
               onMouseEnter={() => setHoveredIdx(idx)}
               onMouseLeave={() => setHoveredIdx(null)}
               className={cn(
-                "flex items-center justify-between gap-2 p-2 rounded-xl border transition-all cursor-pointer text-xs",
+                "flex items-center justify-between gap-2 p-2 rounded-xl border transition-all duration-200 cursor-pointer text-xs animate-fade-up",
                 isHovered
-                  ? "bg-secondary border-foreground/25"
+                  ? "bg-secondary border-foreground/25 scale-[1.01]"
                   : "bg-secondary/35 border-border/60 hover:bg-secondary/60"
               )}
+              style={{
+                animationDelay: `${160 + idx * 70}ms`,
+                animationDuration: "550ms",
+              }}
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span
@@ -521,6 +537,7 @@ interface ProfitabilityWaterfallProps {
   grossProfit: number;
   expenses: number;
   netProfit: number;
+  animKey?: string;
 }
 
 export function ProfitabilityWaterfall({
@@ -529,17 +546,8 @@ export function ProfitabilityWaterfall({
   grossProfit,
   expenses,
   netProfit,
+  animKey = "default",
 }: ProfitabilityWaterfallProps) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(false);
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => setMounted(true));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [revenue, cogs, grossProfit, expenses, netProfit]);
-
   const base = Math.max(1, revenue, cogs, Math.abs(grossProfit), expenses, Math.abs(netProfit));
 
   const rows = [
@@ -581,7 +589,7 @@ export function ProfitabilityWaterfall({
   ];
 
   return (
-    <div className="space-y-3.5 font-sans">
+    <div key={animKey} className="space-y-3.5 font-sans">
       {rows.map((row, idx) => {
         const widthPct =
           revenue <= 0 && row.amount === 0
@@ -589,7 +597,14 @@ export function ProfitabilityWaterfall({
             : Math.min(100, Math.max(row.amount !== 0 ? 3 : 0, (Math.abs(row.amount) / base) * 100));
 
         return (
-          <div key={row.label} className="space-y-1.5">
+          <div
+            key={row.label}
+            className="space-y-1.5 animate-fade-up"
+            style={{
+              animationDelay: `${60 + idx * 80}ms`,
+              animationDuration: "550ms",
+            }}
+          >
             <div className="flex items-center justify-between text-xs gap-2">
               <span className="font-medium text-foreground truncate">{row.label}</span>
               <div className="flex items-center gap-2 shrink-0 tabular-nums">
@@ -603,10 +618,10 @@ export function ProfitabilityWaterfall({
             </div>
             <div className="w-full h-2 rounded-full bg-secondary overflow-hidden">
               <div
-                className={cn("h-full rounded-full transition-all duration-700 ease-out", row.barClass)}
+                className={cn("h-full rounded-full animate-bar-grow-x", row.barClass)}
                 style={{
-                  width: mounted ? `${widthPct}%` : "0%",
-                  transitionDelay: `${idx * 60}ms`,
+                  width: `${widthPct}%`,
+                  animationDelay: `${120 + idx * 120}ms`,
                 }}
               />
             </div>

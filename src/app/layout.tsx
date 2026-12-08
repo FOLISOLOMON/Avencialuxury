@@ -33,9 +33,9 @@ export const metadata: Metadata = {
     title: "Avencia",
   },
   icons: {
-    icon: "/pwa-icon-192.png?v=5",
-    shortcut: "/favicon.ico?v=5",
-    apple: "/apple-icon.png?v=5",
+    icon: "/pwa-icon-192.png?v=6",
+    shortcut: "/favicon.ico?v=6",
+    apple: "/apple-icon.png?v=6",
   },
 };
 

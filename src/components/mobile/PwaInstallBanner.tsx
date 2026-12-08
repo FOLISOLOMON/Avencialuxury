@@ -60,7 +60,7 @@ export function PwaInstallBanner({ className = "" }: PwaInstallBannerProps) {
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center shrink-0 shadow-xs">
               <Image
-                src="/logo/avencia-tile-dark.png"
+                src="/pwa-icon-192.png?v=6"
                 alt="Avencia"
                 width={32}
                 height={32}

@@ -228,6 +228,132 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+
+  /* Avencia Reports Choreographed Motion System */
+  @keyframes avencia-fade-up {
+    0% {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes avencia-draw-line {
+    0% {
+      stroke-dashoffset: 1;
+    }
+    100% {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes avencia-area-reveal {
+    0% {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes avencia-bar-rise {
+    0% {
+      opacity: 0;
+      transform: scaleY(0);
+    }
+    100% {
+      opacity: 1;
+      transform: scaleY(1);
+    }
+  }
+
+  @keyframes avencia-bar-grow-x {
+    0% {
+      opacity: 0.25;
+      transform: scaleX(0);
+    }
+    100% {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes avencia-pop-dot {
+    0% {
+      opacity: 0;
+      transform: scale(0);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(1.25);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes avencia-donut-sweep {
+    0% {
+      stroke-dasharray: 0 500;
+      opacity: 0.18;
+    }
+    100% {
+      stroke-dasharray: var(--dash-target);
+      opacity: 1;
+    }
+  }
+
+  .animate-fade-up {
+    animation: avencia-fade-up 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-draw-line {
+    animation: avencia-draw-line 1100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-area-reveal {
+    animation: avencia-area-reveal 750ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-bar-rise {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: avencia-bar-rise 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-bar-grow-x {
+    transform-origin: left;
+    animation: avencia-bar-grow-x 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-pop-dot {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: avencia-pop-dot 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-donut-sweep {
+    animation: avencia-donut-sweep 950ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-draw-line,
+  .animate-area-reveal,
+  .animate-bar-rise,
+  .animate-bar-grow-x,
+  .animate-pop-dot,
+  .animate-donut-sweep {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
 }
 
 @media print {

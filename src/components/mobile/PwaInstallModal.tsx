@@ -61,7 +61,7 @@ export function PwaInstallModal({
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-[#141417] border border-border p-1.5 flex items-center justify-center shadow-xs">
               <Image
-                src="/logo/avencia-tile-dark.png"
+                src="/pwa-icon-192.png?v=6"
                 alt="Avencia"
                 width={36}
                 height={36}
