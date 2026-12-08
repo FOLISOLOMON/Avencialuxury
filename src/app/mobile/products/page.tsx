@@ -51,10 +51,10 @@ export default function MobileProductsPage() {
   return (
     <div className="space-y-4">
       {/* 1. Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between pt-1">
         <div>
-          <h1 className="text-lg font-bold text-foreground tracking-tight">Product Lookup</h1>
-          <p className="text-xs text-muted-foreground">Quickly check perfume availability & prices</p>
+          <h1 className="text-xl font-semibold text-foreground tracking-[-0.025em]">Product Lookup</h1>
+          <p className="text-xs text-muted-foreground">Quickly check perfume availability &amp; prices</p>
         </div>
         <Button
           size="sm"
@@ -64,7 +64,7 @@ export default function MobileProductsPage() {
           isLoading={refreshing}
           aria-label="Refresh product stock"
         >
-          Sync
+          Refresh
         </Button>
       </div>
 
@@ -88,15 +88,15 @@ export default function MobileProductsPage() {
         )}
       </div>
 
-      {/* 3. Filter Chips */}
+      {/* 3. Filter Chips (Reference Image 1) */}
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
           onClick={() => setFilter("all")}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
             filter === "all"
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted/60 text-muted-foreground hover:bg-muted"
+              ? "bg-primary text-primary-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           All ({products.length})
@@ -105,10 +105,10 @@ export default function MobileProductsPage() {
         <button
           type="button"
           onClick={() => setFilter("in_stock")}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
             filter === "in_stock"
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted/60 text-muted-foreground hover:bg-muted"
+              ? "bg-primary text-primary-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           In Stock ({products.filter((p) => p.stockLevel > 0).length})
@@ -117,10 +117,10 @@ export default function MobileProductsPage() {
         <button
           type="button"
           onClick={() => setFilter("low")}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
             filter === "low"
-              ? "bg-warning text-warning-foreground font-bold"
-              : "bg-muted/60 text-muted-foreground hover:bg-muted"
+              ? "bg-warning text-warning-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           Low Stock ({products.filter((p) => p.stockLevel <= (p.lowStockAlert || 5) && p.stockLevel > 0).length})
@@ -129,10 +129,10 @@ export default function MobileProductsPage() {
         <button
           type="button"
           onClick={() => setFilter("out")}
-          className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
             filter === "out"
-              ? "bg-destructive text-destructive-foreground font-bold"
-              : "bg-muted/60 text-muted-foreground hover:bg-muted"
+              ? "bg-destructive text-destructive-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           Out of Stock ({products.filter((p) => p.stockLevel <= 0).length})

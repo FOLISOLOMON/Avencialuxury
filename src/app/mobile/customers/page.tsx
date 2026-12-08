@@ -148,9 +148,9 @@ function MobileCustomersContent() {
   return (
     <div className="space-y-4">
       {/* 1. Header & Add Action */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between pt-1">
         <div>
-          <h1 className="text-lg font-bold text-foreground tracking-tight">Customers</h1>
+          <h1 className="text-xl font-semibold text-foreground tracking-[-0.025em]">Customers</h1>
           <p className="text-xs text-muted-foreground">{customers.length} registered clients</p>
         </div>
 
@@ -186,15 +186,15 @@ function MobileCustomersContent() {
         </button>
       )}
 
-      {/* 3. Segmented Filter Tabs */}
-      <div className="flex items-center gap-1.5 p-1 bg-muted/60 rounded-xl border border-border/60">
+      {/* 3. Segmented Filter Pills (Reference Image 1) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
           onClick={() => setFilterDebtOnly(false)}
-          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-all whitespace-nowrap ${
             !filterDebtOnly
-              ? "bg-card text-foreground shadow-xs border border-border/80"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-primary text-primary-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           All Clients ({customers.length})
@@ -202,10 +202,10 @@ function MobileCustomersContent() {
         <button
           type="button"
           onClick={() => setFilterDebtOnly(true)}
-          className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 whitespace-nowrap ${
             filterDebtOnly
-              ? "bg-destructive text-destructive-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-destructive text-destructive-foreground shadow-subtle"
+              : "bg-card border border-border text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>Owing Debt</span>

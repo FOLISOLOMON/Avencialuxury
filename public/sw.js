@@ -1,4 +1,4 @@
-const CACHE_NAME = "avencia-mobile-v4";
+const CACHE_NAME = "avencia-mobile-v5";
 const SHELL_ASSETS = [
   "/mobile",
   "/mobile/sell",
@@ -8,7 +8,12 @@ const SHELL_ASSETS = [
   "/mobile/more",
   "/manifest.json",
   "/manifest-mobile.json",
-  "/logo/avencia-tile-dark.png",
+  "/pwa-icon-192.png?v=5",
+  "/pwa-icon-512.png?v=5",
+  "/logo/avencia-mark-light.png",
+  "/logo/avencia-mark-dark.png",
+  "/logo/avencia-lockup-light.png",
+  "/logo/avencia-lockup-dark.png",
   "/apple-icon.png",
   "/icon.png",
 ];

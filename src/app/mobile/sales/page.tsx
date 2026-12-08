@@ -207,24 +207,24 @@ export default function MobileSalesPage() {
       {/* 1. Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-bold text-foreground tracking-tight">Sales History</h1>
-          <p className="text-xs text-muted-foreground">Authorized perfume sales & receipts</p>
+          <h1 className="text-xl font-semibold text-foreground tracking-[-0.025em]">Sales History</h1>
+          <p className="text-xs text-muted-foreground">Authorized perfume sales &amp; receipts</p>
         </div>
         <Button variant="ghost" size="sm" onClick={fetchSales} className="text-xs">
           <RefreshCw className="w-3.5 h-3.5" />
         </Button>
       </div>
 
-      {/* 2. Filter Pills */}
+      {/* 2. Filter Pills (Reference Image 1) */}
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {["ALL", "PAID", "PARTIAL", "CREDIT"].map((status) => (
           <button
             key={status}
             onClick={() => setFilterStatus(status)}
-            className={`h-8 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            className={`h-8 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40 ${
               filterStatus === status
-                ? "bg-primary text-primary-foreground font-semibold shadow-xs"
-                : "bg-muted/60 text-muted-foreground hover:bg-muted"
+                ? "bg-primary text-primary-foreground font-semibold shadow-subtle"
+                : "bg-card border border-border text-muted-foreground hover:text-foreground font-medium"
             }`}
           >
             {status === "ALL" ? "All Sales" : status}

@@ -121,13 +121,20 @@ export function SettingsSidebar() {
         {/* Footer: User Identity & Business Context */}
         <div className="p-3 border-t border-border bg-card">
           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-secondary/40 border border-border">
-            <div className="w-7 h-7 rounded-lg bg-[#141417] border border-border flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="w-7 h-7 rounded-lg bg-secondary border border-border p-1 flex items-center justify-center shrink-0 overflow-hidden">
               <Image
-                src="/logo/avencia-tile-dark.png"
+                src="/logo/avencia-mark-dark.png"
                 alt="Avencia"
-                width={22}
-                height={22}
-                className="w-full h-full object-contain"
+                width={20}
+                height={20}
+                className="w-full h-full object-contain block dark:hidden"
+              />
+              <Image
+                src="/logo/avencia-mark-light.png"
+                alt="Avencia"
+                width={20}
+                height={20}
+                className="w-full h-full object-contain hidden dark:block"
               />
             </div>
             <div className="min-w-0 flex-1">

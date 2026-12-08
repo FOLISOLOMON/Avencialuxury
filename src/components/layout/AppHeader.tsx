@@ -124,16 +124,22 @@ export function AppHeader() {
           ) : (
             /* Standard Mobile Logo Mark */
             <Link href="/" className="md:hidden flex items-center gap-2 flex-shrink-0">
-              <div className="w-8 h-8 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center overflow-hidden">
-                <Image
-                  src="/logo/avencia-tile-dark.png"
-                  alt="Avencia"
-                  width={24}
-                  height={24}
-                  className="w-full h-full object-contain rounded-md"
-                  priority
-                />
-              </div>
+              <Image
+                src="/logo/avencia-mark-dark.png"
+                alt="Avencia"
+                width={28}
+                height={28}
+                className="h-7 w-auto object-contain block dark:hidden"
+                priority
+              />
+              <Image
+                src="/logo/avencia-mark-light.png"
+                alt="Avencia"
+                width={28}
+                height={28}
+                className="h-7 w-auto object-contain hidden dark:block"
+                priority
+              />
             </Link>
           )}
 

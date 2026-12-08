@@ -3,16 +3,17 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { SyncStatusBadge } from "./SyncStatusBadge";
-import { Menu, Laptop } from "lucide-react";
+import { Menu, Laptop, Search, Sun, Moon } from "lucide-react";
+import { useTheme } from "@/components/theme/ThemeProvider";
 
 interface MobileHeaderProps {
   title?: string;
   subtitle?: string;
 }
 
-export function MobileHeader({ title, subtitle }: MobileHeaderProps) {
+export function MobileHeader({ subtitle }: MobileHeaderProps) {
   const [isOwner, setIsOwner] = useState(false);
+  const { resolvedTheme, setTheme } = useTheme();
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -27,47 +28,79 @@ export function MobileHeader({ title, subtitle }: MobileHeaderProps) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-background/95 backdrop-blur-md border-b border-border/80 px-4 py-2.5 transition-colors">
-      <div className="flex items-center justify-between max-w-md mx-auto w-full">
-        {/* Brand Logo & Name */}
-        <Link href="/mobile" className="flex items-center gap-2.5 active:opacity-80 transition-opacity">
-          <div className="relative w-8 h-8 rounded-xl overflow-hidden border border-border shadow-xs flex items-center justify-center bg-[#141417]">
+    <header className="sticky top-0 z-30 w-full bg-background/95 backdrop-blur-md border-b border-border/70 px-4 py-3 transition-colors">
+      <div className="flex items-center justify-between max-w-md mx-auto w-full gap-3">
+        {/* Theme-aware Transparent Avencia Lockup */}
+        <Link
+          href="/mobile"
+          className="flex items-center gap-2 min-w-0 active:opacity-80 transition-opacity"
+        >
+          <div className="min-w-0">
             <Image
-              src="/logo/avencia-tile-dark.png"
+              src="/logo/avencia-lockup-dark.png"
               alt="Avencia"
-              width={32}
-              height={32}
-              className="object-contain rounded-md"
+              width={108}
+              height={30}
+              className="h-7 w-auto object-contain block dark:hidden"
               priority
             />
-          </div>
-          <div>
-            <span className="text-sm font-bold tracking-tight text-foreground flex items-center gap-1.5">
-              Avencia <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-secondary text-foreground border border-border">Mobile</span>
-            </span>
+            <Image
+              src="/logo/avencia-lockup-light.png"
+              alt="Avencia"
+              width={108}
+              height={30}
+              className="h-7 w-auto object-contain hidden dark:block"
+              priority
+            />
             {subtitle && (
-              <p className="text-[10px] text-muted-foreground leading-none">{subtitle}</p>
+              <p className="text-[10px] text-muted-foreground leading-none mt-0.5 truncate">
+                {subtitle}
+              </p>
             )}
           </div>
         </Link>
 
-        {/* Right Action: Sync Badge & More */}
-        <div className="flex items-center gap-2">
+        {/* Reference Image 1 Clean Circular Icon Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href="/mobile/products"
+            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+            aria-label="Search Products"
+            title="Search Catalog"
+          >
+            <Search className="w-4 h-4" />
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+            aria-label="Toggle color theme"
+            title="Switch Theme"
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
+
           {isOwner && (
             <Link
               href="/"
-              className="h-8 px-2.5 rounded-full bg-primary text-primary-foreground flex items-center gap-1 text-[11px] font-semibold transition-all active:scale-95"
+              className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
               title="Switch to Avencia OP Desktop Dashboard"
+              aria-label="Desktop OP"
             >
-              <Laptop className="w-3.5 h-3.5" />
-              <span>OP</span>
+              <Laptop className="w-4 h-4" />
             </Link>
           )}
-          <SyncStatusBadge />
+
           <Link
             href="/mobile/more"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted active:scale-95 transition-all"
+            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
             aria-label="More options"
+            title="Menu & Settings"
           >
             <Menu className="w-4 h-4" />
           </Link>

@@ -82,13 +82,20 @@ export function Sidebar() {
       {/* Header: Avencia Monochrome Logo + v2.0 */}
       <div className="p-4 border-b border-border flex items-center justify-between">
         <Link href="/" className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#141417] border border-border p-1.5 flex items-center justify-center overflow-hidden flex-shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-secondary border border-border p-1.5 flex items-center justify-center overflow-hidden flex-shrink-0">
             <Image
-              src="/logo/avencia-tile-dark.png"
+              src="/logo/avencia-mark-dark.png"
               alt="Avencia Logo"
-              width={32}
-              height={32}
-              className="w-full h-full object-contain rounded-md"
+              width={28}
+              height={28}
+              className="w-full h-full object-contain block dark:hidden"
+            />
+            <Image
+              src="/logo/avencia-mark-light.png"
+              alt="Avencia Logo"
+              width={28}
+              height={28}
+              className="w-full h-full object-contain hidden dark:block"
             />
           </div>
           <div className="min-w-0">
@@ -156,13 +163,20 @@ export function Sidebar() {
               : "bg-muted/40 hover:bg-muted border-border text-foreground"
           }`}
         >
-          <div className="w-7 h-7 rounded-lg bg-[#141417] border border-border flex items-center justify-center p-0.5 flex-shrink-0 overflow-hidden">
+          <div className="w-7 h-7 rounded-lg bg-secondary border border-border flex items-center justify-center p-1 flex-shrink-0 overflow-hidden">
             <Image
-              src="/logo/avencia-tile-dark.png"
+              src="/logo/avencia-mark-dark.png"
               alt="Avencia Profile"
-              width={24}
-              height={24}
-              className="w-full h-full object-contain rounded-sm"
+              width={20}
+              height={20}
+              className="w-full h-full object-contain block dark:hidden"
+            />
+            <Image
+              src="/logo/avencia-mark-light.png"
+              alt="Avencia Profile"
+              width={20}
+              height={20}
+              className="w-full h-full object-contain hidden dark:block"
             />
           </div>
           <div className="flex-1 min-w-0">

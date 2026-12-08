@@ -58,13 +58,20 @@ export function SideDrawer({ isOpen: controlledIsOpen, onClose: controlledOnClos
         {/* Drawer Header */}
         <div className="p-4 border-b border-border flex items-center justify-between bg-card">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[#141417] border border-border p-1 flex items-center justify-center flex-shrink-0 overflow-hidden">
+            <div className="w-8 h-8 rounded-xl bg-secondary border border-border p-1.5 flex items-center justify-center flex-shrink-0 overflow-hidden">
               <Image
-                src="/logo/avencia-tile-dark.png"
+                src="/logo/avencia-mark-dark.png"
                 alt="Avencia Logo"
-                width={32}
-                height={32}
-                className="w-full h-full object-contain rounded-md"
+                width={26}
+                height={26}
+                className="w-full h-full object-contain block dark:hidden"
+              />
+              <Image
+                src="/logo/avencia-mark-light.png"
+                alt="Avencia Logo"
+                width={26}
+                height={26}
+                className="w-full h-full object-contain hidden dark:block"
               />
             </div>
             <div className="min-w-0">
@@ -141,13 +148,20 @@ export function SideDrawer({ isOpen: controlledIsOpen, onClose: controlledOnClos
                 : "bg-muted/40 border-border text-foreground hover:bg-muted"
             }`}
           >
-            <div className="w-6 h-6 rounded-lg bg-[#141417] border border-border flex items-center justify-center p-0.5 flex-shrink-0">
+            <div className="w-6 h-6 rounded-lg bg-secondary border border-border flex items-center justify-center p-0.5 flex-shrink-0">
               <Image
-                src="/logo/avencia-tile-dark.png"
+                src="/logo/avencia-mark-dark.png"
                 alt="Profile"
-                width={20}
-                height={20}
-                className="w-full h-full object-contain rounded-sm"
+                width={18}
+                height={18}
+                className="w-full h-full object-contain block dark:hidden"
+              />
+              <Image
+                src="/logo/avencia-mark-light.png"
+                alt="Profile"
+                width={18}
+                height={18}
+                className="w-full h-full object-contain hidden dark:block"
               />
             </div>
             <span className="flex-1 truncate">Profile & Security</span>

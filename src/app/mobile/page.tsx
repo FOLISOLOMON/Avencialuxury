@@ -5,16 +5,15 @@ import Link from "next/link";
 import {
   Plus,
   ShoppingBag,
-  TrendingUp,
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   Receipt,
   Users,
   Package,
   Clock,
-  Sparkles,
+  Wallet,
 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import { useMobileProducts, useSyncStatus } from "@/lib/mobile/hooks";
 import { MobileSaleSummary } from "@/lib/mobile/types";
 import { getPendingSales } from "@/lib/mobile/db";
@@ -152,76 +151,186 @@ export default function MobileHomePage() {
     month: "short",
   });
 
+  const collectionRate =
+    todayRevenue > 0 ? Math.min(100, Math.round((todayCollected / todayRevenue) * 100)) : 100;
+
   return (
     <div className="space-y-4">
-      {/* Date & Greeting */}
-      <div className="flex items-center justify-between pt-1">
+      {/* 1. Reference Image 1 Header */}
+      <div className="flex items-end justify-between pt-1">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Today
-          </p>
-          <h1 className="text-lg font-bold text-foreground tracking-tight">
-            {currentDateFormatted}
+          <h1 className="text-2xl font-semibold text-foreground tracking-[-0.025em]">
+            Sales Insights
           </h1>
-        </div>
-        <div className="text-right">
-          <span className="text-xs text-muted-foreground">Store Open</span>
-        </div>
-      </div>
-
-      {/* PRIMARY HERO ACTION: + NEW SALE (Obsidian Satin Card) */}
-      <Link
-        href="/mobile/sell"
-        className="block w-full p-5 rounded-2xl hero-obsidian border shadow-floating transition-transform active:scale-[0.99]"
-      >
-        <div className="flex items-center justify-between">
-          <div className="space-y-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider block text-zinc-400">
-              Point of Sale
-            </span>
-            <h2 className="text-xl font-bold tracking-tight text-white">
-              + New Sale
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Record customer checkout
-            </p>
-          </div>
-          <div className="w-11 h-11 rounded-full bg-white text-[#09090B] flex items-center justify-center shadow-sm">
-            <ShoppingBag className="w-5 h-5 stroke-[2]" />
-          </div>
-        </div>
-      </Link>
-
-      {/* Today's Metrics Card */}
-      <div className="p-4 rounded-2xl bg-card border border-border shadow-card">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            Today&apos;s Revenue
-          </span>
-          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-foreground">
-            {todaySalesCount} {todaySalesCount === 1 ? "Sale" : "Sales"}
-          </span>
-        </div>
-
-        <div className="flex items-baseline gap-1">
-          <span className="text-xs font-semibold text-muted-foreground">GH₵</span>
-          <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {todayRevenue.toLocaleString("en-GH", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
-          </span>
-        </div>
-        {todayRevenue > todayCollected && (
-          <p className="text-[11px] text-muted-foreground mt-1.5 flex items-center gap-1.5">
-            <span>GH₵{todayCollected.toFixed(2)} collected</span>
-            <span>•</span>
-            <span className="text-warning font-medium">GH₵{(todayRevenue - todayCollected).toFixed(2)} pending debt</span>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {currentDateFormatted}
           </p>
-        )}
+        </div>
+        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-secondary text-muted-foreground border border-border/70">
+          {todaySalesCount} {todaySalesCount === 1 ? "Sale" : "Sales"} Today
+        </span>
       </div>
 
-      {/* PWA Mobile Installation Banner (Optional & Dismissible) */}
+      {/* 2. Quick-Action Pill Row */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <Link
+          href="/mobile/sell"
+          className="h-9 px-4 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-subtle active:scale-95 transition-transform"
+        >
+          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+          <span>New Sale</span>
+        </Link>
+        <Link
+          href="/mobile/sales"
+          className="h-9 px-3.5 rounded-full bg-card border border-border text-foreground hover:bg-secondary text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all"
+        >
+          <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Sales</span>
+        </Link>
+        <Link
+          href="/mobile/products"
+          className="h-9 px-3.5 rounded-full bg-card border border-border text-foreground hover:bg-secondary text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all"
+        >
+          <Package className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Products</span>
+        </Link>
+        <Link
+          href="/mobile/customers"
+          className="h-9 px-3.5 rounded-full bg-card border border-border text-foreground hover:bg-secondary text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all"
+        >
+          <Users className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Customers</span>
+        </Link>
+      </div>
+
+      {/* 3. Your Analytics Bento Container (Reference Image 1 Screen 1) */}
+      <div className="rounded-[28px] bg-card border border-border p-4 shadow-card space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Live Summary
+            </p>
+            <h2 className="text-base font-semibold text-foreground tracking-[-0.02em]">
+              Your Analytics
+            </h2>
+          </div>
+          <Link
+            href="/mobile/sales"
+            aria-label="Open sales analytics"
+            className="w-8 h-8 rounded-full bg-secondary border border-border/80 flex items-center justify-center text-foreground hover:bg-primary hover:text-primary-foreground transition-colors shrink-0"
+          >
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
+
+        {/* 2x2 KPI Grid */}
+        <div className="grid grid-cols-2 gap-2.5">
+          {/* KPI 1: Obsidian Hero — Today's Sales */}
+          <Link
+            href="/mobile/sales"
+            className="rounded-2xl p-3.5 hero-obsidian border shadow-subtle flex flex-col justify-between min-h-[112px] active:scale-[0.99] transition-transform"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-300 truncate">
+                Today&apos;s Sales
+              </span>
+              <div className="w-6 h-6 rounded-full bg-white/10 text-white flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-3.5 h-3.5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-lg font-semibold tracking-[-0.025em] text-white tabular-nums truncate">
+                GH₵{todayRevenue.toLocaleString("en-GH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+              <p className="text-[11px] text-zinc-400 mt-0.5 truncate">
+                {todaySalesCount} {todaySalesCount === 1 ? "order" : "orders"} today
+              </p>
+            </div>
+          </Link>
+
+          {/* KPI 2: Collected */}
+          <Link
+            href="/mobile/sales"
+            className="rounded-2xl p-3.5 bg-secondary/60 border border-border/70 flex flex-col justify-between min-h-[112px] hover:border-foreground/25 active:scale-[0.99] transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-muted-foreground truncate">
+                Collected
+              </span>
+              <div className="w-6 h-6 rounded-full bg-card border border-border text-foreground flex items-center justify-center shrink-0">
+                <Wallet className="w-3.5 h-3.5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-lg font-semibold tracking-[-0.025em] text-foreground tabular-nums truncate">
+                GH₵{todayCollected.toLocaleString("en-GH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                {collectionRate}% collection rate
+              </p>
+            </div>
+          </Link>
+
+          {/* KPI 3: Credit / Debt */}
+          <Link
+            href="/mobile/customers?filter=debt"
+            className="rounded-2xl p-3.5 bg-secondary/60 border border-border/70 flex flex-col justify-between min-h-[112px] hover:border-foreground/25 active:scale-[0.99] transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-muted-foreground truncate">
+                Credit / Debt
+              </span>
+              <div className="w-6 h-6 rounded-full bg-card border border-border text-foreground flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-lg font-semibold tracking-[-0.025em] text-foreground tabular-nums truncate">
+                GH₵{(debtSummary?.totalOutstandingDebt ?? 0).toLocaleString("en-GH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                {debtSummary?.totalDebtorsCount ?? 0} open accounts
+              </p>
+            </div>
+          </Link>
+
+          {/* KPI 4: Stock Health */}
+          <Link
+            href="/mobile/products"
+            className="rounded-2xl p-3.5 bg-secondary/60 border border-border/70 flex flex-col justify-between min-h-[112px] hover:border-foreground/25 active:scale-[0.99] transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-muted-foreground truncate">
+                Stock Health
+              </span>
+              <div className="w-6 h-6 rounded-full bg-card border border-border text-foreground flex items-center justify-center shrink-0">
+                <Package className="w-3.5 h-3.5" />
+              </div>
+            </div>
+            <div className="mt-3">
+              <div className="text-lg font-semibold tracking-[-0.025em] text-foreground tabular-nums truncate">
+                {productsLoading ? "—" : products.length}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                {lowStockCount + outOfStockCount > 0
+                  ? `${lowStockCount + outOfStockCount} need restock`
+                  : "All stocked"}
+              </p>
+            </div>
+          </Link>
+        </div>
+      </div>
+
+      {/* PWA Mobile Installation Banner */}
       <PwaInstallBanner />
 
       {/* Due Date & Debt Reminder Banner */}
@@ -231,22 +340,20 @@ export default function MobileHomePage() {
           className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
             debtSummary.overdue.count > 0
               ? "bg-destructive/10 border-destructive/25 text-destructive"
-              : debtSummary.dueToday.count > 0
-              ? "bg-warning/10 border-warning/25 text-warning"
-              : "bg-warning/10 border-warning/20 text-warning"
+              : "bg-warning/10 border-warning/25 text-warning"
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Clock className="w-4 h-4 shrink-0" />
-            <div>
-              <p className="text-xs font-bold">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold truncate">
                 {debtSummary.overdue.count > 0
                   ? `${debtSummary.overdue.count} overdue payment${debtSummary.overdue.count === 1 ? "" : "s"} (GH₵${debtSummary.overdue.amount.toFixed(2)})`
                   : debtSummary.dueToday.count > 0
                   ? `${debtSummary.dueToday.count} payment${debtSummary.dueToday.count === 1 ? "" : "s"} due today (GH₵${debtSummary.dueToday.amount.toFixed(2)})`
                   : `GH₵${debtSummary.totalOutstandingDebt.toFixed(2)} outstanding customer credit`}
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground truncate">
                 {debtSummary.upcoming.count > 0
                   ? `${debtSummary.upcoming.count} upcoming in 7d • Tap to view debtors`
                   : "Tap to inspect accounts & send reminders"}
@@ -261,121 +368,117 @@ export default function MobileHomePage() {
       {(lowStockCount > 0 || outOfStockCount > 0) && (
         <Link
           href="/mobile/products?filter=low"
-          className="flex items-center justify-between p-3.5 rounded-md bg-warning/10 border border-warning/20 text-warning"
+          className="flex items-center justify-between p-3.5 rounded-2xl bg-warning/10 border border-warning/25 text-warning transition-all"
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <div>
-              <p className="text-xs font-medium">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold truncate">
                 {outOfStockCount > 0
                   ? `${outOfStockCount} out of stock, ${lowStockCount} low`
                   : `${lowStockCount} perfumes running low on stock`}
               </p>
-              <p className="text-[11px] text-muted-foreground">Tap to inspect inventory</p>
+              <p className="text-[11px] text-muted-foreground truncate">Tap to inspect inventory</p>
             </div>
           </div>
           <ArrowRight className="w-4 h-4 shrink-0" />
         </Link>
       )}
 
-      {/* Quick Access Tiles */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Link
-          href="/mobile/products"
-          className="p-3.5 rounded-md bg-card border border-border hover:border-border/80 transition-colors space-y-1.5"
-        >
-          <div className="w-7 h-7 rounded bg-muted text-foreground flex items-center justify-center">
-            <Package className="w-3.5 h-3.5" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-foreground">Check Stock</p>
-            <p className="text-[11px] text-muted-foreground">
-              {products.length} perfumes available
-            </p>
-          </div>
-        </Link>
-
-        <Link
-          href="/mobile/customers"
-          className="p-3.5 rounded-md bg-card border border-border hover:border-border/80 transition-colors space-y-1.5"
-        >
-          <div className="w-7 h-7 rounded bg-muted text-foreground flex items-center justify-center">
-            <Users className="w-3.5 h-3.5" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-foreground">Customers</p>
-            <p className="text-[11px] text-muted-foreground">
-              View debts & directory
-            </p>
-          </div>
-        </Link>
-      </div>
-
-      {/* Recent Sales List */}
-      <div className="space-y-2 pt-1">
+      {/* 4. Recent Sales Bento Card (Reference Image 1 Ranked List) */}
+      <div className="rounded-[28px] bg-card border border-border p-4 shadow-card space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Recent Sales
-          </h3>
+          <div>
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Latest Checkout Activity
+            </p>
+            <h3 className="text-base font-semibold text-foreground tracking-[-0.02em]">
+              Recent Sales
+            </h3>
+          </div>
           <Link
             href="/mobile/sales"
-            className="text-xs font-semibold text-primary hover:underline flex items-center gap-0.5"
+            aria-label="View all sales"
+            className="w-8 h-8 rounded-full bg-secondary border border-border/80 flex items-center justify-center text-foreground hover:bg-primary hover:text-primary-foreground transition-colors shrink-0"
           >
-            See All <ArrowRight className="w-3 h-3" />
+            <ArrowUpRight className="w-4 h-4" />
           </Link>
         </div>
 
         {loadingSales ? (
-          <div className="p-4 rounded-md bg-card border border-border text-center text-xs text-muted-foreground">
+          <div className="p-4 rounded-2xl bg-secondary/40 text-center text-xs text-muted-foreground">
             Loading recent sales...
           </div>
         ) : recentSales.length === 0 ? (
-          <div className="p-5 rounded-md border border-dashed border-border text-center space-y-2">
-            <p className="text-xs font-medium text-foreground">No sales recorded yet today</p>
+          <div className="p-5 rounded-2xl border border-dashed border-border text-center space-y-1.5">
+            <p className="text-xs font-semibold text-foreground">No sales recorded yet today</p>
             <p className="text-[11px] text-muted-foreground">
               Tap &apos;+ New Sale&apos; to record your first perfume sale.
             </p>
           </div>
         ) : (
-          <div className="space-y-1.5">
-            {recentSales.map((sale) => (
-              <div
-                key={sale.id}
-                className="p-3 rounded-md bg-card border border-border flex items-center justify-between"
-              >
-                <div>
-                  <p className="text-xs font-medium text-foreground">
-                    {sale.customer?.name || "Walk-in Customer"}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {sale.items?.length || 1} item(s) • {new Date(sale.saleDate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-bold text-foreground tabular-nums">
-                    GH₵{sale.totalAmount.toFixed(2)}
-                  </p>
-                  <div className="flex items-center gap-1.5 justify-end">
-                    {(sale as any).cancellationRequest?.status === "PENDING" && (
-                      <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30">
-                        Cancel Pending
-                      </span>
-                    )}
-                    <span
-                      className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                        sale.paymentStatus === "PAID"
-                          ? "bg-success/10 text-success"
-                          : sale.paymentStatus === "PARTIAL"
-                          ? "bg-warning/10 text-warning"
-                          : "bg-destructive/10 text-destructive"
-                      }`}
-                    >
-                      {sale.paymentStatus}
+          <div className="space-y-2">
+            {recentSales.map((sale, idx) => {
+              const name = sale.customer?.name || "Walk-in Customer";
+              const initials = name
+                .split(" ")
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || "")
+                .join("") || "WC";
+
+              return (
+                <Link
+                  key={sale.id}
+                  href="/mobile/sales"
+                  className="p-3 rounded-2xl bg-secondary/45 border border-border/60 flex items-center justify-between gap-3 hover:border-foreground/20 active:scale-[0.99] transition-all"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[11px] font-mono text-muted-foreground w-4 shrink-0 tabular-nums">
+                      {String(idx + 1).padStart(2, "0")}
                     </span>
+                    <div className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-[11px] font-semibold text-foreground shrink-0">
+                      {initials}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground truncate">
+                        {name}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {sale.items?.length || 1} item(s) •{" "}
+                        {new Date(sale.saleDate).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))}
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-semibold text-foreground tabular-nums">
+                      GH₵{sale.totalAmount.toFixed(2)}
+                    </p>
+                    <div className="flex items-center gap-1 justify-end mt-0.5">
+                      {(sale as any).cancellationRequest?.status === "PENDING" && (
+                        <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30">
+                          Cancel Pending
+                        </span>
+                      )}
+                      <span
+                        className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                          sale.paymentStatus === "PAID"
+                            ? "bg-success/10 text-success"
+                            : sale.paymentStatus === "PARTIAL"
+                            ? "bg-warning/10 text-warning"
+                            : "bg-destructive/10 text-destructive"
+                        }`}
+                      >
+                        {sale.paymentStatus}
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </div>

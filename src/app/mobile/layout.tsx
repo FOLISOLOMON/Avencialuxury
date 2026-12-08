@@ -3,7 +3,6 @@
 import React, { useEffect } from "react";
 import { MobileHeader } from "@/components/mobile/MobileHeader";
 import { MobileNavBar } from "@/components/mobile/MobileNavBar";
-import { MobileAiOrb } from "@/components/mobile/MobileAiOrb";
 import { DesktopOpBanner } from "@/components/mobile/DesktopOpBanner";
 import { syncManager } from "@/lib/mobile/sync";
 
@@ -52,10 +51,7 @@ export default function MobileLayout({
           {children}
         </main>
 
-        {/* 3. Floating AI Orb Button */}
-        <MobileAiOrb />
-
-        {/* 4. Bottom Thumb-Friendly Navigation Bar */}
+        {/* 3. Bottom Floating Capsule Navigation Dock */}
         <MobileNavBar />
       </div>
     </div>

@@ -2,128 +2,84 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
-import {
-  Home,
-  Receipt,
-  Plus,
-  Package,
-  Users,
-} from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Home, Receipt, Plus, Package, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 function MobileNavBarContent() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
 
-  const isCurrent = (path: string) => {
-    if (path === "/mobile") {
-      return pathname === "/mobile";
-    }
-    return pathname.startsWith(path);
-  };
-
-  // On the dedicated checkout screen (/mobile/sell), hide the navigation bar
-  // so the Complete Sale action bar is 100% visible and unobstructed
+  // Keep /mobile/sell checkout bar completely unobstructed
   if (pathname === "/mobile/sell") {
     return null;
   }
 
-  const isSellActive = pathname === "/mobile/sell";
+  const navItems = [
+    {
+      href: "/mobile",
+      label: "Home",
+      icon: Home,
+      active:
+        pathname === "/mobile" &&
+        !pathname.startsWith("/mobile/sales") &&
+        !pathname.startsWith("/mobile/products") &&
+        !pathname.startsWith("/mobile/customers"),
+    },
+    {
+      href: "/mobile/sales",
+      label: "Sales",
+      icon: Receipt,
+      active: pathname.startsWith("/mobile/sales"),
+    },
+    {
+      href: "/mobile/sell",
+      label: "New Sale",
+      icon: Plus,
+      active: pathname === "/mobile/sell",
+      isAction: true,
+    },
+    {
+      href: "/mobile/products",
+      label: "Products",
+      icon: Package,
+      active: pathname.startsWith("/mobile/products"),
+    },
+    {
+      href: "/mobile/customers",
+      label: "Customers",
+      icon: Users,
+      active: pathname.startsWith("/mobile/customers"),
+    },
+  ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none pb-[max(0.5rem,env(safe-area-inset-bottom))] px-3 flex justify-center">
-      <div className="w-full max-w-md relative pointer-events-auto">
-        
-        {/* Center Hero: Elevated Floating Circular (+) Action Button */}
-        <Link
-          href="/mobile/sell"
-          aria-label="New Sale"
-          className={cn(
-            "absolute -top-6 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full",
-            "bg-primary text-primary-foreground",
-            "shadow-[0_10px_25px_-3px_rgba(0,0,0,0.45)] dark:shadow-[0_10px_25px_-3px_rgba(0,0,0,0.85)]",
-            "border-[3.5px] border-card flex items-center justify-center",
-            "active:scale-90 hover:scale-105 transition-all z-20 group",
-            isSellActive && "ring-4 ring-ring/30"
-          )}
-        >
-          <Plus className="w-6 h-6 stroke-[3] transition-transform group-hover:rotate-90 duration-300" />
-        </Link>
-
-        {/* Notched Container with SVG Sculpted Scoop */}
-        <div className="relative w-full h-[68px]">
-          {/* SVG Background Path defining the smooth curved cutout notch */}
-          <svg
-            viewBox="0 0 400 68"
-            preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full fill-card/95 backdrop-blur-xl stroke-border/80 stroke-1 drop-shadow-md transition-colors"
-          >
-            <path d="M 0,22 A 22,22 0 0,1 22,0 L 152,0 C 166,0 172,28 200,28 C 228,28 234,0 248,0 L 378,0 A 22,22 0 0,1 400,22 L 400,68 L 0,68 Z" />
-          </svg>
-
-          {/* Grid of 5 columns */}
-          <div className="relative z-10 grid grid-cols-5 h-full items-center px-1">
-            {/* 1. Home */}
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none pb-[max(0.85rem,env(safe-area-inset-bottom))] px-4 flex justify-center"
+    >
+      {/* Reference Image 1 Floating Rounded-Full Capsule Dock */}
+      <div className="pointer-events-auto rounded-full bg-card/95 backdrop-blur-xl border border-border shadow-floating p-1.5 flex items-center gap-1.5">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
             <Link
-              href="/mobile"
+              key={item.href}
+              href={item.href}
+              aria-label={item.label}
+              title={item.label}
               className={cn(
-                "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
-                isCurrent("/mobile") && !isSellActive && !pathname.startsWith("/mobile/sales") && !pathname.startsWith("/mobile/customers") && !pathname.startsWith("/mobile/products")
-                  ? "text-primary font-bold"
-                  : "text-muted-foreground/75 hover:text-foreground font-medium"
+                "w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95",
+                item.active
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : item.isAction
+                  ? "bg-secondary text-foreground hover:bg-primary hover:text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary/70"
               )}
             >
-              <Home className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile") && !isSellActive && !pathname.startsWith("/mobile/sales") && !pathname.startsWith("/mobile/customers") && !pathname.startsWith("/mobile/products") && "stroke-[2.5]")} />
-              <span className="text-[10px] mt-0.5 tracking-tight">Home</span>
+              <Icon className={cn("w-5 h-5", item.active && "stroke-[2.25]")} />
             </Link>
-
-            {/* 2. Sales */}
-            <Link
-              href="/mobile/sales"
-              className={cn(
-                "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
-                isCurrent("/mobile/sales")
-                  ? "text-primary font-bold"
-                  : "text-muted-foreground/75 hover:text-foreground font-medium"
-              )}
-            >
-              <Receipt className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/sales") && "stroke-[2.5]")} />
-              <span className="text-[10px] mt-0.5 tracking-tight">Sales</span>
-            </Link>
-
-            {/* 3. Center Spacer (Under the floating (+) button) */}
-            <div className="pointer-events-none flex items-center justify-center h-full" aria-hidden="true" />
-
-            {/* 4. Products */}
-            <Link
-              href="/mobile/products"
-              className={cn(
-                "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
-                isCurrent("/mobile/products")
-                  ? "text-primary font-bold"
-                  : "text-muted-foreground/75 hover:text-foreground font-medium"
-              )}
-            >
-              <Package className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/products") && "stroke-[2.5]")} />
-              <span className="text-[10px] mt-0.5 tracking-tight">Products</span>
-            </Link>
-
-            {/* 5. Customers */}
-            <Link
-              href="/mobile/customers"
-              className={cn(
-                "flex flex-col items-center justify-center py-1 rounded-xl text-center transition-colors active:scale-95 group",
-                isCurrent("/mobile/customers")
-                  ? "text-primary font-bold"
-                  : "text-muted-foreground/75 hover:text-foreground font-medium"
-              )}
-            >
-              <Users className={cn("w-5 h-5 transition-transform group-hover:scale-105", isCurrent("/mobile/customers") && "stroke-[2.5]")} />
-              <span className="text-[10px] mt-0.5 tracking-tight">Customers</span>
-            </Link>
-          </div>
-        </div>
+          );
+        })}
       </div>
     </nav>
   );

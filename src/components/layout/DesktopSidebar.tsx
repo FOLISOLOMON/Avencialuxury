@@ -119,23 +119,21 @@ export function DesktopSidebar() {
       {/* Brand Header */}
       <div className="h-16 px-4 border-b border-border flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5 group min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#141417] dark:bg-[#1E1E24] border border-border p-1 flex items-center justify-center overflow-hidden flex-shrink-0">
-            <Image
-              src="/logo/avencia-tile-dark.png"
-              alt="Avencia"
-              width={26}
-              height={26}
-              className="w-full h-full object-contain rounded-md"
-              priority
-            />
-          </div>
           <div className="min-w-0">
             <Image
-              src={resolvedTheme === "dark" ? "/logo/avencia-lockup-light.png" : "/logo/avencia-lockup-dark.png"}
+              src="/logo/avencia-lockup-dark.png"
               alt="Avencia"
-              width={92}
-              height={24}
-              className="h-5 w-auto object-contain"
+              width={116}
+              height={32}
+              className="h-7 w-auto object-contain block dark:hidden"
+              priority
+            />
+            <Image
+              src="/logo/avencia-lockup-light.png"
+              alt="Avencia"
+              width={116}
+              height={32}
+              className="h-7 w-auto object-contain hidden dark:block"
               priority
             />
             <span className="text-[10px] text-muted-foreground block leading-tight mt-0.5">

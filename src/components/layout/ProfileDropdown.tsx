@@ -52,13 +52,20 @@ export function ProfileDropdown() {
         aria-label="User Profile & Settings Menu"
         aria-expanded={isOpen}
       >
-        <div className="w-9 h-9 rounded-full bg-[#141417] border border-border p-1 flex items-center justify-center overflow-hidden shadow-xs">
+        <div className="w-9 h-9 rounded-full bg-secondary border border-border p-1.5 flex items-center justify-center overflow-hidden shadow-xs">
           <Image
-            src="/logo/avencia-tile-dark.png"
+            src="/logo/avencia-mark-dark.png"
             alt="Avencia Profile"
-            width={32}
-            height={32}
-            className="w-full h-full object-contain rounded-full"
+            width={24}
+            height={24}
+            className="w-full h-full object-contain block dark:hidden"
+          />
+          <Image
+            src="/logo/avencia-mark-light.png"
+            alt="Avencia Profile"
+            width={24}
+            height={24}
+            className="w-full h-full object-contain hidden dark:block"
           />
         </div>
         <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
