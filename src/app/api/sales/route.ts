@@ -177,16 +177,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // WORKER DISCOUNT RESTRICTION: Workers cannot apply invoice discounts without owner authorization
-    if (auth!.user.role === "WORKER" && discount > 0) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Forbidden: Workers are not authorized to apply sale discounts without owner approval.",
-        },
-        { status: 403 }
-      );
-    }
+    // Workers can apply validated discounts (<= subtotal checked in createSale), while unit price remains locked above.
 
     const rawIdempotencyKey =
       request.headers.get("x-offline-idempotency-key") ||

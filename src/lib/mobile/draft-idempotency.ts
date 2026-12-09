@@ -92,6 +92,10 @@ export function canUserEditPriceOrDiscount(role?: string | null): boolean {
   return role === "OWNER";
 }
 
+export function canUserApplyDiscount(role?: string | null): boolean {
+  return role === "OWNER" || role === "WORKER";
+}
+
 /**
  * Returns the authoritative product selling price when the user is a WORKER,
  * or the sanitized non-negative price when the user is an OWNER.
@@ -113,13 +117,13 @@ export function resolveAuthoritativeCartUnitPrice(params: {
 }
 
 /**
- * Forces discount to 0 for WORKER accounts.
+ * Sanitizes requested non-negative discount for OWNER and WORKER accounts.
  */
 export function resolveAuthoritativeDiscount(params: {
   requestedDiscount: number | string;
   userRole?: string | null;
 }): number {
-  if (!canUserEditPriceOrDiscount(params.userRole)) {
+  if (!canUserApplyDiscount(params.userRole)) {
     return 0;
   }
   const parsed = typeof params.requestedDiscount === "number"

@@ -68,6 +68,7 @@ interface InventoryTxn {
   };
   batch: {
     reference: string;
+    status?: string;
   } | null;
 }
 
@@ -77,8 +78,9 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Operational Filter Tabs
-  const [activeTab, setActiveTab] = useState<"ALL" | "LOW_STOCK" | "OUT_OF_STOCK" | "LEDGER">("ALL");
+  // Operational Filter Tabs (default to ACTIVE stock so closed-batch 0-unit items stay in History)
+  const [activeTab, setActiveTab] = useState<"ACTIVE" | "LOW_STOCK" | "CLOSED_HISTORY" | "LEDGER">("ACTIVE");
+  const [ledgerScope, setLedgerScope] = useState<"ACTIVE" | "ALL">("ACTIVE");
   const [search, setSearch] = useState("");
 
   // Stock Adjustment Sheet
@@ -118,7 +120,12 @@ export default function InventoryPage() {
   }, [search]);
 
   const openAdjustModal = (productId?: string) => {
-    setAdjustProductId(productId || (summary?.products[0]?.id || ""));
+    setAdjustProductId(
+      productId ||
+        activeStockProducts[0]?.id ||
+        products[0]?.id ||
+        ""
+    );
     setAdjustType("DAMAGE");
     setAdjustQuantity("1");
     setAdjustNote("");
@@ -163,18 +170,26 @@ export default function InventoryPage() {
     }
   };
 
-  const products = summary?.products || [];
+  const products = useMemo(() => summary?.products || [], [summary]);
+
+  const activeStockProducts = useMemo(() => products.filter((p) => p.stockUnits > 0), [products]);
+  const lowStockProducts = useMemo(() => products.filter((p) => p.isLowStock && p.stockUnits > 0), [products]);
+  const closedOrOutProducts = useMemo(() => products.filter((p) => p.stockUnits <= 0), [products]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (activeTab === "LOW_STOCK") return p.isLowStock && p.stockUnits > 0;
-      if (activeTab === "OUT_OF_STOCK") return p.stockUnits <= 0;
-      return true;
-    });
-  }, [products, activeTab]);
+    if (activeTab === "ACTIVE") return activeStockProducts;
+    if (activeTab === "LOW_STOCK") return lowStockProducts;
+    if (activeTab === "CLOSED_HISTORY") return closedOrOutProducts;
+    return activeStockProducts;
+  }, [activeTab, activeStockProducts, lowStockProducts, closedOrOutProducts]);
+
+  const filteredLedger = useMemo(() => {
+    if (ledgerScope === "ALL") return ledger;
+    return ledger.filter((txn) => !txn.batch || txn.batch.status === "ACTIVE");
+  }, [ledger, ledgerScope]);
 
   const stockPg = usePagination(filteredProducts, 12);
-  const ledgerPg = usePagination(ledger, 15);
+  const ledgerPg = usePagination(filteredLedger, 15);
 
   return (
     <div className="space-y-6 pb-24 md:pb-8">
@@ -247,14 +262,14 @@ export default function InventoryPage() {
           <div className="inline-flex p-1 bg-muted rounded-full border border-border self-start sm:self-auto overflow-x-auto">
             <button
               type="button"
-              onClick={() => setActiveTab("ALL")}
+              onClick={() => setActiveTab("ACTIVE")}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
-                activeTab === "ALL"
+                activeTab === "ACTIVE"
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              All Stock ({products.length})
+              Active Stock ({activeStockProducts.length})
             </button>
             <button
               type="button"
@@ -265,18 +280,18 @@ export default function InventoryPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Low Stock ({summary?.lowStockCount || 0})
+              Low Stock ({lowStockProducts.length})
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("OUT_OF_STOCK")}
+              onClick={() => setActiveTab("CLOSED_HISTORY")}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors shrink-0 ${
-                activeTab === "OUT_OF_STOCK"
-                  ? "bg-destructive text-white shadow-xs"
+                activeTab === "CLOSED_HISTORY"
+                  ? "bg-secondary text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Out of Stock
+              Closed / Out of Stock ({closedOrOutProducts.length})
             </button>
             <button
               type="button"
@@ -287,7 +302,7 @@ export default function InventoryPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Audit Trail ({ledger.length})
+              Audit Trail ({filteredLedger.length})
             </button>
           </div>
         </div>
@@ -429,16 +444,44 @@ export default function InventoryPage() {
       {/* Audit History Ledger (Tab: LEDGER) */}
       {activeTab === "LEDGER" && (
         <Card className="p-0 overflow-hidden">
-          <div className="p-4 border-b border-border flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground">
-              Inventory Audit Entries
-            </h3>
-            <span className="text-xs text-muted-foreground">{ledger.length} events logged</span>
+          <div className="p-4 border-b border-border flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">
+                Inventory Audit Entries
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {filteredLedger.length} events shown ({ledger.length} total recorded)
+              </p>
+            </div>
+            <div className="inline-flex p-0.5 bg-muted rounded-full border border-border">
+              <button
+                type="button"
+                onClick={() => setLedgerScope("ACTIVE")}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  ledgerScope === "ACTIVE"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Active Batches
+              </button>
+              <button
+                type="button"
+                onClick={() => setLedgerScope("ALL")}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  ledgerScope === "ALL"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                All History
+              </button>
+            </div>
           </div>
 
-          {ledger.length === 0 ? (
+          {filteredLedger.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground">
-              <p className="text-xs">No ledger entries recorded yet</p>
+              <p className="text-xs">No ledger entries match this filter</p>
             </div>
           ) : (
             <div>
@@ -476,7 +519,18 @@ export default function InventoryPage() {
                             <Badge variant="outline">{txn.type}</Badge>
                           </td>
                           <td className="py-3 px-4 text-xs text-muted-foreground">
-                            {txn.batch?.reference || "—"}
+                            {txn.batch ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>{txn.batch.reference}</span>
+                                {txn.batch.status && txn.batch.status !== "ACTIVE" && (
+                                  <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-medium text-muted-foreground">
+                                    Closed
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                           <td className="py-3 px-4 text-xs text-muted-foreground italic">
                             {txn.note || "—"}

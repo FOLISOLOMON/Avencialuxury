@@ -357,7 +357,7 @@ export async function getInventorySummary(businessId: string) {
       0
     );
     const potentialRevenue = stockUnits * p.sellingPrice.toNumber();
-    const isLowStock = stockUnits <= p.lowStockThreshold;
+    const isLowStock = stockUnits > 0 && stockUnits <= p.lowStockThreshold;
 
     totalUnitsInStock += stockUnits;
     totalStockCostValue += stockCostValue;
@@ -409,7 +409,7 @@ export async function getInventoryLedger(
     orderBy: { createdAt: "desc" },
     include: {
       product: { select: { name: true, sku: true } },
-      batch: { select: { reference: true } },
+      batch: { select: { reference: true, status: true } },
     },
   });
 }

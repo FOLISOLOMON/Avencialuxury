@@ -195,7 +195,7 @@ function MobileSellContent() {
     });
   };
 
-  // Calculations (Workers always use authoritative product sellingPrice and 0 discount)
+  // Calculations (Workers keep authoritative product sellingPrice, while both OWNER and WORKER can apply validated discounts)
   const subtotal = useMemo(() => {
     return cart.reduce((sum, item) => {
       const effectivePrice = resolveAuthoritativeCartUnitPrice({
@@ -663,8 +663,8 @@ function MobileSellContent() {
         </div>
       )}
 
-      {/* 3.1 SALES DISCOUNT (Strictly OWNER only — hidden for WORKER accounts) */}
-      {cart.length > 0 && canEditPricing && (
+      {/* 3.1 SALES DISCOUNT (Available to both OWNER and WORKER with subtotal cap) */}
+      {cart.length > 0 && (
         <div className="p-3.5 rounded-2xl bg-card border border-border shadow-xs space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-foreground flex items-center gap-1.5">

@@ -14,14 +14,11 @@ export type ActionResponse<T = any> = {
 export async function createSaleAction(input: CreateSaleInput): Promise<ActionResponse> {
   try {
     const auth = await requireServerActionAuth();
-    if (auth.user.role === "WORKER" && input.discount && input.discount > 0) {
-      throw new Error("Forbidden: Workers are not authorized to apply sale discounts without owner approval.");
-    }
     const validatedData = createSaleSchema.parse({
       ...input,
       businessId: auth.businessId,
       creatorId: auth.user.id,
-      discount: auth.user.role === "WORKER" ? 0 : input.discount,
+      discount: input.discount ?? 0,
     });
     const sale = await createSale(validatedData);
 

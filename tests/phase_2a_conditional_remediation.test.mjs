@@ -552,7 +552,7 @@ describe("Condition 3 (DEF-03) — Sale Edit & Cancellation Authorization and Mu
 // CONDITION 4 (DEF-04): WORKER MOBILE POS PRICING, DISCOUNT & RECEIPT INTEGRITY
 // ============================================================================
 describe("Condition 4 (DEF-04) — Worker Mobile POS Pricing & Server-Confirmed Receipts", () => {
-  it("4.1 Restricts unit-price editing and discounts for WORKER while preserving them for OWNER", () => {
+  it("4.1 Restricts unit-price editing for WORKER while allowing validated discounts for both OWNER and WORKER", () => {
     assert.equal(canUserEditPriceOrDiscount("WORKER"), false);
     assert.equal(canUserEditPriceOrDiscount(null), false);
     assert.equal(canUserEditPriceOrDiscount(undefined), false);
@@ -578,11 +578,25 @@ describe("Condition 4 (DEF-04) — Worker Mobile POS Pricing & Server-Confirmed 
       400
     );
 
-    // Worker attempting a 50 GHS discount gets 0
+    // Worker applying a valid 50 GHS discount is permitted (negative/anonymous still 0)
     assert.equal(
       resolveAuthoritativeDiscount({
         requestedDiscount: 50,
         userRole: "WORKER",
+      }),
+      50
+    );
+    assert.equal(
+      resolveAuthoritativeDiscount({
+        requestedDiscount: -10,
+        userRole: "WORKER",
+      }),
+      0
+    );
+    assert.equal(
+      resolveAuthoritativeDiscount({
+        requestedDiscount: 50,
+        userRole: null,
       }),
       0
     );

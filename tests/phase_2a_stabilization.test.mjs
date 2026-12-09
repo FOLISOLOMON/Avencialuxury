@@ -143,17 +143,22 @@ describe("Stage 1 — Security Containment & Authorization Hardening", () => {
     }
   });
 
-  it("1.7 Worker discount restriction is enforced server-side on POST /api/sales and createSaleAction", () => {
+  it("1.7 Worker unit-price protection and validated non-negative discounts are enforced server-side on POST /api/sales", () => {
     const salesRoute = readRepoFile("src/app/api/sales/route.ts");
     const saleActions = readRepoFile("src/lib/actions/sale-actions.ts");
 
     assert.ok(
-      salesRoute.includes('auth!.user.role === "WORKER" && discount > 0'),
-      "POST /api/sales must reject non-zero discounts from WORKER sessions"
+      salesRoute.includes('auth!.user.role === "WORKER"') &&
+        salesRoute.includes("unitPrice = configuredSellingPrice"),
+      "POST /api/sales must lock unit prices to configuredSellingPrice for WORKER sessions"
     );
     assert.ok(
-      saleActions.includes('auth.user.role === "WORKER" && input.discount && input.discount > 0'),
-      "createSaleAction must reject non-zero discounts from WORKER sessions"
+      salesRoute.includes("isNaN(discount) || discount < 0"),
+      "POST /api/sales must reject negative or invalid discount values"
+    );
+    assert.ok(
+      saleActions.includes("discount: input.discount ?? 0"),
+      "createSaleAction must preserve validated discounts when submitted by authorized sessions"
     );
   });
 
