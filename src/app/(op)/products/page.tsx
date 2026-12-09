@@ -103,6 +103,8 @@ export default function ProductsPage() {
   const [editSellingPrice, setEditSellingPrice] = useState("");
   const [editDefaultCostPrice, setEditDefaultCostPrice] = useState("");
   const [editLowStockThreshold, setEditLowStockThreshold] = useState("3");
+  const [editTargetStock, setEditTargetStock] = useState("0");
+  const [editStockNote, setEditStockNote] = useState("");
   const [editDescription, setEditDescription] = useState("");
 
   const fetchActiveBatches = async () => {
@@ -189,6 +191,8 @@ export default function ProductsPage() {
     setEditSellingPrice(p.sellingPriceNum ? p.sellingPriceNum.toString() : "0");
     setEditDefaultCostPrice(p.defaultCostPriceNum ? p.defaultCostPriceNum.toString() : "0");
     setEditLowStockThreshold(p.lowStockThreshold ? p.lowStockThreshold.toString() : "3");
+    setEditTargetStock(String(p.remainingStock ?? 0));
+    setEditStockNote("");
     setEditDescription(p.description || "");
     setEditError(null);
   };
@@ -300,6 +304,13 @@ export default function ProductsPage() {
       return;
     }
 
+    const currentStock = editingProduct.remainingStock ?? 0;
+    const parsedTargetStock = parseInt(editTargetStock, 10);
+    if (isNaN(parsedTargetStock) || parsedTargetStock < 0) {
+      setEditError("Stock quantity must be a non-negative whole number.");
+      return;
+    }
+
     setEditSubmitting(true);
     try {
       const res = await fetch(`/api/products/${editingProduct.id}`, {
@@ -320,15 +331,42 @@ export default function ProductsPage() {
       });
 
       const json = await res.json();
-      if (json.success) {
-        setEditingProduct(null);
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("avencia:sync:products"));
-        }
-        fetchProducts();
-      } else {
+      if (!json.success) {
         setEditError(json.error || "Failed to update product");
+        return;
       }
+
+      const stockDelta = parsedTargetStock - currentStock;
+      if (stockDelta !== 0) {
+        const adjRes = await fetch("/api/inventory/adjust", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            productId: editingProduct.id,
+            type: stockDelta > 0 ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT",
+            quantity: Math.abs(stockDelta),
+            note: editStockNote.trim() || `Stock quantity edited from ${currentStock} to ${parsedTargetStock} on Products page`,
+          }),
+        });
+        const adjJson = await adjRes.json();
+        if (!adjJson.success) {
+          setEditError(
+            `Product details saved, but stock update failed: ${adjJson.error || "Adjustment failed"}`
+          );
+          fetchProducts();
+          return;
+        }
+      }
+
+      setEditingProduct(null);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("avencia:sync:products"));
+        if (stockDelta !== 0) {
+          window.dispatchEvent(new CustomEvent("avencia:sync:inventory"));
+          window.dispatchEvent(new CustomEvent("avencia:sync:batches"));
+        }
+      }
+      fetchProducts();
     } catch (err: any) {
       setEditError(err.message || "Server error updating product");
     } finally {
@@ -915,13 +953,49 @@ export default function ProductsPage() {
             />
           </div>
 
-          <Input
-            label="Low Stock Alert Threshold"
-            type="number"
-            min="1"
-            value={editLowStockThreshold}
-            onChange={(e) => setEditLowStockThreshold(e.target.value)}
-          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Low Stock Alert Threshold"
+              type="number"
+              min="1"
+              value={editLowStockThreshold}
+              onChange={(e) => setEditLowStockThreshold(e.target.value)}
+            />
+            <div>
+              <Input
+                label="Stock Quantity (Units)"
+                type="number"
+                min="0"
+                value={editTargetStock}
+                onChange={(e) => setEditTargetStock(e.target.value)}
+              />
+              {editingProduct && (() => {
+                const parsed = parseInt(editTargetStock, 10);
+                const diff = isNaN(parsed) ? 0 : parsed - (editingProduct.remainingStock ?? 0);
+                return (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Current: {editingProduct.remainingStock ?? 0} units
+                    {diff !== 0 && (
+                      <span className={diff > 0 ? " text-success font-semibold" : " text-warning font-semibold"}>
+                        {" "}({diff > 0 ? `+${diff}` : diff} adjustment)
+                      </span>
+                    )}
+                  </p>
+                );
+              })()}
+            </div>
+          </div>
+
+          {editingProduct &&
+            !isNaN(parseInt(editTargetStock, 10)) &&
+            parseInt(editTargetStock, 10) !== (editingProduct.remainingStock ?? 0) && (
+              <Input
+                label="Stock Adjustment Reason (Optional)"
+                value={editStockNote}
+                onChange={(e) => setEditStockNote(e.target.value)}
+                placeholder="e.g., Physical stock count correction"
+              />
+            )}
 
           <Textarea
             label="Product Notes"

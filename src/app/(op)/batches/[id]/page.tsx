@@ -122,6 +122,14 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   // Camera Scanner
   const [showCamera, setShowCamera] = useState(false);
 
+  // Edit Batch Item Stock Sheet
+  const [editingItem, setEditingItem] = useState<BatchItem | null>(null);
+  const [editItemQty, setEditItemQty] = useState("");
+  const [editItemUnitCost, setEditItemUnitCost] = useState("");
+  const [editItemReason, setEditItemReason] = useState("");
+  const [editItemSubmitting, setEditItemSubmitting] = useState(false);
+  const [editItemError, setEditItemError] = useState<string | null>(null);
+
   const fetchBatch = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -323,6 +331,68 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     }
   };
 
+  const openEditItemModal = (item: BatchItem) => {
+    setEditingItem(item);
+    setEditItemQty(String(item.quantityPurchased));
+    setEditItemUnitCost(String(item.unitCost));
+    setEditItemReason("");
+    setEditItemError(null);
+  };
+
+  const handleEditBatchItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    setEditItemError(null);
+
+    const qty = parseInt(editItemQty, 10);
+    const consumed = editingItem.quantityPurchased - editingItem.quantityRemaining;
+    if (isNaN(qty) || qty < 1) {
+      setEditItemError("Quantity purchased must be at least 1.");
+      return;
+    }
+    if (qty < consumed) {
+      setEditItemError(
+        `Cannot set quantity below ${consumed} because ${consumed} unit(s) have already been sold or deducted.`
+      );
+      return;
+    }
+
+    const cost = parseFloat(editItemUnitCost || "0");
+    if (isNaN(cost) || cost < 0) {
+      setEditItemError("Unit cost must be a valid non-negative number.");
+      return;
+    }
+
+    setEditItemSubmitting(true);
+    try {
+      const res = await fetch(`/api/batches/${batchId}/items/${editingItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quantityPurchased: qty,
+          unitCost: consumed === 0 ? cost : undefined,
+          reason: editItemReason.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        await fetchBatch();
+        setEditingItem(null);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("avencia:sync:batches"));
+          window.dispatchEvent(new CustomEvent("avencia:sync:inventory"));
+          window.dispatchEvent(new CustomEvent("avencia:sync:products"));
+        }
+      } else {
+        setEditItemError(json.error || "Failed to update batch stock");
+      }
+    } catch (err: any) {
+      setEditItemError(err?.message || "Server error updating batch stock");
+    } finally {
+      setEditItemSubmitting(false);
+    }
+  };
+
   if (loading && !batch) {
     return (
       <div className="py-24 text-center">
@@ -489,6 +559,9 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                     <th className="py-3 px-4 text-right">Remaining Stock</th>
                     <th className="py-3 px-4">Sell-Through</th>
                     <th className="py-3 px-4 text-right">Total Cost</th>
+                    {batch.status === "ACTIVE" && (
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -531,6 +604,19 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                         <td className="py-3 px-4 text-right text-sm font-bold text-foreground tabular-nums">
                           <Money amount={item.totalCost} />
                         </td>
+                        {batch.status === "ACTIVE" && (
+                          <td className="py-3 px-4 text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => openEditItemModal(item)}
+                              className="h-7 px-2.5 text-xs gap-1"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </Button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -567,8 +653,18 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border">
-                      <span>{item.quantityRemaining} of {item.quantityPurchased} left</span>
-                      <span>{itemProgress}% sold through</span>
+                      <span>{item.quantityRemaining} of {item.quantityPurchased} left ({itemProgress}% sold)</span>
+                      {batch.status === "ACTIVE" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditItemModal(item)}
+                          className="h-7 px-2.5 text-xs gap-1"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit</span>
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );
@@ -847,6 +943,109 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             </form>
           )}
         </div>
+      </Sheet>
+
+      {/* EDIT BATCH ITEM STOCK SHEET */}
+      <Sheet
+        isOpen={!!editingItem}
+        onClose={() => setEditingItem(null)}
+        title="Edit Batch Stock"
+        description={editingItem ? `${editingItem.product.name}${editingItem.product.sku ? ` (${editingItem.product.sku})` : ""}` : ""}
+      >
+        {editingItem && (() => {
+          const consumedUnits = editingItem.quantityPurchased - editingItem.quantityRemaining;
+          const parsedQty = parseInt(editItemQty, 10);
+          const validQty = !isNaN(parsedQty) && parsedQty >= Math.max(1, consumedUnits) ? parsedQty : editingItem.quantityPurchased;
+          const previewRemaining = Math.max(0, validQty - consumedUnits);
+          const parsedCost = parseFloat(editItemUnitCost || "0");
+          const effectiveUnitCost = consumedUnits === 0 && !isNaN(parsedCost) && parsedCost >= 0 ? parsedCost : editingItem.unitCost;
+
+          return (
+            <form onSubmit={handleEditBatchItem} className="space-y-4 pt-2">
+              {editItemError && (
+                <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{editItemError}</span>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-muted/50 border border-border grid grid-cols-3 gap-2 text-center">
+                <div>
+                  <div className="text-[11px] text-muted-foreground">Purchased</div>
+                  <div className="text-sm font-bold text-foreground tabular-nums">{editingItem.quantityPurchased}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-muted-foreground">Sold / Used</div>
+                  <div className="text-sm font-bold text-foreground tabular-nums">{consumedUnits}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-muted-foreground">New Remaining</div>
+                  <div className="text-sm font-bold text-primary tabular-nums">{previewRemaining}</div>
+                </div>
+              </div>
+
+              <Input
+                label="Quantity Purchased (Total Bottles in Shipment)"
+                type="number"
+                min={Math.max(1, consumedUnits)}
+                value={editItemQty}
+                onChange={(e) => setEditItemQty(e.target.value)}
+                required
+              />
+
+              <div>
+                <Input
+                  label="Unit Cost in Batch (GH₵)"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={editItemUnitCost}
+                  onChange={(e) => setEditItemUnitCost(e.target.value)}
+                  disabled={consumedUnits > 0}
+                  required
+                />
+                {consumedUnits > 0 && (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    Unit cost is locked for FIFO integrity because {consumedUnits} unit(s) have already been consumed.
+                  </p>
+                )}
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-muted/30 border border-border flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Updated Line Total Cost</span>
+                <span className="font-bold text-foreground tabular-nums">
+                  {formatCurrency(Math.round(validQty * effectiveUnitCost * 100) / 100)}
+                </span>
+              </div>
+
+              <Input
+                label="Reason / Note (Optional)"
+                value={editItemReason}
+                onChange={(e) => setEditItemReason(e.target.value)}
+                placeholder="e.g., Recounted shipment cartons"
+              />
+
+              <div className="pt-2 flex gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setEditingItem(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="flex-1 font-semibold"
+                  isLoading={editItemSubmitting}
+                >
+                  Save Stock
+                </Button>
+              </div>
+            </form>
+          );
+        })()}
       </Sheet>
 
       {/* CLOSE BATCH CONFIRM DIALOG */}

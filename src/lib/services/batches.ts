@@ -538,3 +538,160 @@ export async function updateBatchAdditionalCosts(
     });
   });
 }
+
+export interface UpdateBatchItemInput {
+  businessId: string;
+  batchId: string;
+  batchItemId: string;
+  quantityPurchased: number;
+  unitCost?: number;
+  reason?: string | null;
+  actorId?: string | null;
+}
+
+/**
+ * Edits the purchased quantity (and optionally unit cost before sales begin)
+ * on an ACTIVE batch line while preserving FIFO & inventory reconciliation invariants.
+ */
+export async function updateBatchItem(input: UpdateBatchItemInput) {
+  await ensureDefaultBusiness(input.businessId);
+
+  const { businessId, batchId, batchItemId, quantityPurchased, unitCost, reason, actorId } = input;
+
+  if (!Number.isInteger(quantityPurchased) || quantityPurchased < 1) {
+    throw new Error("Quantity purchased must be a positive whole number (at least 1).");
+  }
+  if (unitCost !== undefined && (!Number.isFinite(unitCost) || unitCost < 0)) {
+    throw new Error("Unit cost must be a non-negative number.");
+  }
+
+  return await prisma.$transaction(
+    async (tx) => {
+      const itemRef = await tx.batchItem.findFirst({
+        where: { id: batchItemId, batchId, batch: { businessId } },
+        select: { id: true, productId: true },
+      });
+
+      if (!itemRef) {
+        throw new Error("Batch item not found");
+      }
+
+      // Canonical lock order: Product ASC -> Batch ASC -> BatchItem ASC
+      await acquireInventoryLocks(tx, {
+        productIds: [itemRef.productId],
+        batchIds: [batchId],
+        batchItemIds: [batchItemId],
+      });
+
+      const batch = await tx.batch.findFirst({
+        where: { id: batchId, businessId },
+      });
+      if (!batch) {
+        throw new Error("Batch not found");
+      }
+      if (batch.status !== "ACTIVE") {
+        throw new Error("Cannot edit stock on a completed or archived batch.");
+      }
+
+      const existingItem = await tx.batchItem.findUnique({
+        where: { id: batchItemId },
+        include: { product: true },
+      });
+      if (!existingItem || existingItem.batchId !== batchId) {
+        throw new Error("Batch item not found");
+      }
+
+      const consumedUnits = existingItem.quantityPurchased - existingItem.quantityRemaining;
+      if (quantityPurchased < consumedUnits) {
+        throw new Error(
+          `Cannot set quantity to ${quantityPurchased}. ${consumedUnits} unit(s) from this batch line have already been sold or deducted.`
+        );
+      }
+
+      const prevUnitCostP = Math.round(existingItem.unitCost.toNumber() * 100);
+      const nextUnitCostP = unitCost !== undefined ? Math.round(unitCost * 100) : prevUnitCostP;
+
+      if (nextUnitCostP !== prevUnitCostP && (consumedUnits > 0 || batch.hasCommencedSales)) {
+        throw new Error(
+          "Unit cost cannot be changed after sales or stock deductions have started on this batch (FIFO protection)."
+        );
+      }
+
+      const deltaQty = quantityPurchased - existingItem.quantityPurchased;
+      const nextQuantityRemaining = quantityPurchased - consumedUnits;
+      const nextTotalCostP = nextUnitCostP * quantityPurchased;
+      const nextTotalCost = nextTotalCostP / 100;
+      const nextUnitCost = nextUnitCostP / 100;
+
+      const updateData: Prisma.BatchItemUpdateInput = {
+        quantityPurchased,
+        quantityRemaining: nextQuantityRemaining,
+        unitCost: new Prisma.Decimal(nextUnitCost),
+        totalCost: new Prisma.Decimal(nextTotalCost),
+      };
+
+      if (existingItem.totalCostPesewas !== null || existingItem.remainingCostPesewas !== null) {
+        updateData.totalCostPesewas = BigInt(nextTotalCostP);
+        if (consumedUnits === 0) {
+          updateData.remainingCostPesewas = BigInt(nextTotalCostP);
+        } else {
+          const prevRemP = Number(existingItem.remainingCostPesewas ?? BigInt(0));
+          updateData.remainingCostPesewas = BigInt(Math.max(0, prevRemP + deltaQty * nextUnitCostP));
+        }
+      }
+
+      const updatedItem = await tx.batchItem.update({
+        where: { id: existingItem.id },
+        data: updateData,
+        include: { product: true },
+      });
+
+      if (deltaQty !== 0) {
+        await tx.inventoryTransaction.create({
+          data: {
+            businessId,
+            productId: existingItem.productId,
+            batchId: batch.id,
+            type: "PURCHASE",
+            quantity: deltaQty,
+            referenceId: batch.id,
+            note:
+              reason && reason.trim()
+                ? `${reason.trim()} (qty ${existingItem.quantityPurchased} -> ${quantityPurchased})`
+                : `Batch quantity corrected from ${existingItem.quantityPurchased} to ${quantityPurchased}`,
+          },
+        });
+      }
+
+      const allItems = await tx.batchItem.findMany({ where: { batchId: batch.id } });
+      const purchaseCost =
+        Math.round(allItems.reduce((sum, i) => sum + i.totalCost.toNumber(), 0) * 100) / 100;
+      const totalInvestment =
+        Math.round((purchaseCost + batch.additionalCosts.toNumber()) * 100) / 100;
+
+      await tx.batch.update({
+        where: { id: batch.id },
+        data: {
+          purchaseCost: new Prisma.Decimal(purchaseCost),
+          totalInvestment: new Prisma.Decimal(totalInvestment),
+        },
+      });
+
+      await syncBatchStatus(tx, batch.id, {
+        allowReopen: false,
+        actorId: actorId || null,
+      });
+
+      return {
+        batchItem: updatedItem,
+        previous: {
+          quantityPurchased: existingItem.quantityPurchased,
+          quantityRemaining: existingItem.quantityRemaining,
+          unitCost: existingItem.unitCost.toNumber(),
+        },
+        batchTotals: { purchaseCost, totalInvestment },
+      };
+    },
+    { maxWait: 10000, timeout: 20000 }
+  );
+}

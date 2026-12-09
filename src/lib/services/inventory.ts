@@ -72,6 +72,112 @@ export async function adjustStock(input: AdjustStockInput) {
       }
     }
 
+    // Handle multi-batch FIFO deductions cleanly when no specific batchId is provided
+    if (!batchId && isDeduction) {
+      const fifoBatchItems = await tx.batchItem.findMany({
+        where: {
+          productId,
+          quantityRemaining: { gt: 0 },
+          batch: { businessId, status: "ACTIVE" },
+        },
+        include: { product: true, batch: true },
+        orderBy: { batch: { purchaseDate: "asc" } },
+      });
+
+      const totalAvailable = fifoBatchItems.reduce((sum, bi) => sum + bi.quantityRemaining, 0);
+      if (fifoBatchItems.length === 0 || totalAvailable < quantity) {
+        throw new Error(
+          `Cannot deduct ${quantity} units. Only ${totalAvailable} units remaining in active batches.`
+        );
+      }
+
+      let remainingToDeduct = quantity;
+      let lastUpdatedBatchItem = fifoBatchItems[0];
+      let firstTxn: any = null;
+      const touchedBatchIds = new Set<string>();
+
+      for (const bi of fifoBatchItems) {
+        if (remainingToDeduct <= 0) break;
+        const deduct = Math.min(bi.quantityRemaining, remainingToDeduct);
+        const deductCostPesewas =
+          bi.remainingCostPesewas !== null
+            ? bi.quantityRemaining === deduct
+              ? bi.remainingCostPesewas
+              : BigInt(
+                  Math.min(
+                    Number(bi.remainingCostPesewas),
+                    Math.round((Number(bi.remainingCostPesewas) / bi.quantityRemaining) * deduct)
+                  )
+                )
+            : null;
+
+        const whereMulti: any = { id: bi.id, quantityRemaining: { gte: deduct } };
+        const dataMulti: any = { quantityRemaining: { decrement: deduct } };
+        if (deductCostPesewas !== null) {
+          whereMulti.remainingCostPesewas = { gte: deductCostPesewas };
+          dataMulti.remainingCostPesewas = { decrement: deductCostPesewas };
+        }
+
+        const updatedCount = await tx.batchItem.updateMany({
+          where: whereMulti,
+          data: dataMulti,
+        });
+        if (updatedCount.count === 0) {
+          throw new Error(
+            `Concurrent stock conflict: Available stock changed for batch ${bi.batch.reference}.`
+          );
+        }
+
+        lastUpdatedBatchItem = await tx.batchItem.findUniqueOrThrow({
+          where: { id: bi.id },
+          include: { product: true, batch: true },
+        });
+
+        const txn = await tx.inventoryTransaction.create({
+          data: {
+            businessId,
+            productId,
+            batchId: bi.batchId,
+            type,
+            quantity: deduct,
+            note: note || `Manual stock adjustment: ${type}`,
+          },
+        });
+        if (!firstTxn) firstTxn = txn;
+
+        touchedBatchIds.add(bi.batchId);
+
+        if (type === "DAMAGE" || type === "TESTER") {
+          const unitCost = bi.unitCost.toNumber();
+          const totalExpenseAmount = Math.round(deduct * unitCost * 100) / 100;
+          if (totalExpenseAmount > 0) {
+            await tx.expense.create({
+              data: {
+                businessId,
+                batchId: bi.batchId,
+                category: ExpenseCategory.OPERATIONS,
+                description: `${type === "DAMAGE" ? "Damaged/Broken Bottle" : "Store Display Tester"}: ${bi.product.name} (${deduct} unit(s))`,
+                amount: new Prisma.Decimal(totalExpenseAmount),
+                notes: note || `Auto-logged operational expense from stock adjustment (${type})`,
+              },
+            });
+          }
+        }
+
+        remainingToDeduct -= deduct;
+      }
+
+      for (const bId of touchedBatchIds) {
+        await syncBatchStatus(tx, bId, { allowReopen: false });
+      }
+
+      return {
+        batchItem: lastUpdatedBatchItem,
+        transaction: firstTxn,
+      };
+    }
+
+    let createdFallbackBatch = false;
     let batchItem = batchId
       ? await tx.batchItem.findFirst({
           where: { batchId, productId, batch: { businessId } },
@@ -138,6 +244,7 @@ export async function adjustStock(input: AdjustStockInput) {
       });
 
       batchItem = newBatch.batchItems[0];
+      createdFallbackBatch = true;
     }
 
     if (!batchItem) {
@@ -180,13 +287,13 @@ export async function adjustStock(input: AdjustStockInput) {
       include: { product: true, batch: true },
     });
 
-    // 2. Log InventoryTransaction
+    // 2. Log InventoryTransaction (use PURCHASE when initializing a brand-new fallback batch so inventory reconciliation stays exact)
     const txn = await tx.inventoryTransaction.create({
       data: {
         businessId,
         productId,
         batchId: batchItem.batchId,
-        type,
+        type: createdFallbackBatch ? "PURCHASE" : type,
         quantity,
         note: note || `Manual stock adjustment: ${type}`,
       },
@@ -205,7 +312,7 @@ export async function adjustStock(input: AdjustStockInput) {
         await tx.expense.create({
           data: {
             businessId,
-            batchId,
+            batchId: batchItem.batchId,
             category: ExpenseCategory.OPERATIONS,
             description: `${type === "DAMAGE" ? "Damaged/Broken Bottle" : "Store Display Tester"}: ${batchItem.product.name} (${quantity} unit(s))`,
             amount: new Prisma.Decimal(totalExpenseAmount),

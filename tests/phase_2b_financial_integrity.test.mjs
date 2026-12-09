@@ -1058,4 +1058,63 @@ describe("Hardening Milestone — Safe Payment Identity, Read-Only GETs, Concurr
     assert.ok(collectionsSvc.includes("salePayments"));
     assert.ok(collectionsCalc.includes("mergeRecordedSalePayments"));
   });
+
+  it("Stock Edit Hardening: updateBatchItem preserves FIFO/consumed guards, logs PURCHASE delta, and reconciles inventory", () => {
+    const batchesSrc = readRepoFile("src/lib/services/batches.ts");
+    const routeSrc = readRepoFile("src/app/api/batches/[id]/items/[itemId]/route.ts");
+    const batchDetailUi = readRepoFile("src/app/(op)/batches/[id]/page.tsx");
+    const productsUi = readRepoFile("src/app/(op)/products/page.tsx");
+
+    assert.ok(batchesSrc.includes("export async function updateBatchItem"));
+    assert.ok(batchesSrc.includes("acquireInventoryLocks(tx"));
+    assert.ok(batchesSrc.includes('batch.status !== "ACTIVE"'));
+    assert.ok(batchesSrc.includes("quantityPurchased < consumedUnits"));
+    assert.ok(batchesSrc.includes("Unit cost cannot be changed after sales or stock deductions have started"));
+    assert.ok(batchesSrc.includes("syncBatchStatus(tx, batch.id"));
+
+    assert.ok(routeSrc.includes('allowedRoles: ["OWNER"]'));
+    assert.ok(routeSrc.includes("BATCH_ITEM_UPDATED"));
+    assert.ok(routeSrc.includes("updateBatchItem"));
+
+    assert.ok(batchDetailUi.includes("Edit Batch Stock"));
+    assert.ok(productsUi.includes("Stock Quantity (Units)"));
+
+    // Verify reconciliation after editing purchased quantity (e.g., corrected from 10 -> 14 after 3 units sold)
+    const editedSummary = computeFinancialSummary({
+      sales: [
+        {
+          id: "s-edit",
+          status: "COMPLETED",
+          subtotal: 300,
+          totalAmount: 300,
+          totalCost: 120,
+          amountPaid: 300,
+          balanceDue: 0,
+          salePayments: [{ amount: 300, paymentMethod: "CASH" }],
+          saleItems: [{ id: "i-edit", productId: "p-edit", batchId: "b-edit", quantity: 3, revenue: 300, cost: 120 }],
+        },
+      ],
+      batches: [
+        {
+          id: "b-edit",
+          reference: "BATCH-EDIT-1",
+          status: "ACTIVE",
+          totalInvestment: 560, // 14 * 40
+          purchasedUnits: 14,
+          remainingUnits: 11,
+          inventoryMovements: {
+            soldUnits: 3,
+            resalableReturnUnits: 0,
+            damagedUnits: 0,
+            lossUnits: 0,
+            testerUnits: 0,
+            adjustmentOutUnits: 0,
+            adjustmentInUnits: 0,
+          },
+        },
+      ],
+    });
+    assert.equal(editedSummary.reconciliation.checks.inventoryReconciles, true);
+    assert.equal(editedSummary.reconciliation.allPassed, true);
+  });
 });
