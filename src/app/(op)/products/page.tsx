@@ -53,6 +53,7 @@ interface Product {
   lowStockThreshold: number;
   remainingStock: number;
   isLowStock: boolean;
+  isActive?: boolean;
 }
 
 export default function ProductsPage() {
@@ -63,7 +64,9 @@ export default function ProductsPage() {
   // Filters & Search
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
-  const [stockStatusFilter, setStockStatusFilter] = useState<"ALL" | "LOW_STOCK" | "OUT_OF_STOCK">("ALL");
+  const [stockStatusFilter, setStockStatusFilter] = useState<
+    "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK" | "ALL" | "ARCHIVED"
+  >("IN_STOCK");
 
   // Add Product Sheet
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -119,7 +122,7 @@ export default function ProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/products?search=${encodeURIComponent(search)}`);
+      const res = await fetch(`/api/products?includeArchived=true&search=${encodeURIComponent(search)}`);
       const json = await res.json();
       if (json.success) {
         setProducts(json.data || []);
@@ -374,29 +377,82 @@ export default function ProductsPage() {
     }
   };
 
-  // Metrics
-  const totalUnits = useMemo(() => products.reduce((sum, p) => sum + (p.remainingStock || 0), 0), [products]);
-  const lowStockCount = useMemo(() => products.filter((p) => p.isLowStock && p.remainingStock > 0).length, [products]);
-  const outOfStockCount = useMemo(() => products.filter((p) => p.remainingStock <= 0).length, [products]);
+  const handleToggleArchive = async (p: Product) => {
+    try {
+      const nextActive = p.isActive === false;
+      const res = await fetch(`/api/products/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        if (editingProduct?.id === p.id) {
+          setEditingProduct(null);
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("avencia:sync:products"));
+        }
+        fetchProducts();
+      } else {
+        setError(json.error || "Failed to update archive status");
+      }
+    } catch (err: any) {
+      setError(err?.message || "Server error updating product status");
+    }
+  };
+
+  // Metrics (computed across active catalog products; archived excluded from active stock alerts)
+  const activeProducts = useMemo(() => products.filter((p) => p.isActive !== false), [products]);
+  const archivedProducts = useMemo(() => products.filter((p) => p.isActive === false), [products]);
+  const inStockCount = useMemo(
+    () => activeProducts.filter((p) => p.remainingStock > 0).length,
+    [activeProducts]
+  );
+  const totalUnits = useMemo(
+    () => activeProducts.reduce((sum, p) => sum + (p.remainingStock || 0), 0),
+    [activeProducts]
+  );
+  const lowStockCount = useMemo(
+    () => activeProducts.filter((p) => p.isLowStock && p.remainingStock > 0).length,
+    [activeProducts]
+  );
+  const outOfStockCount = useMemo(
+    () => activeProducts.filter((p) => p.remainingStock <= 0).length,
+    [activeProducts]
+  );
   const totalCostValuation = useMemo(
-    () => products.reduce((sum, p) => sum + (p.remainingStock || 0) * (p.defaultCostPriceNum || 0), 0),
-    [products]
+    () => activeProducts.reduce((sum, p) => sum + (p.remainingStock || 0) * (p.defaultCostPriceNum || 0), 0),
+    [activeProducts]
   );
 
-  // Category Options
+  // Category Options (scoped to archive/active tab)
+  const scopedBaseProducts = useMemo(
+    () => (stockStatusFilter === "ARCHIVED" ? archivedProducts : activeProducts),
+    [stockStatusFilter, archivedProducts, activeProducts]
+  );
+
   const categories = useMemo(() => {
     const set = new Set<string>();
-    products.forEach((p) => {
+    scopedBaseProducts.forEach((p) => {
       if (p.category) set.add(p.category);
     });
     return ["ALL", ...Array.from(set)];
-  }, [products]);
+  }, [scopedBaseProducts]);
 
   // Filtered List
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
+      const isArchived = p.isActive === false;
+      if (stockStatusFilter === "ARCHIVED") {
+        if (!isArchived) return false;
+      } else {
+        if (isArchived) return false;
+      }
+
       const matchCat = selectedCategory === "ALL" || p.category === selectedCategory;
       let matchStock = true;
+      if (stockStatusFilter === "IN_STOCK") matchStock = p.remainingStock > 0;
       if (stockStatusFilter === "LOW_STOCK") matchStock = p.isLowStock && p.remainingStock > 0;
       if (stockStatusFilter === "OUT_OF_STOCK") matchStock = p.remainingStock <= 0;
       return matchCat && matchStock;
@@ -430,9 +486,11 @@ export default function ProductsPage() {
       {/* KPI Metrics Bar */}
       <div className="rounded-lg border border-border bg-card grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
         <div className="p-4">
-          <div className="text-xs font-medium text-muted-foreground mb-1">Total SKUs</div>
-          <div className="text-2xl font-bold text-foreground tabular-nums">{products.length}</div>
-          <div className="text-[11px] text-muted-foreground mt-0.5">Active catalog variants</div>
+          <div className="text-xs font-medium text-muted-foreground mb-1">Active In Stock</div>
+          <div className="text-2xl font-bold text-foreground tabular-nums">{inStockCount}</div>
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            {activeProducts.length} active • {archivedProducts.length} archived
+          </div>
         </div>
 
         <div className="p-4">
@@ -476,11 +534,13 @@ export default function ProductsPage() {
               value={stockStatusFilter}
               onChange={(e) => setStockStatusFilter(e.target.value as any)}
               options={[
-                { value: "ALL", label: "All Stock Levels" },
+                { value: "IN_STOCK", label: `In Stock (${inStockCount})` },
                 { value: "LOW_STOCK", label: `Low Stock (${lowStockCount})` },
                 { value: "OUT_OF_STOCK", label: `Out of Stock (${outOfStockCount})` },
+                { value: "ALL", label: `All Active (${activeProducts.length})` },
+                { value: "ARCHIVED", label: `Archived (${archivedProducts.length})` },
               ]}
-              className="w-44"
+              className="w-48"
             />
           </div>
         </div>
@@ -493,8 +553,8 @@ export default function ProductsPage() {
               label: c === "ALL" ? "All Categories" : c,
               count:
                 c === "ALL"
-                  ? products.length
-                  : products.filter((p) => p.category === c).length,
+                  ? scopedBaseProducts.length
+                  : scopedBaseProducts.filter((p) => p.category === c).length,
             }))}
             selected={selectedCategory}
             onChange={setSelectedCategory}
@@ -588,13 +648,22 @@ export default function ProductsPage() {
                       </td>
 
                       <td className="py-3 px-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openEditModal(p)}
-                        >
-                          Edit
-                        </Button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditModal(p)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleToggleArchive(p)}
+                          >
+                            {p.isActive === false ? "Restore" : "Archive"}
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -654,13 +723,22 @@ export default function ProductsPage() {
                       )}
                     </div>
 
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openEditModal(p)}
-                    >
-                      Edit
-                    </Button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openEditModal(p)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleToggleArchive(p)}
+                      >
+                        {p.isActive === false ? "Restore" : "Archive"}
+                      </Button>
+                    </div>
                   </div>
                 </div>
               );
@@ -1013,6 +1091,16 @@ export default function ProductsPage() {
             >
               Cancel
             </Button>
+            {editingProduct && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={() => handleToggleArchive(editingProduct)}
+              >
+                {editingProduct.isActive === false ? "Restore" : "Archive"}
+              </Button>
+            )}
             <Button
               type="submit"
               variant="primary"

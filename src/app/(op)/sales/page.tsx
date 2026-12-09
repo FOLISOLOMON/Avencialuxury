@@ -138,6 +138,7 @@ interface SalesSummary {
   totalItemsSold: number;
   totalSalesRevenue: number;
   totalAmountCollected: number;
+  legacyUnrecordedUpfront?: number;
   totalOutstanding: number;
   totalCostOfGoods: number;
   totalGrossProfit: number;
@@ -180,6 +181,7 @@ export default function SalesPage() {
     totalItemsSold: 0,
     totalSalesRevenue: 0,
     totalAmountCollected: 0,
+    legacyUnrecordedUpfront: 0,
     totalOutstanding: 0,
     totalCostOfGoods: 0,
     totalGrossProfit: 0,
@@ -195,6 +197,7 @@ export default function SalesPage() {
   // POS State
   const [productSearch, setProductSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
+  const [showOutOfStock, setShowOutOfStock] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showCheckoutSheet, setShowCheckoutSheet] = useState(false);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
@@ -318,17 +321,27 @@ export default function SalesPage() {
     };
   }, []);
 
-  // Filter products for POS
+  // Filter products for POS (hide 0-stock / closed-batch items by default unless toggled)
+  const visiblePosBaseProducts = useMemo(
+    () => (showOutOfStock ? products : products.filter((p) => p.remainingStock > 0)),
+    [products, showOutOfStock]
+  );
+
+  const outOfStockHiddenCount = useMemo(
+    () => products.filter((p) => p.remainingStock <= 0).length,
+    [products]
+  );
+
   const categories = useMemo(() => {
     const set = new Set<string>();
-    products.forEach((p) => {
+    visiblePosBaseProducts.forEach((p) => {
       if (p.category) set.add(p.category);
     });
     return ["ALL", ...Array.from(set)];
-  }, [products]);
+  }, [visiblePosBaseProducts]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    return visiblePosBaseProducts.filter((p) => {
       const matchesCat = selectedCategory === "ALL" || p.category === selectedCategory;
       const term = productSearch.toLowerCase().trim();
       const matchesSearch =
@@ -338,7 +351,7 @@ export default function SalesPage() {
         (p.barcode && p.barcode.toLowerCase().includes(term));
       return matchesCat && matchesSearch;
     });
-  }, [products, selectedCategory, productSearch]);
+  }, [visiblePosBaseProducts, selectedCategory, productSearch]);
 
   const posProductsPg = usePagination(filteredProducts, 12);
   const salesPg = usePagination(sales, 12);
@@ -414,6 +427,13 @@ export default function SalesPage() {
     }
 
     if (matched) {
+      if (matched.remainingStock <= 0) {
+        setScanNotice(`"${matched.name}" is out of stock (no active batch inventory).`);
+        setManualBarcode("");
+        setShowCameraScanner(false);
+        setTimeout(() => setScanNotice(null), 4000);
+        return;
+      }
       addToCart(matched);
       setScanNotice(`Added: ${matched.name}`);
       setManualBarcode("");
@@ -860,20 +880,34 @@ export default function SalesPage() {
               )}
             </Card>
 
-            {/* Category Filter Chips */}
-            <div className="overflow-x-auto pb-1 no-scrollbar">
-              <FilterChips
-                options={categories.map((c) => ({
-                  id: c,
-                  label: c === "ALL" ? "All Items" : c,
-                  count:
-                    c === "ALL"
-                      ? products.length
-                      : products.filter((p) => p.category === c).length,
-                }))}
-                selected={selectedCategory}
-                onChange={setSelectedCategory}
-              />
+            {/* Category Filter Chips + Out-of-Stock Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+              <div className="overflow-x-auto no-scrollbar">
+                <FilterChips
+                  options={categories.map((c) => ({
+                    id: c,
+                    label: c === "ALL" ? "All Items" : c,
+                    count:
+                      c === "ALL"
+                        ? visiblePosBaseProducts.length
+                        : visiblePosBaseProducts.filter((p) => p.category === c).length,
+                  }))}
+                  selected={selectedCategory}
+                  onChange={setSelectedCategory}
+                />
+              </div>
+
+              {outOfStockHiddenCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowOutOfStock((v) => !v)}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors shrink-0 px-2 py-1 rounded-md border border-border bg-card"
+                >
+                  {showOutOfStock
+                    ? "Hide out of stock"
+                    : `Show out of stock (${outOfStockHiddenCount})`}
+                </button>
+              )}
             </div>
 
             {/* Product Grid */}
@@ -1114,7 +1148,13 @@ export default function SalesPage() {
               <div className="text-2xl font-bold text-success tabular-nums">
                 <Money amount={summary.totalAmountCollected} />
               </div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">Realized cash inflow</div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                {(summary.legacyUnrecordedUpfront || 0) > 0
+                  ? `+ ${formatCurrency(summary.legacyUnrecordedUpfront || 0)} legacy upfront (${formatCurrency(
+                      summary.totalAmountCollected + (summary.legacyUnrecordedUpfront || 0)
+                    )} total)`
+                  : "Realized cash inflow"}
+              </div>
             </div>
 
             <div className="p-4">

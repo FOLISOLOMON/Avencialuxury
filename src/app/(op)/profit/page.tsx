@@ -50,6 +50,7 @@ interface CashBreakdown {
 interface ProfitSummary {
   totalRevenue: number;
   totalAmountCollected: number;
+  legacyUnrecordedUpfront?: number;
   totalOutstandingDebt: number;
   totalCostOfGoods: number;
   totalGrossProfit: number;
@@ -260,11 +261,17 @@ export default function ProfitPage() {
           variant="hero"
           label="Collected Cash"
           value={formatCurrency(summary?.totalAmountCollected || 0)}
-          description={
-            summary?.totalOutstandingDebt !== undefined && summary.totalOutstandingDebt > 0
-              ? `From sales • GH₵${summary.totalOutstandingDebt.toFixed(2)} unpaid`
-              : "Verified cash receipts"
-          }
+          description={(() => {
+            const legacy = summary?.legacyUnrecordedUpfront || 0;
+            const totalWithLegacy = (summary?.totalAmountCollected || 0) + legacy;
+            const base =
+              legacy > 0
+                ? `+ ${formatCurrency(legacy)} legacy upfront (${formatCurrency(totalWithLegacy)} total)`
+                : "Verified cash receipts";
+            return summary?.totalOutstandingDebt !== undefined && summary.totalOutstandingDebt > 0
+              ? `${base} • GH₵${summary.totalOutstandingDebt.toFixed(2)} unpaid`
+              : base;
+          })()}
           icon={Wallet}
           sparkline={[30, 44, 38, 56, 62, 75]}
         />
@@ -516,6 +523,12 @@ export default function ProfitPage() {
               <span>Verified Cash Collected:</span>
               <span className="font-semibold text-foreground">GH₵{(summary?.totalAmountCollected || 0).toFixed(2)}</span>
             </div>
+            {(summary?.legacyUnrecordedUpfront || 0) > 0 && (
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>Legacy Pre-Ledger Upfront Cash:</span>
+                <span className="font-semibold text-foreground">+GH₵{(summary?.legacyUnrecordedUpfront || 0).toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center text-muted-foreground">
               <span>Total Cost of Sold Goods (Restocking Reserve):</span>
               <span className="font-semibold text-foreground">-GH₵{(summary?.cashBreakdown?.costOfGoodsSold || summary?.totalCostOfGoods || 0).toFixed(2)}</span>

@@ -11,7 +11,8 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || undefined;
-    const products = await getProducts(auth!.businessId, search);
+    const includeArchived = searchParams.get("includeArchived") === "true" && auth!.user.role === "OWNER";
+    const products = await getProducts(auth!.businessId, search, includeArchived);
 
     // Data minimization for worker: do not expose confidential purchase costs
     if (auth!.user.role === "WORKER") {

@@ -125,6 +125,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           },
         });
 
+        await tx.product.updateMany({
+          where: { id: productId.trim(), businessId, isActive: false },
+          data: { isActive: true },
+        });
+
         return updated;
       }
 
@@ -162,6 +167,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           purchaseCost: new Prisma.Decimal(Math.round(newPurchaseCost * 100) / 100),
           totalInvestment: new Prisma.Decimal(newTotalInvestment),
         },
+      });
+
+      await tx.product.updateMany({
+        where: { id: productId.trim(), businessId, isActive: false },
+        data: { isActive: true },
       });
 
       return created;

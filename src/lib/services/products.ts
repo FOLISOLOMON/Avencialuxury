@@ -179,12 +179,12 @@ export async function createProduct(input: CreateProductInput) {
 }
 
 
-export async function getProducts(businessId: string, search?: string) {
+export async function getProducts(businessId: string, search?: string, includeArchived = false) {
   await ensureDefaultBusiness(businessId);
 
   const where: Prisma.ProductWhereInput = {
     businessId,
-    isActive: true,
+    ...(includeArchived ? {} : { isActive: true }),
   };
 
   if (search && search.trim() !== "") {

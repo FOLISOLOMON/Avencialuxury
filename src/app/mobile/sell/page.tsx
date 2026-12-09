@@ -80,6 +80,7 @@ function MobileSellContent() {
 
   // Search queries
   const [productSearch, setProductSearch] = useState("");
+  const [showOutOfStock, setShowOutOfStock] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
 
   // Sale states
@@ -110,20 +111,21 @@ function MobileSellContent() {
     }
   }, [searchParams, products]);
 
-  // Filtered products list for instant search
+  // Filtered products list for instant search (hides 0-stock closed-batch items by default)
   const filteredProducts = useMemo(() => {
     if (!productSearch.trim()) return [];
     const query = productSearch.toLowerCase();
     return products
       .filter(
         (p) =>
-          p.name.toLowerCase().includes(query) ||
-          (p.brand && p.brand.toLowerCase().includes(query)) ||
-          (p.barcode && p.barcode.toLowerCase().includes(query)) ||
-          (p.genderCategory && p.genderCategory.toLowerCase().includes(query))
+          (showOutOfStock || p.stockLevel > 0) &&
+          (p.name.toLowerCase().includes(query) ||
+            (p.brand && p.brand.toLowerCase().includes(query)) ||
+            (p.barcode && p.barcode.toLowerCase().includes(query)) ||
+            (p.genderCategory && p.genderCategory.toLowerCase().includes(query)))
       )
       .slice(0, 8); // Top 8 fast results
-  }, [products, productSearch]);
+  }, [products, productSearch, showOutOfStock]);
 
   // Filtered customers list
   const filteredCustomers = useMemo(() => {
@@ -539,6 +541,17 @@ function MobileSellContent() {
             </button>
           )}
         </div>
+        {products.some((p) => p.stockLevel <= 0) && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowOutOfStock((v) => !v)}
+              className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {showOutOfStock ? "Hide out of stock" : "Include out of stock"}
+            </button>
+          </div>
+        )}
 
         {/* Live Search Results Dropdown */}
         {filteredProducts.length > 0 && (
