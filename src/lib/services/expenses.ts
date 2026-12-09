@@ -565,7 +565,7 @@ export async function postExpense(input: PostExpenseInput) {
     // Acquire PostgreSQL advisory lock on expense to serialize concurrent posting requests
     const lockKey = `exp_post:${input.businessId}:${input.id.trim()}`;
     if (typeof (tx as any).$queryRaw === "function") {
-      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
     } else {
       throw new Error("Transaction client does not support raw queries required for advisory locking");
     }
@@ -688,7 +688,7 @@ export async function reverseExpense(input: ReverseExpenseInput) {
     // Acquire PostgreSQL advisory lock on expense to serialize concurrent reversal requests
     const lockKey = `exp_rev:${input.businessId}:${input.id.trim()}`;
     if (typeof (tx as any).$queryRaw === "function") {
-      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
     } else {
       throw new Error("Transaction client does not support raw queries required for advisory locking");
     }

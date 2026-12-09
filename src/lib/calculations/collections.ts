@@ -10,6 +10,13 @@
  * 6. Over-allocation prevention (deposit amount cannot exceed eligible unallocated collections).
  */
 
+import {
+  fromPesewas,
+  mergeRecordedSalePayments,
+  toPesewas,
+  type FinancialSalePaymentInput,
+} from "@/lib/calculations/reporting-engine";
+
 export interface RawSaleRecord {
   id: string;
   saleDate: Date | string;
@@ -19,6 +26,12 @@ export interface RawSaleRecord {
   paymentMethod: string;
   status: string; // "COMPLETED" | "PARTIAL" | "UNPAID" | "VOIDED" | "REFUNDED"
   customer?: { id: string; name: string } | null;
+  salePayments?: FinancialSalePaymentInput[];
+  refunds?: Array<{
+    id: string;
+    refundDate: Date | string;
+    cashRefunded: number;
+  }>;
   debtPayments?: Array<{
     id: string;
     amount: number;
@@ -26,6 +39,7 @@ export interface RawSaleRecord {
     paymentMethod: string;
     allocationBreakdown?: any;
     saleId?: string | null;
+    notes?: string | null;
   }>;
 }
 
@@ -106,6 +120,9 @@ export interface CollectionsReportResult {
   };
   metrics: {
     totalCollected: number;
+    cashRefunded?: number;
+    netCashFlow?: number;
+    legacyUpfrontReceipts?: number;
     totalDeposited: number;
     periodDepositsMade: number;
     allocatedToPriorPeriods: number;
@@ -202,15 +219,52 @@ export function extractCollectionItems(
     }
   }
 
+  // Check if any sale provides explicit SalePayment ledger arrays
+  const hasAnyExplicitSalePayments = sales.some((s) => s.salePayments !== undefined);
   const items: CollectionItem[] = [];
 
-  // 1. Initial point-of-sale payments from active sales
+  if (hasAnyExplicitSalePayments) {
+    // Authoritative ledger mode: merge SalePayment and DebtPayment per active sale without unsafe heuristics
+    const seenDebtPaymentAllocIds = new Set<string>();
+    for (const sale of sales) {
+      if (sale.status === "VOIDED") continue;
+      const merged = mergeRecordedSalePayments({
+        saleId: sale.id,
+        salePayments: sale.salePayments,
+        debtPayments: validDebtPayments,
+      });
+      for (const rp of merged) {
+        const amt = fromPesewas(rp.amountPesewas);
+        if (amt <= 0) continue;
+        if (rp.source === "DEBT_PAYMENT") {
+          seenDebtPaymentAllocIds.add(rp.id);
+        }
+        items.push({
+          id: rp.source === "SALE_PAYMENT" ? rp.id : rp.id.replace(/^dp-/, "").replace(new RegExp(`-${sale.id}$`), ""),
+          type: rp.source === "SALE_PAYMENT" ? "SALE_INITIAL" : "DEBT_PAYMENT",
+          amount: amt,
+          date: new Date(rp.paymentDate || sale.saleDate),
+          paymentMethod: rp.paymentMethod || "CASH",
+          description:
+            rp.source === "SALE_PAYMENT"
+              ? `Sale #${sale.id.slice(-6)} payment`
+              : `Debt settlement for Sale #${sale.id.slice(-6)}`,
+          customerName: sale.customer?.name || "Direct Customer",
+          saleId: sale.id,
+        });
+      }
+    }
+
+    items.sort((a, b) => a.date.getTime() - b.date.getTime());
+    return items;
+  }
+
+  // Legacy simplified fixture mode (when callers omit salePayments entirely)
   for (const sale of sales) {
     if (sale.status === "VOIDED" || sale.status === "REFUNDED") continue;
 
     const currentAmountPaid = roundToTwoDecimals(Number(sale.amountPaid) || 0);
     const appliedDebts = debtAppliedPerSale[sale.id] || 0;
-    // Initial amount paid at the time the sale was created
     const initialPaid = roundToTwoDecimals(Math.max(0, currentAmountPaid - appliedDebts));
 
     if (initialPaid > 0) {
@@ -387,11 +441,22 @@ export function buildCollectionsReport(params: {
   collectionItems: CollectionItem[];
   allocations: ExistingAllocationRecord[];
   deposits: BankDepositRecord[];
+  refundOutflows?: Array<{ date: Date | string; amount: number }>;
+  legacyUpfrontReceipts?: number;
   startDate?: Date;
   endDate?: Date;
   quickRange?: string;
 }): CollectionsReportResult {
-  const { collectionItems, allocations, deposits, startDate, endDate, quickRange } = params;
+  const {
+    collectionItems,
+    allocations,
+    deposits,
+    refundOutflows = [],
+    legacyUpfrontReceipts = 0,
+    startDate,
+    endDate,
+    quickRange,
+  } = params;
 
   // Build lookup of total deposited per collection item
   const allocatedMap: Record<string, number> = {};
@@ -546,6 +611,15 @@ export function buildCollectionsReport(params: {
     Math.max(0, periodDepositsMade - totalDeposited)
   );
 
+  // Calculate Cash Refund Outflows in Period & All-Time
+  let periodCashRefunded = 0;
+  for (const ro of refundOutflows) {
+    if (isDateWithinPeriod(ro.date, startDate, endDate)) {
+      periodCashRefunded = roundToTwoDecimals(periodCashRefunded + (Number(ro.amount) || 0));
+    }
+  }
+  const netCashFlow = roundToTwoDecimals(Math.max(0, totalCollected - periodCashRefunded));
+
   // Compute Weekly Summaries (Last 4 weeks)
   const weeklySummaries = generateWeeklySummaries(collectionItems, allocatedMap, deposits);
 
@@ -560,6 +634,9 @@ export function buildCollectionsReport(params: {
     },
     metrics: {
       totalCollected,
+      cashRefunded: periodCashRefunded,
+      netCashFlow,
+      legacyUpfrontReceipts: roundToTwoDecimals(legacyUpfrontReceipts),
       totalDeposited,
       periodDepositsMade,
       allocatedToPriorPeriods,

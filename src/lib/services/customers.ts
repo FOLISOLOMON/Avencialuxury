@@ -1,4 +1,6 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
+import { fromPesewas, toPesewas } from "@/lib/calculations/reporting-engine";
+import { computeNetCustomerCreditPesewas } from "./customer-credits";
 import { formatGhanaPhoneNumber } from "@/lib/utils";
 import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
@@ -96,6 +98,13 @@ export async function getCustomers(businessId: string, search?: string) {
     where,
     orderBy: { createdAt: "desc" },
     include: {
+      creditEntries: {
+        select: {
+          type: true,
+          amountPesewas: true,
+          amount: true,
+        },
+      },
       debtPayments: {
         orderBy: { paymentDate: "desc" },
         select: {
@@ -141,11 +150,18 @@ export async function getCustomers(businessId: string, search?: string) {
 
   return customers.map((c) => {
     const totalOrders = c.sales.length;
-    const totalSpend = Math.round(c.sales.reduce((sum, s) => sum + s.totalAmount.toNumber(), 0) * 100) / 100;
-    const totalProfit = Math.round(c.sales.reduce((sum, s) => sum + s.grossProfit.toNumber(), 0) * 100) / 100;
-    const totalOutstandingDebt = Math.round(
-      c.sales.reduce((sum, s) => sum + (s.balanceDue ? s.balanceDue.toNumber() : 0), 0) * 100
-    ) / 100;
+    const totalSpend = fromPesewas(
+      c.sales.reduce((sum, s) => sum + toPesewas(s.totalAmount), 0)
+    );
+    const totalProfit = fromPesewas(
+      c.sales.reduce((sum, s) => sum + toPesewas(s.grossProfit), 0)
+    );
+    const totalOutstandingDebt = fromPesewas(
+      c.sales.reduce((sum, s) => sum + toPesewas(s.balanceDue), 0)
+    );
+    const customerCreditBalance = fromPesewas(
+      computeNetCustomerCreditPesewas((c as any).creditEntries || [])
+    );
     const avgOrderValue = totalOrders > 0 ? Math.round((totalSpend / totalOrders) * 100) / 100 : 0;
     const lastPurchaseDate = c.sales.length > 0
       ? c.sales.reduce((latest, s) => (s.saleDate > latest ? s.saleDate : latest), c.sales[0].saleDate)
@@ -178,6 +194,7 @@ export async function getCustomers(businessId: string, search?: string) {
       totalProfit,
       totalOutstandingDebt,
       totalDebt: totalOutstandingDebt,
+      customerCreditBalance,
       avgOrderValue,
       lastPurchaseDate,
     };
@@ -190,6 +207,18 @@ export async function getCustomerById(id: string, businessId: string) {
   const customer = await prisma.customer.findFirst({
     where: { id, businessId },
     include: {
+      creditEntries: {
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          type: true,
+          amount: true,
+          amountPesewas: true,
+          reference: true,
+          notes: true,
+          createdAt: true,
+        },
+      },
       debtPayments: {
         orderBy: { paymentDate: "desc" },
         select: {
@@ -219,11 +248,18 @@ export async function getCustomerById(id: string, businessId: string) {
   if (!customer) return null;
 
   const totalOrders = customer.sales.length;
-  const totalSpend = Math.round(customer.sales.reduce((sum, s) => sum + s.totalAmount.toNumber(), 0) * 100) / 100;
-  const totalProfit = Math.round(customer.sales.reduce((sum, s) => sum + s.grossProfit.toNumber(), 0) * 100) / 100;
-  const totalOutstandingDebt = Math.round(
-    customer.sales.reduce((sum, s) => sum + (s.balanceDue ? s.balanceDue.toNumber() : 0), 0) * 100
-  ) / 100;
+  const totalSpend = fromPesewas(
+    customer.sales.reduce((sum, s) => sum + toPesewas(s.totalAmount), 0)
+  );
+  const totalProfit = fromPesewas(
+    customer.sales.reduce((sum, s) => sum + toPesewas(s.grossProfit), 0)
+  );
+  const totalOutstandingDebt = fromPesewas(
+    customer.sales.reduce((sum, s) => sum + toPesewas(s.balanceDue), 0)
+  );
+  const customerCreditBalance = fromPesewas(
+    computeNetCustomerCreditPesewas((customer as any).creditEntries || [])
+  );
 
   return {
     ...customer,
@@ -233,6 +269,7 @@ export async function getCustomerById(id: string, businessId: string) {
     totalProfit,
     totalOutstandingDebt,
     totalDebt: totalOutstandingDebt,
+    customerCreditBalance,
     avgOrderValue: totalOrders > 0 ? Math.round((totalSpend / totalOrders) * 100) / 100 : 0,
   };
 }

@@ -4,6 +4,7 @@ import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import { evaluateBatchCompletionDecision } from "@/lib/calculations/reporting-engine";
 
 export interface BatchItemInput {
   productId: string;
@@ -197,13 +198,6 @@ export async function getBatches(businessId: string, statusFilter?: "ALL" | Batc
   });
 }
 
-export async function toggleBatchStatus(batchId: string, newStatus: BatchStatus) {
-  return await prisma.batch.update({
-    where: { id: batchId },
-    data: { status: newStatus },
-  });
-}
-
 export async function closeBatch(batchId: string, businessId?: string) {
   const existing = await prisma.batch.findFirst({
     where: {
@@ -271,14 +265,23 @@ export async function closeBatch(batchId: string, businessId?: string) {
   return updated;
 }
 
+export interface BatchLifecycleSyncOptions {
+  allowReopen?: boolean;
+  reopenReason?: string;
+  actorId?: string | null;
+}
+
 /**
- * Synchronizes batch status automatically.
- * Transitions to COMPLETED if total quantityRemaining === 0.
- * Transitions to ACTIVE if total quantityRemaining > 0 and batch is currently COMPLETED.
+ * Centralized batch lifecycle state machine.
+ * - Automatically transitions ACTIVE -> COMPLETED when totalPurchased > 0 and totalRemaining === 0.
+ * - Preserves zero-unit batches as ACTIVE until units are purchased & sold through.
+ * - Reopens COMPLETED -> ACTIVE ONLY when allowReopen === true (e.g. voided sale or resalable refund)
+ *   and records an explicit audit log entry instead of silently mutating historical status.
  */
-export async function syncBatchStatus(
+export async function evaluateAndSyncBatchLifecycle(
   tx: Prisma.TransactionClient | typeof prisma,
-  batchId: string
+  batchId: string,
+  options?: BatchLifecycleSyncOptions
 ) {
   const batch = await tx.batch.findUnique({
     where: { id: batchId },
@@ -287,23 +290,47 @@ export async function syncBatchStatus(
 
   if (!batch || batch.status === "ARCHIVED") return batch;
 
-  const totalPurchased = batch.batchItems.reduce((sum, item) => sum + item.quantityPurchased, 0);
-  const totalRemaining = batch.batchItems.reduce((sum, item) => sum + item.quantityRemaining, 0);
+  const decision = evaluateBatchCompletionDecision({
+    status: batch.status,
+    batchItems: batch.batchItems.map((i) => ({
+      quantityPurchased: i.quantityPurchased,
+      quantityRemaining: i.quantityRemaining,
+    })),
+    allowReopen: options?.allowReopen,
+  });
 
-  if (totalRemaining === 0 && batch.status === "ACTIVE") {
+  if (decision.shouldTransition && decision.transitionType === "AUTO_COMPLETE") {
     const updated = await tx.batch.update({
       where: { id: batchId },
       data: { status: "COMPLETED" },
     });
 
     try {
+      if (typeof (tx as any).auditLog?.create === "function") {
+        await (tx as any).auditLog.create({
+          data: {
+            businessId: batch.businessId,
+            userId: options?.actorId || null,
+            action: "BATCH_AUTO_COMPLETED",
+            entityType: "BATCH",
+            entityId: batch.id,
+            details: {
+              reference: batch.reference,
+              totalPurchased: decision.totalPurchased,
+              totalRemaining: decision.totalRemaining,
+              reason: decision.reason,
+            },
+          },
+        });
+      }
+
       await createNotification({
         businessId: batch.businessId,
         type: "BATCH_COMPLETED",
         category: "BATCHES",
         severity: "SUCCESS",
-        title: "Batch Sold Out",
-        message: `Batch #${batch.reference} is now 100% sold out and marked as completed.`,
+        title: "Batch Sold Out & Closed",
+        message: `Batch #${batch.reference} reached 100% sell-through (${decision.totalPurchased}/${decision.totalPurchased} units) and automatically closed as COMPLETED.`,
         actionLabel: "View Batches",
         actionUrl: `/batches/${batch.id}`,
         entityType: "BATCH",
@@ -322,42 +349,142 @@ export async function syncBatchStatus(
         },
       });
     } catch (err) {
-      console.error("Failed to trigger batch completed notification/event:", err);
+      console.error("Failed to trigger batch completed audit/notification/event:", err);
     }
 
     return updated;
-  } else {
-    if (totalRemaining > 0 && totalPurchased > 0 && (totalPurchased - totalRemaining) / totalPurchased >= 0.8) {
-      try {
-        automationEngine.emit({
-          eventType: BusinessEventType.BATCH_NEAR_COMPLETION,
-          businessId: batch.businessId,
-          entityType: "BATCH",
-          entityId: batch.id,
-          dedupeKey: `BATCH_NEAR_COMPLETED:${batch.id}`,
-          metadata: {
-            reference: batch.reference,
-            totalPurchased,
-            totalRemaining,
-            sellThroughRate: Math.round(((totalPurchased - totalRemaining) / totalPurchased) * 100),
+  }
+
+  if (decision.shouldTransition && decision.transitionType === "REOPEN") {
+    const updated = await tx.batch.update({
+      where: { id: batchId },
+      data: { status: "ACTIVE" },
+    });
+
+    try {
+      if (typeof (tx as any).auditLog?.create === "function") {
+        await (tx as any).auditLog.create({
+          data: {
+            businessId: batch.businessId,
+            userId: options?.actorId || null,
+            action: "BATCH_REOPENED",
+            entityType: "BATCH",
+            entityId: batch.id,
+            details: {
+              reference: batch.reference,
+              totalRemaining: decision.totalRemaining,
+              reason: options?.reopenReason || "Inventory restored to completed batch",
+            },
           },
         });
-      } catch (err) {
-        console.error("Failed to emit batch near completion event:", err);
       }
+    } catch (err) {
+      console.error("Failed to record batch reopen audit log:", err);
     }
 
-    // If totalRemaining > 0 and batch was COMPLETED (e.g. after sale void or stock return),
-    // reactivate batch so restored stock is visible and sellable across all screens.
-    if (totalRemaining > 0 && batch.status === "COMPLETED") {
-      return await tx.batch.update({
-        where: { id: batchId },
-        data: { status: "ACTIVE" },
+    return updated;
+  }
+
+  if (
+    decision.totalRemaining > 0 &&
+    decision.totalPurchased > 0 &&
+    (decision.totalPurchased - decision.totalRemaining) / decision.totalPurchased >= 0.8
+  ) {
+    try {
+      automationEngine.emit({
+        eventType: BusinessEventType.BATCH_NEAR_COMPLETION,
+        businessId: batch.businessId,
+        entityType: "BATCH",
+        entityId: batch.id,
+        dedupeKey: `BATCH_NEAR_COMPLETED:${batch.id}`,
+        metadata: {
+          reference: batch.reference,
+          totalPurchased: decision.totalPurchased,
+          totalRemaining: decision.totalRemaining,
+          sellThroughRate: decision.sellThroughPct,
+        },
       });
+    } catch (err) {
+      console.error("Failed to emit batch near completion event:", err);
     }
   }
 
   return batch;
+}
+
+/**
+ * Backward-compatible alias invoking the centralized batch lifecycle evaluator.
+ */
+export async function syncBatchStatus(
+  tx: Prisma.TransactionClient | typeof prisma,
+  batchId: string,
+  options?: BatchLifecycleSyncOptions
+) {
+  return evaluateAndSyncBatchLifecycle(tx, batchId, options);
+}
+
+/**
+ * Scans active batches (or explicit candidate IDs) and automatically closes any depleted
+ * batch (totalPurchased > 0 && totalRemaining === 0) under deterministic batch locks.
+ */
+export async function reconcileActiveBatchesLifecycle(
+  businessId: string,
+  candidateBatchIds?: string[],
+  actorId?: string | null
+): Promise<string[]> {
+  const candidates = await prisma.batch.findMany({
+    where: {
+      businessId,
+      status: "ACTIVE",
+      ...(candidateBatchIds && candidateBatchIds.length > 0 ? { id: { in: candidateBatchIds } } : {}),
+    },
+    include: { batchItems: true },
+  });
+
+  const eligibleBatches = candidates.filter(
+    (b) =>
+      evaluateBatchCompletionDecision({
+        status: b.status,
+        batchItems: b.batchItems.map((i) => ({
+          quantityPurchased: i.quantityPurchased,
+          quantityRemaining: i.quantityRemaining,
+        })),
+      }).transitionType === "AUTO_COMPLETE"
+  );
+
+  const eligibleIds = sortDeterministicIds(eligibleBatches.map((b) => b.id));
+  if (eligibleIds.length === 0) return [];
+
+  const lockProductIds = sortDeterministicIds(
+    eligibleBatches.flatMap((b) => b.batchItems.map((i) => i.productId))
+  );
+  const lockBatchItemIds = sortDeterministicIds(
+    eligibleBatches.flatMap((b) => b.batchItems.map((i) => i.id))
+  );
+
+  const completedIds: string[] = [];
+  await prisma.$transaction(
+    async (tx) => {
+      // Acquire canonical inventory locks in Product ASC -> Batch ASC -> BatchItem ASC order
+      await acquireInventoryLocks(tx, {
+        productIds: lockProductIds,
+        batchIds: eligibleIds,
+        batchItemIds: lockBatchItemIds,
+      });
+      for (const bId of eligibleIds) {
+        const res = await evaluateAndSyncBatchLifecycle(tx, bId, {
+          allowReopen: false,
+          actorId: actorId || null,
+        });
+        if (res?.status === "COMPLETED") {
+          completedIds.push(bId);
+        }
+      }
+    },
+    { maxWait: 10000, timeout: 30000 }
+  );
+
+  return completedIds;
 }
 
 /**

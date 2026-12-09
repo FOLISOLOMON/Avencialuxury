@@ -13,6 +13,7 @@ import {
   BankDepositRecord,
 } from "@/lib/calculations/collections";
 import { Prisma } from "@prisma/client";
+import { computeFinancialSummary } from "@/lib/calculations/reporting-engine";
 
 export interface GetCollectionsFilter {
   quickRange?: string;
@@ -61,6 +62,26 @@ export async function getWeeklyCollectionsReport(
       customer: {
         select: { id: true, name: true },
       },
+      salePayments: {
+        where: { isVoided: false },
+        select: {
+          id: true,
+          amount: true,
+          paymentMethod: true,
+          paymentDate: true,
+          paymentRef: true,
+          debtPaymentId: true,
+          notes: true,
+          isVoided: true,
+        },
+      },
+      refunds: {
+        select: {
+          id: true,
+          refundDate: true,
+          cashRefunded: true,
+        },
+      },
       debtPayments: {
         select: {
           id: true,
@@ -85,6 +106,21 @@ export async function getWeeklyCollectionsReport(
     paymentMethod: s.paymentMethod,
     status: s.status,
     customer: s.customer,
+    salePayments: s.salePayments.map((sp) => ({
+      id: sp.id,
+      amount: sp.amount.toNumber(),
+      paymentMethod: sp.paymentMethod,
+      paymentDate: sp.paymentDate,
+      paymentRef: sp.paymentRef,
+      debtPaymentId: sp.debtPaymentId,
+      notes: sp.notes,
+      isVoided: sp.isVoided,
+    })),
+    refunds: s.refunds.map((r) => ({
+      id: r.id,
+      refundDate: r.refundDate,
+      cashRefunded: r.cashRefunded.toNumber(),
+    })),
     debtPayments: s.debtPayments.map((dp) => ({
       id: dp.id,
       amount: dp.amount.toNumber(),
@@ -187,14 +223,38 @@ export async function getWeeklyCollectionsReport(
     );
   }
 
-  // 4. Extract chronological, deduplicated collection items
+  // 4. Extract chronological, deduplicated collection items + cash refund outflows + legacy upfront tracking
   const collectionItems = extractCollectionItems(rawSales, rawDebtPayments);
+  const refundOutflows = sales.flatMap((s) =>
+    (s.refunds || [])
+      .filter((r) => r.cashRefunded.toNumber() > 0)
+      .map((r) => ({
+        date: r.refundDate,
+        amount: r.cashRefunded.toNumber(),
+      }))
+  );
+  const engineCollectionsCheck = computeFinancialSummary({
+    sales: sales
+      .filter((s) => s.status !== "VOIDED")
+      .map((s) => ({
+        id: s.id,
+        status: s.status,
+        paymentMethod: s.paymentMethod,
+        totalAmount: s.totalAmount,
+        amountPaid: s.amountPaid,
+        balanceDue: s.balanceDue,
+        salePayments: s.salePayments,
+        debtPayments: rawDebtPayments,
+      })),
+  });
 
   // 5. Build report
   return buildCollectionsReport({
     collectionItems,
     allocations: existingAllocations,
     deposits: existingDeposits,
+    refundOutflows,
+    legacyUpfrontReceipts: engineCollectionsCheck.legacyUnrecordedUpfront,
     startDate,
     endDate,
     quickRange: filter?.quickRange,

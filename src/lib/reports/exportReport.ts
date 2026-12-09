@@ -19,6 +19,7 @@ export interface ExecutiveReportPayload {
     validSalesCount: number;
     avgOrderValue: number;
     cashCollected?: number;
+    legacyUnrecordedUpfront?: number;
     cashRefunded?: number;
     netCashCollected?: number;
     outstandingBalances?: number;
@@ -38,6 +39,7 @@ export interface ExecutiveReportPayload {
   paymentBreakdown: Array<{
     method: string;
     count: number;
+    orderCount?: number;
     amount: number;
     sharePercent: number;
   }>;
@@ -82,8 +84,10 @@ export interface ExecutiveReportPayload {
     status: string;
     purchasedUnits: number;
     remainingUnits: number;
+    soldUnits?: number;
     sellThroughPct: number;
     totalInvestment: number;
+    grossSales?: number;
     discounts?: number;
     refunds?: number;
     revenue: number;
@@ -163,8 +167,8 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
     cursorY += 3;
   };
 
-  // Section 1: Executive P&L & Cash Reconciliation Summary
-  drawSectionHeading("1. Executive Profit & Loss Summary");
+  // Section 1: Financial Summary
+  drawSectionHeading("1. Financial Summary");
   const s = payload.summary;
   const grossSales = s.grossSales ?? s.totalRevenue;
   const totalDiscounts = s.totalDiscounts ?? 0;
@@ -173,41 +177,24 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
     ? `${s.orderCounts.activeTotal} orders (${s.orderCounts.completed} paid, ${s.orderCounts.partial} partial, ${s.orderCounts.unpaid} unpaid)`
     : `${s.validSalesCount} active orders`;
 
-  const summaryRows: Array<[string, string, string]> = [
-    ["Gross Sales (Original Subtotal)", fmtMoney(grossSales, currency), countsLabel],
+  const financialRows: Array<[string, string, string]> = [
+    ["Gross Sales", fmtMoney(grossSales, currency), countsLabel],
     ["Discounts Deducted", `- ${fmtMoney(totalDiscounts, currency)}`, grossSales > 0 ? `${Math.round((totalDiscounts / grossSales) * 100)}% discount rate` : "0%"],
     ["Refunds Reversed", `- ${fmtMoney(totalRefunds, currency)}`, s.orderCounts ? `${s.orderCounts.refunded} refunded orders` : "Linked sale reversals"],
     ["Net Sales Revenue", fmtMoney(s.totalRevenue, currency), "Gross Sales - Discounts - Refunds"],
-    ["FIFO Cost of Goods Sold (Net)", fmtMoney(s.totalCogs, currency), s.totalRevenue > 0 ? `${Math.round((s.totalCogs / s.totalRevenue) * 100)}% of net sales` : "0% of net sales"],
+    ["FIFO COGS", fmtMoney(s.totalCogs, currency), s.totalRevenue > 0 ? `${Math.round((s.totalCogs / s.totalRevenue) * 100)}% of net sales` : "0% of net sales"],
     ["Gross Profit", fmtMoney(s.totalGrossProfit, currency), `${s.grossMarginPercent}% gross margin`],
     ["Operating Expenses", fmtMoney(s.totalExpenses, currency), s.totalRevenue > 0 ? `${Math.round((s.totalExpenses / s.totalRevenue) * 100)}% overhead ratio` : "0% overhead"],
-    ["Net Realized Profit", fmtMoney(s.netProfit, currency), "Gross profit minus operating expenses"],
-    ["Average Order Value (AOV)", fmtMoney(s.avgOrderValue, currency), "Per active checkout"],
+    ["Net Profit", fmtMoney(s.netProfit, currency), "Gross profit minus operating expenses"],
+    ["Average Order Value", fmtMoney(s.avgOrderValue, currency), "Per active order"],
   ];
-
-  if (s.cashCollected !== undefined || s.outstandingBalances !== undefined) {
-    summaryRows.push(
-      ["Actual Cash Collected", fmtMoney(s.cashCollected ?? 0, currency), s.cashRefunded ? `Cash refunded: ${fmtMoney(s.cashRefunded, currency)}` : "Verified recorded payments"],
-      ["Net Cash Flow (Sales - Refunds)", fmtMoney(s.netCashCollected ?? (s.cashCollected ?? 0) - (s.cashRefunded ?? 0), currency), "Actual cash collected minus cash refunded"],
-      ["Outstanding Customer Balances", fmtMoney(s.outstandingBalances ?? 0, currency), "Receivables on partial/unpaid orders"]
-    );
-  }
-  if (s.reconciliationStatus) {
-    summaryRows.push([
-      "Financial Reconciliation Check",
-      s.reconciliationStatus.allPassed ? "RECONCILED" : "VARIANCE DETECTED",
-      s.reconciliationStatus.allPassed
-        ? "Company = Products = Batches (integer pesewas)"
-        : s.reconciliationStatus.discrepancies.slice(0, 2).join("; "),
-    ]);
-  }
 
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
     theme: "grid",
     head: [["Metric", "Figure", "Notes / Ratio"]],
-    body: summaryRows,
+    body: financialRows,
     headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 8.5, fontStyle: "bold" },
     bodyStyles: { fontSize: 8.5, textColor: [24, 24, 27] },
     alternateRowStyles: { fillColor: [248, 248, 250] },
@@ -218,35 +205,78 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
   });
   cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
 
-  // Section 2: Payment Method Breakdown
-  drawSectionHeading("2. Payment Method Breakdown");
+  // Section 2: Payment & Reconciliation Summary
+  drawSectionHeading("2. Payment Summary");
+  const paymentRows: Array<[string, string, string]> = [
+    ["Total Actual Cash Collected", fmtMoney(s.cashCollected ?? 0, currency), "Sum of valid recorded payment transactions"],
+    ["Actual Cash Refunded", fmtMoney(s.cashRefunded ?? 0, currency), "Outflow on recorded cash/mobile refunds"],
+    ["Net Cash Flow", fmtMoney(s.netCashCollected ?? (s.cashCollected ?? 0) - (s.cashRefunded ?? 0), currency), "Actual cash collected minus cash refunded"],
+    ["Outstanding Customer Balances", fmtMoney(s.outstandingBalances ?? 0, currency), "Unpaid & partial order receivables"],
+  ];
+  if (s.legacyUnrecordedUpfront && s.legacyUnrecordedUpfront > 0) {
+    paymentRows.push([
+      "Legacy Pre-Ledger Upfront Cash",
+      fmtMoney(s.legacyUnrecordedUpfront, currency),
+      "Historical checkout receipts prior to payment table",
+    ]);
+  }
+  if (s.reconciliationStatus) {
+    paymentRows.push([
+      "Financial Reconciliation Check",
+      s.reconciliationStatus.allPassed ? "RECONCILED" : "VARIANCE DETECTED",
+      s.reconciliationStatus.allPassed
+        ? "Sales = Products = Batches = Payments (pesewas)"
+        : s.reconciliationStatus.discrepancies.slice(0, 2).join("; "),
+    ]);
+  }
+
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
     theme: "grid",
-    head: [["Payment Method", "Orders", "Amount", "Share (%)"]],
+    head: [["Cash & Receivables Metric", "Amount / Status", "Notes"]],
+    body: paymentRows,
+    headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 8.5, fontStyle: "bold" },
+    bodyStyles: { fontSize: 8.5, textColor: [24, 24, 27] },
+    alternateRowStyles: { fillColor: [248, 248, 250] },
+    columnStyles: {
+      1: { halign: "right", fontStyle: "bold" },
+      2: { halign: "right", textColor: [82, 82, 91] },
+    },
+  });
+  cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
+
+  // Section 3: Payment Method Breakdown (Actual Payments Received)
+  drawSectionHeading("3. Payment Method Breakdown");
+  autoTable(doc, {
+    startY: cursorY,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    head: [["Payment Method", "Transactions", "Orders", "Amount Collected", "Share (%)"]],
     body:
       payload.paymentBreakdown.length > 0
         ? payload.paymentBreakdown.map((p) => [
             p.method,
             String(p.count),
+            String(p.orderCount ?? p.count),
             fmtMoney(p.amount, currency),
             `${p.sharePercent}%`,
           ])
-        : [["No completed payments recorded in this period", "0", fmtMoney(0, currency), "0%"]],
+        : [["No recorded payment transactions in this period", "0", "0", fmtMoney(0, currency), "0%"]],
     headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 8.5, fontStyle: "bold" },
     bodyStyles: { fontSize: 8.5, textColor: [24, 24, 27] },
     alternateRowStyles: { fillColor: [248, 248, 250] },
     columnStyles: {
       1: { halign: "right" },
-      2: { halign: "right", fontStyle: "bold" },
-      3: { halign: "right" },
+      2: { halign: "right" },
+      3: { halign: "right", fontStyle: "bold" },
+      4: { halign: "right" },
     },
   });
   cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
 
-  // Section 3: Top-Selling Fragrances
-  drawSectionHeading("3. Top-Selling Product Performance");
+  // Section 4: Top-Selling Fragrances
+  drawSectionHeading("4. Top-Selling Product Performance");
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
@@ -277,8 +307,8 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
   });
   cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
 
-  // Section 4: Operating Expenses Schedule
-  drawSectionHeading("4. Operating Expenses Schedule");
+  // Section 5: Operating Expenses Schedule
+  drawSectionHeading("5. Operating Expenses Schedule");
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
@@ -302,9 +332,9 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
   });
   cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
 
-  // Section 5: Inventory Valuation & Low-Stock Watchlist
+  // Section 6: Inventory Valuation & Low-Stock Watchlist
   const inv = payload.inventory;
-  drawSectionHeading("5. Inventory Valuation & Stock Health");
+  drawSectionHeading("6. Inventory Valuation & Stock Health");
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
@@ -350,34 +380,57 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
     cursorY = ((doc as any).lastAutoTable?.finalY ?? cursorY) + 9;
   }
 
-  // Section 6: Batch-by-Batch Performance Comparison (when company-wide)
+  // Section 7: Batch-by-Batch Performance Comparison (when company-wide)
   if (payload.batchComparison && payload.batchComparison.length > 0) {
-    drawSectionHeading("6. Batch-by-Batch Performance Comparison");
+    drawSectionHeading("7. Batch Performance");
     autoTable(doc, {
       startY: cursorY,
       margin: { left: margin, right: margin },
       theme: "grid",
-      head: [["Batch", "Status", "Sell-Through", "Investment", "Discounts", "Net Sales", "Gross Profit", "Net Profit"]],
-      body: payload.batchComparison.map((b) => [
-        b.reference,
-        b.status,
-        `${b.sellThroughPct}% (${b.purchasedUnits - b.remainingUnits}/${b.purchasedUnits})`,
-        fmtMoney(b.totalInvestment, currency),
-        fmtMoney(b.discounts ?? 0, currency),
-        fmtMoney(b.revenue, currency),
-        fmtMoney(b.profit, currency),
-        fmtMoney(b.netProfit, currency),
-      ]),
-      headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 7.5, fontStyle: "bold" },
-      bodyStyles: { fontSize: 7.5, textColor: [24, 24, 27] },
+      head: [
+        [
+          "Batch",
+          "Status",
+          "Units (Sold/Rem)",
+          "Sell-Thru",
+          "Invest",
+          "Gross Sales",
+          "Disc",
+          "Ref",
+          "Net Sales",
+          "Gross Prof",
+          "Net Prof",
+        ],
+      ],
+      body: payload.batchComparison.map((b) => {
+        const sold = b.soldUnits ?? Math.max(0, b.purchasedUnits - b.remainingUnits);
+        return [
+          b.reference,
+          b.status,
+          `${sold}/${b.purchasedUnits} (${b.remainingUnits} rem)`,
+          `${b.sellThroughPct}%`,
+          fmtMoney(b.totalInvestment, currency),
+          fmtMoney(b.grossSales ?? b.revenue + (b.discounts ?? 0) + (b.refunds ?? 0), currency),
+          fmtMoney(b.discounts ?? 0, currency),
+          fmtMoney(b.refunds ?? 0, currency),
+          fmtMoney(b.revenue, currency),
+          fmtMoney(b.profit, currency),
+          fmtMoney(b.netProfit, currency),
+        ];
+      }),
+      headStyles: { fillColor: [17, 17, 20], textColor: [250, 250, 250], fontSize: 6.5, fontStyle: "bold" },
+      bodyStyles: { fontSize: 6.5, textColor: [24, 24, 27] },
       alternateRowStyles: { fillColor: [248, 248, 250] },
       columnStyles: {
         2: { halign: "right" },
         3: { halign: "right" },
         4: { halign: "right" },
-        5: { halign: "right", fontStyle: "bold" },
+        5: { halign: "right" },
         6: { halign: "right" },
-        7: { halign: "right", fontStyle: "bold" },
+        7: { halign: "right" },
+        8: { halign: "right", fontStyle: "bold" },
+        9: { halign: "right" },
+        10: { halign: "right", fontStyle: "bold" },
       },
     });
   }
@@ -428,10 +481,13 @@ export function exportExecutiveReportCsv(payload: ExecutiveReportPayload): void 
     ["Average Order Value", fmtMoney(payload.summary.avgOrderValue, currency), ""],
     ...(payload.summary.cashCollected !== undefined
       ? [
-          ["Actual Cash Collected", fmtMoney(payload.summary.cashCollected, currency), ""],
-          ["Cash Refunded", fmtMoney(payload.summary.cashRefunded ?? 0, currency), ""],
+          ["Actual Cash Collected", fmtMoney(payload.summary.cashCollected, currency), "Recorded payment transactions"],
+          ["Actual Cash Refunded", fmtMoney(payload.summary.cashRefunded ?? 0, currency), ""],
           ["Net Cash Flow", fmtMoney(payload.summary.netCashCollected ?? payload.summary.cashCollected, currency), ""],
           ["Outstanding Balances", fmtMoney(payload.summary.outstandingBalances ?? 0, currency), ""],
+          ...(payload.summary.legacyUnrecordedUpfront && payload.summary.legacyUnrecordedUpfront > 0
+            ? [["Legacy Pre-Ledger Upfront Cash", fmtMoney(payload.summary.legacyUnrecordedUpfront, currency), "Informational historical receipts"]]
+            : []),
         ]
       : []),
     ...(payload.summary.reconciliationStatus
@@ -439,13 +495,19 @@ export function exportExecutiveReportCsv(payload: ExecutiveReportPayload): void 
           [
             "Reconciliation Check",
             payload.summary.reconciliationStatus.allPassed ? "RECONCILED" : "VARIANCE",
-            payload.summary.reconciliationStatus.discrepancies.join("; ") || "Company = Products = Batches",
+            payload.summary.reconciliationStatus.discrepancies.join("; ") || "Sales = Products = Batches = Payments",
           ],
         ]
       : []),
     [],
-    ["PAYMENT BREAKDOWN", "Orders", "Amount", "Share (%)"],
-    ...payload.paymentBreakdown.map((p) => [p.method, String(p.count), fmtMoney(p.amount, currency), `${p.sharePercent}%`]),
+    ["PAYMENT METHOD BREAKDOWN", "Transactions", "Orders", "Amount Collected", "Share (%)"],
+    ...payload.paymentBreakdown.map((p) => [
+      p.method,
+      String(p.count),
+      String(p.orderCount ?? p.count),
+      fmtMoney(p.amount, currency),
+      `${p.sharePercent}%`,
+    ]),
     [],
     ["TOP SELLING PRODUCTS", "SKU", "Units Sold", "Revenue", "Cost", "Profit", "Margin (%)"],
     ...payload.topProducts.map((p) => [
@@ -465,17 +527,25 @@ export function exportExecutiveReportCsv(payload: ExecutiveReportPayload): void 
     ...(payload.batchComparison && payload.batchComparison.length > 0
       ? [
           [],
-          ["BATCH PERFORMANCE COMPARISON", "Status", "Sell-Through", "Investment", "Discounts", "Net Sales", "Gross Profit", "Net Profit"],
-          ...payload.batchComparison.map((b) => [
-            b.reference,
-            b.status,
-            `${b.sellThroughPct}%`,
-            fmtMoney(b.totalInvestment, currency),
-            fmtMoney(b.discounts ?? 0, currency),
-            fmtMoney(b.revenue, currency),
-            fmtMoney(b.profit, currency),
-            fmtMoney(b.netProfit, currency),
-          ]),
+          ["BATCH PERFORMANCE", "Status", "Purchased", "Sold", "Remaining", "Sell-Through", "Investment", "Gross Sales", "Discounts", "Refunds", "Net Sales", "Gross Profit", "Net Profit"],
+          ...payload.batchComparison.map((b) => {
+            const sold = b.soldUnits ?? Math.max(0, b.purchasedUnits - b.remainingUnits);
+            return [
+              b.reference,
+              b.status,
+              String(b.purchasedUnits),
+              String(sold),
+              String(b.remainingUnits),
+              `${b.sellThroughPct}%`,
+              fmtMoney(b.totalInvestment, currency),
+              fmtMoney(b.grossSales ?? b.revenue + (b.discounts ?? 0) + (b.refunds ?? 0), currency),
+              fmtMoney(b.discounts ?? 0, currency),
+              fmtMoney(b.refunds ?? 0, currency),
+              fmtMoney(b.revenue, currency),
+              fmtMoney(b.profit, currency),
+              fmtMoney(b.netProfit, currency),
+            ];
+          }),
         ]
       : []),
   ];

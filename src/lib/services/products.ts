@@ -1,6 +1,6 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
-import { createBatch } from "./batches";
+import { createBatch, syncBatchStatus } from "./batches";
 import { generateProductSku } from "@/lib/utils";
 import { acquireInventoryLocks } from "@/lib/inventory/locking";
 
@@ -169,6 +169,8 @@ export async function createProduct(input: CreateProductInput) {
             totalInvestment: new Prisma.Decimal(newTotalInvestment),
           },
         });
+
+        await syncBatchStatus(tx, batch.id, { allowReopen: false });
       });
     }
   }

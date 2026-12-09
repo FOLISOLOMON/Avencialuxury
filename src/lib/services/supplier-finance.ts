@@ -545,7 +545,7 @@ export async function postSupplierCredit(input: PostSupplierCreditInput, client?
     // Shared credit-level advisory lock: synchronizes all posting, application, reversal and correction operations on this credit note
     const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
     if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
     } else {
       throw new Error("Transaction client does not support raw queries required for advisory locking");
     }
@@ -1093,7 +1093,7 @@ export async function reverseSupplierCredit(
     // Shared credit-level advisory lock: synchronizes all posting, application, reversal and correction operations on this credit note
     const lockKey = `sup_crd:${input.businessId}:${input.creditId.trim()}`;
     if (typeof tx.$queryRaw === "function") {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
     } else {
       throw new Error("Transaction client does not support raw queries required for advisory locking");
     }

@@ -261,6 +261,9 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
         amountApplied: number;
         previousBalance: number;
         newBalance: number;
+        newPaid: number;
+        newPaymentStatus: PaymentStatus;
+        newSaleStatus: "COMPLETED" | "PARTIAL";
       }> = [];
 
       for (const sale of sortedSales) {
@@ -276,42 +279,22 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
         const newPaid = Math.round((currentPaid + applyAmount) * 100) / 100;
         const newBalance = Math.max(0, Math.round((totalSaleAmount - newPaid) * 100) / 100);
         const newPaymentStatus = newBalance === 0 ? PaymentStatus.PAID : PaymentStatus.PARTIAL;
-        const newSaleStatus = newBalance === 0 ? "COMPLETED" : "PARTIAL";
-
-        await tx.sale.update({
-          where: { id: sale.id },
-          data: {
-            amountPaid: new Prisma.Decimal(newPaid),
-            balanceDue: new Prisma.Decimal(newBalance),
-            paymentStatus: newPaymentStatus,
-            status: newSaleStatus,
-          },
-        });
-
-        // Record linked SalePayment audit rows
-        await (tx as any).salePayment.create({
-          data: {
-            businessId,
-            saleId: sale.id,
-            customerId,
-            collectorId: collectorId || null,
-            amount: new Prisma.Decimal(applyAmount),
-            paymentMethod,
-            notes: notes || `Debt repayment from ${customer.name}`,
-          },
-        });
+        const newSaleStatus: "COMPLETED" | "PARTIAL" = newBalance === 0 ? "COMPLETED" : "PARTIAL";
 
         allocationBreakdown.push({
           saleId: sale.id,
           amountApplied: applyAmount,
           previousBalance: currentBalance,
           newBalance,
+          newPaid,
+          newPaymentStatus,
+          newSaleStatus,
         });
 
         remainingPaymentToApply = Math.round((remainingPaymentToApply - applyAmount) * 100) / 100;
       }
 
-      // Record DebtPayment transaction
+      // Record DebtPayment first so paired SalePayment rows carry explicit debtPaymentId linkage
       const debtPayment = await tx.debtPayment.create({
         data: {
           businessId,
@@ -321,7 +304,14 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           amount: new Prisma.Decimal(cleanAmount),
           paymentMethod,
           idempotencyKey: cleanIdempotencyKey,
-          allocationBreakdown: allocationBreakdown as any,
+          allocationBreakdown: allocationBreakdown.map(
+            ({ saleId: sId, amountApplied, previousBalance, newBalance }) => ({
+              saleId: sId,
+              amountApplied,
+              previousBalance,
+              newBalance,
+            })
+          ) as any,
           notes: notes || `Debt repayment from ${customer.name}`,
         },
         include: {
@@ -329,6 +319,32 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           collector: { select: { id: true, name: true, email: true } },
         },
       });
+
+      for (const alloc of allocationBreakdown) {
+        await tx.sale.update({
+          where: { id: alloc.saleId },
+          data: {
+            amountPaid: new Prisma.Decimal(alloc.newPaid),
+            balanceDue: new Prisma.Decimal(alloc.newBalance),
+            paymentStatus: alloc.newPaymentStatus,
+            status: alloc.newSaleStatus,
+          },
+        });
+
+        await (tx as any).salePayment.create({
+          data: {
+            businessId,
+            saleId: alloc.saleId,
+            customerId,
+            collectorId: collectorId || null,
+            debtPaymentId: debtPayment.id,
+            paymentRef: `DEBT:${debtPayment.id}`,
+            amount: new Prisma.Decimal(alloc.amountApplied),
+            paymentMethod,
+            notes: notes || `Debt repayment from ${customer.name}`,
+          },
+        });
+      }
 
       // Post to Double-Entry Financial Core Ledger
       try {
@@ -514,7 +530,7 @@ export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
       // Fail-closed enforcement: lock acquisition is mandatory and must not be swallowed.
       const lockKey = `debt_rev:${input.businessId}:${input.paymentId.trim()}`;
       if (typeof (tx as any).$queryRaw === "function") {
-        await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
       } else {
         throw new Error(
           "Transaction client does not support raw queries required for advisory locking"

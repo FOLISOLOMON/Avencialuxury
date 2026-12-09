@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
+import { computeFinancialSummary } from "@/lib/calculations/reporting-engine";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
 import { MetricCard } from "@/components/ui/MetricCard";
@@ -111,7 +112,7 @@ export function InteractiveDashboard({
     else if (timeframe === "month") cutoff.setDate(now.getDate() - 30);
     else cutoff.setFullYear(now.getFullYear() - 1);
 
-    const validSales = sales.filter((s) => s.status !== "VOIDED" && s.status !== "REFUNDED");
+    const validSales = sales.filter((s) => s.status !== "VOIDED");
     const periodSales = validSales.filter((s) => {
       if (!s.saleDate) return false;
       const d = new Date(s.saleDate);
@@ -119,20 +120,29 @@ export function InteractiveDashboard({
     });
 
     const todayOnly = validSales.filter((s) => (s.saleDate ? new Date(s.saleDate).toISOString().split("T")[0] === todayStr : false));
-    const revenue = periodSales.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0);
-    const collected = periodSales.reduce((sum, s) => sum + Number(s.amountPaid ?? s.totalAmount ?? 0), 0);
-    const profit = periodSales.reduce((sum, s) => sum + Number(s.grossProfit || 0), 0);
+    const periodEngine = computeFinancialSummary({ sales: periodSales });
+    const todayEngine = computeFinancialSummary({ sales: todayOnly });
+
+    const revenue = periodEngine.netSales;
+    const collected = periodEngine.cashCollected;
+    const legacyUpfront = periodEngine.legacyUnrecordedUpfront;
+    const totalEffectiveReceipts = collected + legacyUpfront;
+    const profit = periodEngine.grossProfit;
     const count = periodSales.length;
-    const collectionRate = revenue > 0 ? Math.round((collected / revenue) * 100) : 100;
+    const collectionRate =
+      revenue > 0 ? Math.min(100, Math.round((totalEffectiveReceipts / revenue) * 100)) : 100;
 
     return {
       revenue,
       collected,
+      legacyUpfront,
+      cashRefunded: periodEngine.cashRefunded,
+      netCashFlow: periodEngine.netCashCollected,
       profit,
       count,
       collectionRate,
       todayCount: todayOnly.length,
-      todayRevenue: todayOnly.reduce((sum, s) => sum + Number(s.totalAmount || 0), 0),
+      todayRevenue: todayEngine.netSales,
     };
   }, [sales, timeframe]);
 
@@ -475,7 +485,10 @@ export function InteractiveDashboard({
             <div className="min-w-0">
               <p className="text-xs font-bold text-foreground">Cash Collection Rate</p>
               <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-                {formatCurrency(todayStats.collected, currency)} collected
+                {formatCurrency(todayStats.collected, currency)} recorded
+                {todayStats.legacyUpfront > 0
+                  ? ` (+${formatCurrency(todayStats.legacyUpfront, currency)} legacy)`
+                  : ""}
               </p>
             </div>
             <MiniProgressRing percent={todayStats.collectionRate} size={56} />

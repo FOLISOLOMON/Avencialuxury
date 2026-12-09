@@ -44,9 +44,12 @@ import {
 } from "lucide-react";
 import { WeeklyCollectionsSection } from "@/components/reports/WeeklyCollectionsSection";
 import {
+  allocateAmountAcrossGroupsPesewas,
   computeFinancialSummary,
   deriveSaleFinancials,
   fromPesewas,
+  isDemoOrEmptyBatch,
+  toPesewas,
   type FinancialBatchInput,
   type FinancialSaleInput,
 } from "@/lib/calculations/reporting-engine";
@@ -401,22 +404,48 @@ function scopeSalesToBatchInputs(
     const matchingDiscP = matchingLines.reduce((acc, l) => acc + l.allocatedDiscountPesewas, 0);
     const matchingAdjRevP = matchingLines.reduce((acc, l) => acc + l.adjustedRevenuePesewas, 0);
     const matchingCogsP = matchingLines.reduce((acc, l) => acc + l.grossCogsPesewas, 0);
-    const fullAdjRevP = Math.max(1, derived.grossSalesPesewas - derived.discountPesewas);
-    const ratio = matchingAdjRevP / fullAdjRevP;
+
+    // Deterministic integer-pesewa proration across batch slices of a mixed-batch order (zero rounding drift)
+    const batchWeightMap = new Map<string, number>();
+    for (const line of derived.lines) {
+      const bKey = line.batchId || "UNASSIGNED";
+      batchWeightMap.set(bKey, (batchWeightMap.get(bKey) || 0) + line.adjustedRevenuePesewas);
+    }
+    const batchGroups = Array.from(batchWeightMap.entries()).map(([id, weightPesewas]) => ({
+      id,
+      weightPesewas,
+    }));
+    const allocPesewasForBatch = (totalPesewas: number): number =>
+      allocateAmountAcrossGroupsPesewas(totalPesewas, batchGroups).get(batchId) || 0;
 
     const scopedRefunds = (s.refunds || [])
       .map((r) => {
         const items = (r.items || []).filter((ri) => matchingItemIds.has(ri.saleItemId));
         if (items.length === 0) return null;
-        const rAmt = items.reduce((a, ri) => a + Number(ri.refundAmount || 0), 0);
-        const rCogs = items.reduce((a, ri) => a + Number(ri.reversedCogs || 0), 0);
-        const rRatio = Number(r.refundAmount || 0) > 0 ? rAmt / Number(r.refundAmount) : 0;
+        const rAmtP = items.reduce((a, ri) => a + toPesewas(ri.refundAmount), 0);
+        const rCogsP = items.reduce((a, ri) => a + toPesewas(ri.reversedCogs), 0);
+
+        const refundItemGroups = new Map<string, number>();
+        for (const rLine of r.items || []) {
+          const origLine = derived.lines.find((dl) => dl.saleItemId === rLine.saleItemId);
+          const bKey = origLine?.batchId || "UNASSIGNED";
+          refundItemGroups.set(bKey, (refundItemGroups.get(bKey) || 0) + toPesewas(rLine.refundAmount));
+        }
+        const rGroups = Array.from(refundItemGroups.entries()).map(([id, weightPesewas]) => ({
+          id,
+          weightPesewas,
+        }));
+        const scopedCashRefP =
+          allocateAmountAcrossGroupsPesewas(toPesewas(r.cashRefunded), rGroups).get(batchId) || 0;
+        const scopedCredAppP =
+          allocateAmountAcrossGroupsPesewas(toPesewas(r.creditApplied), rGroups).get(batchId) || 0;
+
         return {
           ...r,
-          refundAmount: rAmt,
-          returnedCogs: rCogs,
-          cashRefunded: Math.round(Number(r.cashRefunded || 0) * rRatio * 100) / 100,
-          creditApplied: Math.round(Number(r.creditApplied || 0) * rRatio * 100) / 100,
+          refundAmount: fromPesewas(rAmtP),
+          returnedCogs: fromPesewas(rCogsP),
+          cashRefunded: fromPesewas(scopedCashRefP),
+          creditApplied: fromPesewas(scopedCredAppP),
           items,
         };
       })
@@ -433,15 +462,15 @@ function scopeSalesToBatchInputs(
         grossProfit: fromPesewas(matchingAdjRevP - matchingCogsP),
         amountPaid:
           s.amountPaid !== undefined
-            ? Math.round(Number(s.amountPaid || 0) * ratio * 100) / 100
+            ? fromPesewas(allocPesewasForBatch(toPesewas(s.amountPaid)))
             : undefined,
         balanceDue:
           s.balanceDue !== undefined
-            ? Math.round(Number(s.balanceDue || 0) * ratio * 100) / 100
+            ? fromPesewas(allocPesewasForBatch(toPesewas(s.balanceDue)))
             : undefined,
         salePayments: s.salePayments?.map((p) => ({
           ...p,
-          amount: Math.round(Number(p.amount || 0) * ratio * 100) / 100,
+          amount: fromPesewas(allocPesewasForBatch(toPesewas(p.amount))),
         })),
         refunds: scopedRefunds,
         saleItems: (baseInput.saleItems || []).filter((it) => matchingItemIds.has(it.id)),
@@ -457,6 +486,7 @@ export default function ReportsPage() {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [selectedBatchId, setSelectedBatchId] = useState<string>("ALL");
+  const [showDemoBatches, setShowDemoBatches] = useState(false);
   const [chartMode, setChartMode] = useState<"area" | "bars">("area");
   const [donutTab, setDonutTab] = useState<"payment" | "category" | "expenses">("payment");
 
@@ -779,24 +809,18 @@ export default function ReportsPage() {
     return buckets;
   }, [dateRange, windowRange, derivedSalesWithDates]);
 
-  // Payment Method Breakdown (net sales by payment method)
-  const paymentBreakdown = useMemo(() => {
-    const map: Record<string, { count: number; amountPesewas: number }> = {};
-    derivedSalesWithDates.forEach(({ derived }) => {
-      const method = (derived.paymentMethod || "OTHER").replace(/_/g, " ");
-      if (!map[method]) map[method] = { count: 0, amountPesewas: 0 };
-      map[method].count += 1;
-      map[method].amountPesewas += derived.netSalesPesewas;
-    });
-    const entries = Object.entries(map).sort((a, b) => b[1].amountPesewas - a[1].amountPesewas);
-    const total = entries.reduce((sum, [, v]) => sum + v.amountPesewas, 0) || 1;
-    return entries.map(([method, v]) => ({
-      method,
-      count: v.count,
-      amount: fromPesewas(v.amountPesewas),
-      sharePercent: Math.round((v.amountPesewas / total) * 100),
-    }));
-  }, [derivedSalesWithDates]);
+  // Payment Method Breakdown (strictly from actual recorded payment transactions)
+  const paymentBreakdown = useMemo(
+    () =>
+      activeSummary.paymentMethodBreakdown.map((pm) => ({
+        method: pm.method,
+        count: pm.transactionCount,
+        orderCount: pm.orderCount,
+        amount: pm.amount,
+        sharePercent: Math.round(pm.sharePercent),
+      })),
+    [activeSummary.paymentMethodBreakdown]
+  );
 
   // Category Share Breakdown (discount- & refund-adjusted net revenue)
   const categoryBreakdown = useMemo(() => {
@@ -897,8 +921,8 @@ export default function ReportsPage() {
   // Unconditional pagination hooks
   const topProductsPg = usePagination(topProducts, 8);
 
-  // Batch-by-Batch Performance Comparison (always computed via reporting engine for current period)
-  const batchComparison = useMemo(
+  // Batch-by-Batch Performance Comparison (excludes empty/demo batches unless requested)
+  const allBatchComparison = useMemo(
     () =>
       windowAllSummary.batches.map((b) => ({
         id: b.id,
@@ -910,6 +934,7 @@ export default function ReportsPage() {
         soldUnits: b.unitsSold,
         sellThroughPct: b.sellThroughPct,
         totalInvestment: b.totalInvestment,
+        grossSales: b.grossSales,
         discounts: b.discounts,
         refunds: b.refunds,
         revenue: b.netSales,
@@ -917,8 +942,27 @@ export default function ReportsPage() {
         marginPercent: Math.round(b.marginPercent),
         linkedExpenses: b.linkedExpenses,
         netProfit: b.netProfit,
+        isDemoOrEmpty: isDemoOrEmptyBatch({
+          reference: b.reference,
+          purchasedUnits: b.purchasedUnits,
+          totalInvestmentPesewas: b.totalInvestmentPesewas,
+          netSalesPesewas: b.netSalesPesewas,
+        }),
       })),
     [windowAllSummary.batches]
+  );
+
+  const demoBatchesHiddenCount = useMemo(
+    () => allBatchComparison.filter((b) => b.isDemoOrEmpty).length,
+    [allBatchComparison]
+  );
+
+  const batchComparison = useMemo(
+    () =>
+      showDemoBatches
+        ? allBatchComparison
+        : allBatchComparison.filter((b) => !b.isDemoOrEmpty),
+    [allBatchComparison, showDemoBatches]
   );
 
   const batchPg = usePagination(batchComparison, 6);
@@ -1041,6 +1085,7 @@ export default function ReportsPage() {
       validSalesCount,
       avgOrderValue,
       cashCollected: activeSummary.cashCollected,
+      legacyUnrecordedUpfront: activeSummary.legacyUnrecordedUpfront,
       cashRefunded: activeSummary.cashRefunded,
       netCashCollected: activeSummary.netCashCollected,
       outstandingBalances: activeSummary.outstandingBalances,
@@ -1290,8 +1335,10 @@ export default function ReportsPage() {
                 </div>
                 <div className="text-[11px] text-muted-foreground truncate">
                   {activeSummary.cashRefunded > 0
-                    ? `Net ${formatCurrency(activeSummary.netCashCollected)} after ${formatCurrency(activeSummary.cashRefunded)} refunded`
-                    : "Verified payment receipts"}
+                    ? `Net ${formatCurrency(activeSummary.netCashCollected)} after ${formatCurrency(activeSummary.cashRefunded)} ref`
+                    : activeSummary.legacyUnrecordedUpfront > 0
+                    ? `Recorded txns · +${formatCurrency(activeSummary.legacyUnrecordedUpfront)} legacy upfront`
+                    : "Verified payment transactions"}
                 </div>
               </div>
             </div>
@@ -1558,7 +1605,7 @@ export default function ReportsPage() {
           </div>
 
           {/* Batch-by-Batch Performance Comparison (Visible in All Batches Scope) */}
-          {selectedBatchId === "ALL" && batchComparison.length > 0 && (
+          {selectedBatchId === "ALL" && (batchComparison.length > 0 || demoBatchesHiddenCount > 0) && (
             <Card className="p-5 space-y-4 animate-fade-up" style={{ animationDelay: "460ms" }}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
                 <div>
@@ -1569,7 +1616,20 @@ export default function ReportsPage() {
                     Discount- &amp; refund-adjusted FIFO revenue, gross profit, linked expenses &amp; sell-through for {windowRange.label}
                   </p>
                 </div>
-                <Badge variant="outline">{batchComparison.length} Batches</Badge>
+                <div className="flex items-center gap-2">
+                  {demoBatchesHiddenCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDemoBatches((v) => !v)}
+                      className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline underline-offset-2"
+                    >
+                      {showDemoBatches
+                        ? "Hide empty/demo"
+                        : `Show ${demoBatchesHiddenCount} empty/demo`}
+                    </button>
+                  )}
+                  <Badge variant="outline">{batchComparison.length} Batches</Badge>
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -1579,6 +1639,7 @@ export default function ReportsPage() {
                       <th className="py-2 pr-3 font-medium">Batch Reference</th>
                       <th className="py-2 px-2 font-medium">Sell-Through</th>
                       <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Investment</th>
+                      <th className="py-2 px-2 text-right font-medium hidden xl:table-cell">Gross Sales</th>
                       <th className="py-2 px-2 text-right font-medium hidden lg:table-cell">Discounts</th>
                       <th className="py-2 px-2 text-right font-medium">Net Sales</th>
                       <th className="py-2 px-2 text-right font-medium hidden sm:table-cell">Gross Profit</th>
@@ -1622,6 +1683,9 @@ export default function ReportsPage() {
                         </td>
                         <td className="py-2.5 px-2 text-right tabular-nums text-muted-foreground hidden md:table-cell">
                           {formatCurrency(b.totalInvestment)}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums text-muted-foreground hidden xl:table-cell">
+                          {formatCurrency(b.grossSales)}
                         </td>
                         <td className="py-2.5 px-2 text-right tabular-nums text-rose-500 hidden lg:table-cell">
                           {b.discounts > 0 ? `-${formatCurrency(b.discounts)}` : formatCurrency(0)}

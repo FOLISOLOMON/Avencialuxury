@@ -7,6 +7,11 @@ import {
 import { formatPesewasToDecimalString } from "@/lib/financial/pesewa";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 import { syncBatchStatus } from "./batches";
+import {
+  fromPesewas,
+  isDebtPaymentRecordReversed,
+  mergeRecordedSalePayments,
+} from "@/lib/calculations/reporting-engine";
 import { PaymentMethod, Prisma, CancellationStatus, Role } from "@prisma/client";
 import { createNotification, evaluateInventoryTransitions } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
@@ -126,7 +131,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         const lockKey = `sale_idemp:${input.businessId}:${idempMarker}`;
         if (typeof tx.$queryRaw === "function") {
           try {
-            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+            await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
           } catch (lockErr: any) {
             throw new Error(`Sale Advisory Lock Error: ${lockErr?.message || lockErr}`);
           }
@@ -491,8 +496,12 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         });
       }
 
-      // 5. Sync batch status (mark COMPLETED if batch items ran out of stock)
-      await Promise.all(uniqueBatchIds.map((bId: string) => syncBatchStatus(tx, bId)));
+      // 5. Sync batch status via centralized lifecycle engine (auto-close if depleted; do not reopen)
+      await Promise.all(
+        uniqueBatchIds.map((bId: string) =>
+          syncBatchStatus(tx, bId, { allowReopen: false, actorId: input.creatorId || null })
+        )
+      );
 
       // 6. Phase 2B.3.1: Record authoritative SalePayment and Double-Entry Ledger Postings
       if (amountPaid > 0) {
@@ -767,8 +776,15 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
         });
       }
 
-      // 3. Sync batch status (reactivate batch if stock restored)
-      await Promise.all(Array.from(restoredBatchIds).map((bId) => syncBatchStatus(tx, bId)));
+      // 3. Sync batch status under explicit void-reopen policy
+      await Promise.all(
+        Array.from(restoredBatchIds).map((bId) =>
+          syncBatchStatus(tx, bId, {
+            allowReopen: true,
+            reopenReason: `Sale #${sale.id.slice(-6)} voided${reason ? `: ${reason}` : ""}`,
+          })
+        )
+      );
 
       return updatedSale;
     },
@@ -803,34 +819,90 @@ export async function getSales(businessId: string, filter?: { creatorId?: string
     where.creatorId = filter.creatorId;
   }
 
-  return await prisma.sale.findMany({
-    where,
-    orderBy: { saleDate: "desc" },
-    include: {
-      customer: true,
-      creator: {
-        select: { id: true, name: true, email: true },
-      },
-      lastEditor: {
-        select: { id: true, name: true, email: true },
-      },
-      cancellationRequest: {
-        include: {
-          requester: {
-            select: { id: true, name: true, email: true },
+  const [salesList, rawDebtPayments] = await Promise.all([
+    prisma.sale.findMany({
+      where,
+      orderBy: { saleDate: "desc" },
+      include: {
+        customer: true,
+        creator: {
+          select: { id: true, name: true, email: true },
+        },
+        lastEditor: {
+          select: { id: true, name: true, email: true },
+        },
+        cancellationRequest: {
+          include: {
+            requester: {
+              select: { id: true, name: true, email: true },
+            },
+            reviewer: {
+              select: { id: true, name: true, email: true },
+            },
           },
-          reviewer: {
-            select: { id: true, name: true, email: true },
+        },
+        saleItems: {
+          include: {
+            product: true,
+            batch: true,
+          },
+        },
+        salePayments: {
+          where: { isVoided: false },
+          select: {
+            id: true,
+            amount: true,
+            paymentMethod: true,
+            paymentDate: true,
+            paymentRef: true,
+            debtPaymentId: true,
+            notes: true,
+            isVoided: true,
+          },
+        },
+        refunds: {
+          orderBy: { refundDate: "desc" },
+          include: {
+            items: true,
           },
         },
       },
-      saleItems: {
-        include: {
-          product: true,
-          batch: true,
-        },
+    }),
+    prisma.debtPayment.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        saleId: true,
+        amount: true,
+        paymentMethod: true,
+        paymentDate: true,
+        notes: true,
+        allocationBreakdown: true,
       },
-    },
+    }),
+  ]);
+
+  const activeDebtPayments = rawDebtPayments.filter(
+    (dp) => !isDebtPaymentRecordReversed(dp)
+  );
+
+  return salesList.map((s) => {
+    const merged = mergeRecordedSalePayments({
+      saleId: s.id,
+      salePayments: s.salePayments,
+      debtPayments: activeDebtPayments,
+    });
+    return {
+      ...s,
+      salePayments: merged.map((rp) => ({
+        id: rp.id,
+        amount: fromPesewas(rp.amountPesewas),
+        paymentMethod: rp.paymentMethod,
+        paymentDate: rp.paymentDate,
+        isVoided: false,
+        source: rp.source,
+      })),
+    };
   });
 }
 
@@ -1202,9 +1274,13 @@ export async function reviewSaleCancellation(
         });
       }
 
-      // 4. Reactivate batches if stock restored
+      // 4. Reactivate batches under explicit cancellation-approval reopen policy
       for (const bId of restoredBatchIds) {
-        await syncBatchStatus(tx, bId);
+        await syncBatchStatus(tx, bId, {
+          allowReopen: true,
+          reopenReason: `Cancellation approved for Sale #${sale.id.slice(-6)}: ${request.reason}`,
+          actorId: params.reviewerId,
+        });
       }
 
       return { request: approvedRequest, sale: voidedSale };

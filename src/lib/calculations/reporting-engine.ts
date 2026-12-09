@@ -166,9 +166,431 @@ export interface FinancialRefundInput {
 }
 
 export interface FinancialSalePaymentInput {
+  id?: string;
   amount: NumericLike;
   isVoided?: boolean;
   paymentMethod?: string;
+  paymentDate?: string | Date | null;
+  debtPaymentId?: string | null;
+  paymentRef?: string | null;
+  notes?: string | null;
+}
+
+export interface FinancialDebtPaymentAllocationInput {
+  saleId: string;
+  amountApplied: NumericLike;
+}
+
+export interface FinancialDebtPaymentInput {
+  id: string;
+  saleId?: string | null;
+  amount: NumericLike;
+  paymentMethod?: string;
+  paymentDate?: string | Date | null;
+  notes?: string | null;
+  allocationBreakdown?: unknown;
+}
+
+export interface RecordedPaymentTransaction {
+  id: string;
+  saleId: string;
+  paymentMethod: string;
+  amountPesewas: number;
+  paymentDate: string | null;
+  source: "SALE_PAYMENT" | "DEBT_PAYMENT";
+}
+
+function normalizeMethodName(method?: string | null): string {
+  const m = String(method || "CASH").trim().toUpperCase();
+  return m === "MOMO" ? "MOBILE_MONEY" : m;
+}
+
+function toTimestampMs(val?: string | Date | null): number | null {
+  if (!val) return null;
+  const ms = val instanceof Date ? val.getTime() : Date.parse(String(val));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function isDebtPaymentRecordReversed(dp: FinancialDebtPaymentInput): boolean {
+  if (toPesewas(dp.amount) <= 0) return true;
+  if (dp.notes && dp.notes.includes("[REVERSED")) return true;
+  if (
+    dp.allocationBreakdown &&
+    typeof dp.allocationBreakdown === "object" &&
+    !Array.isArray(dp.allocationBreakdown) &&
+    (dp.allocationBreakdown as Record<string, unknown>).reversed === true
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface AmbiguousLegacyPaymentPair {
+  saleId: string;
+  salePaymentId: string;
+  debtPaymentId: string;
+  amountPesewas: number;
+  paymentMethod: string;
+  timeDeltaMs: number | null;
+}
+
+function isExplicitlyLinkedPair(
+  sp: FinancialSalePaymentInput,
+  dp: FinancialDebtPaymentInput
+): boolean {
+  if (sp.debtPaymentId && sp.debtPaymentId === dp.id) return true;
+  if (
+    sp.paymentRef &&
+    (sp.paymentRef === dp.id || sp.paymentRef === `DEBT:${dp.id}`)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isSameTransactionLegacyDualWrite(
+  sp: FinancialSalePaymentInput,
+  dp: FinancialDebtPaymentInput,
+  allocAmtPesewas: number,
+  dpMethod: string,
+  dpTs: number | null
+): boolean {
+  // Never use a loose window or null-timestamp heuristic; require BOTH rows to come from
+  // the exact same pre-FK recordDebtPayment dual-write transaction (identical "Debt ..." note
+  // and timestamps <= 3 seconds apart).
+  if (sp.debtPaymentId || sp.paymentRef) return false;
+  if (toPesewas(sp.amount) !== allocAmtPesewas) return false;
+  if (normalizeMethodName(sp.paymentMethod) !== dpMethod) return false;
+
+  const spNote = (sp.notes || "").trim();
+  const dpNote = (dp.notes || "").trim();
+  if (!spNote || !dpNote || spNote !== dpNote || !/^debt\s/i.test(spNote)) {
+    return false;
+  }
+
+  const spTs = toTimestampMs(sp.paymentDate);
+  if (spTs === null || dpTs === null) return false;
+  return Math.abs(spTs - dpTs) <= 3_000;
+}
+
+/**
+ * Surfaces unlinked legacy SalePayment/DebtPayment pairs that share amount/method within 120s
+ * so operators can review them transparently without silently dropping legitimate transactions.
+ */
+export function detectAmbiguousLegacyPaymentPairs(params: {
+  saleId: string;
+  salePayments?: FinancialSalePaymentInput[];
+  debtPayments?: FinancialDebtPaymentInput[];
+}): AmbiguousLegacyPaymentPair[] {
+  const validSalePayments = (params.salePayments || []).filter(
+    (sp) => !sp.isVoided && toPesewas(sp.amount) > 0
+  );
+  const ambiguous: AmbiguousLegacyPaymentPair[] = [];
+
+  for (const dp of params.debtPayments || []) {
+    if (isDebtPaymentRecordReversed(dp)) continue;
+    let allocAmtPesewas = 0;
+    if (Array.isArray(dp.allocationBreakdown)) {
+      for (const entry of dp.allocationBreakdown as FinancialDebtPaymentAllocationInput[]) {
+        if (entry && entry.saleId === params.saleId) {
+          allocAmtPesewas += Math.max(0, toPesewas(entry.amountApplied));
+        }
+      }
+    } else if (dp.saleId === params.saleId) {
+      allocAmtPesewas = Math.max(0, toPesewas(dp.amount));
+    }
+    if (allocAmtPesewas <= 0) continue;
+
+    const dpMethod = normalizeMethodName(dp.paymentMethod);
+    const dpTs = toTimestampMs(dp.paymentDate);
+
+    for (let i = 0; i < validSalePayments.length; i++) {
+      const sp = validSalePayments[i];
+      if (isExplicitlyLinkedPair(sp, dp)) continue;
+      if (isSameTransactionLegacyDualWrite(sp, dp, allocAmtPesewas, dpMethod, dpTs)) continue;
+      if (toPesewas(sp.amount) !== allocAmtPesewas) continue;
+      if (normalizeMethodName(sp.paymentMethod) !== dpMethod) continue;
+
+      const spTs = toTimestampMs(sp.paymentDate);
+      const delta = spTs !== null && dpTs !== null ? Math.abs(spTs - dpTs) : null;
+      if (delta === null || delta <= 120_000) {
+        ambiguous.push({
+          saleId: params.saleId,
+          salePaymentId: sp.id || `sp-${params.saleId}-${i}`,
+          debtPaymentId: dp.id,
+          amountPesewas: allocAmtPesewas,
+          paymentMethod: dpMethod,
+          timeDeltaMs: delta,
+        });
+      }
+    }
+  }
+
+  return ambiguous;
+}
+
+/**
+ * Combines SalePayment and DebtPayment allocations for a single Sale while deduplicating
+ * ONLY explicitly linked pairs (debtPaymentId / paymentRef) or verified same-tx pre-FK dual writes.
+ * Ambiguous unlinked payments (e.g., two legitimate GH₵50 CASH payments 60s apart) are NEVER merged.
+ */
+export function mergeRecordedSalePayments(params: {
+  saleId: string;
+  salePayments?: FinancialSalePaymentInput[];
+  debtPayments?: FinancialDebtPaymentInput[];
+}): RecordedPaymentTransaction[] {
+  const recorded: RecordedPaymentTransaction[] = [];
+  const usedForDedup = new Set<number>();
+
+  const validSalePayments = (params.salePayments || []).filter(
+    (sp) => !sp.isVoided && toPesewas(sp.amount) > 0
+  );
+
+  for (let i = 0; i < validSalePayments.length; i++) {
+    const sp = validSalePayments[i];
+    const amtP = toPesewas(sp.amount);
+    const ts = toTimestampMs(sp.paymentDate);
+    recorded.push({
+      id: sp.id || `sp-${params.saleId}-${i}`,
+      saleId: params.saleId,
+      paymentMethod: normalizeMethodName(sp.paymentMethod),
+      amountPesewas: amtP,
+      paymentDate: ts !== null ? new Date(ts).toISOString() : null,
+      source: "SALE_PAYMENT",
+    });
+  }
+
+  for (const dp of params.debtPayments || []) {
+    if (isDebtPaymentRecordReversed(dp)) continue;
+
+    let allocAmtPesewas = 0;
+    if (Array.isArray(dp.allocationBreakdown)) {
+      for (const entry of dp.allocationBreakdown as FinancialDebtPaymentAllocationInput[]) {
+        if (entry && entry.saleId === params.saleId) {
+          allocAmtPesewas += Math.max(0, toPesewas(entry.amountApplied));
+        }
+      }
+    } else if (dp.saleId === params.saleId) {
+      allocAmtPesewas = Math.max(0, toPesewas(dp.amount));
+    }
+
+    if (allocAmtPesewas <= 0) continue;
+
+    const dpMethod = normalizeMethodName(dp.paymentMethod);
+    const dpTs = toTimestampMs(dp.paymentDate);
+
+    // 1. Primary deterministic check: explicit foreign key or paymentRef link
+    let matchingIdx = validSalePayments.findIndex(
+      (sp, idx) => !usedForDedup.has(idx) && isExplicitlyLinkedPair(sp, dp)
+    );
+
+    // 2. Narrow legacy pre-FK fallback: verified same-transaction identical "Debt ..." note within 3s
+    if (matchingIdx < 0) {
+      matchingIdx = validSalePayments.findIndex(
+        (sp, idx) =>
+          !usedForDedup.has(idx) &&
+          isSameTransactionLegacyDualWrite(sp, dp, allocAmtPesewas, dpMethod, dpTs)
+      );
+    }
+
+    if (matchingIdx >= 0) {
+      usedForDedup.add(matchingIdx);
+      continue;
+    }
+
+    recorded.push({
+      id: `dp-${dp.id}-${params.saleId}`,
+      saleId: params.saleId,
+      paymentMethod: dpMethod,
+      amountPesewas: allocAmtPesewas,
+      paymentDate: dpTs !== null ? new Date(dpTs).toISOString() : null,
+      source: "DEBT_PAYMENT",
+    });
+  }
+
+  return recorded;
+}
+
+/**
+ * Deterministic integer-pesewa proportional allocation (Largest-Remainder / Hamilton)
+ * without floating-point rounding drift. Guarantees sum(allocations) === totalPesewas.
+ */
+export function allocateAmountAcrossGroupsPesewas(
+  totalPesewas: number,
+  groups: Array<{ id: string; weightPesewas: number }>
+): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const g of groups) result.set(g.id, 0);
+
+  const cleanTotal = Math.max(0, Math.round(totalPesewas));
+  if (cleanTotal <= 0 || groups.length === 0) return result;
+
+  const cleanGroups = groups.map((g) => ({
+    id: g.id,
+    w: Math.max(0, Math.round(g.weightPesewas)),
+  }));
+  const sumWeights = cleanGroups.reduce((s, g) => s + g.w, 0);
+  if (sumWeights <= 0) {
+    result.set(cleanGroups[0].id, cleanTotal);
+    return result;
+  }
+
+  const computed = cleanGroups.map((g) => {
+    const num = cleanTotal * g.w;
+    const base = Math.floor(num / sumWeights);
+    const remNum = num - base * sumWeights;
+    return { id: g.id, alloc: base, remNum };
+  });
+
+  let rem = cleanTotal - computed.reduce((s, c) => s + c.alloc, 0);
+  const byRem = [...computed].sort((a, b) => {
+    if (b.remNum !== a.remNum) return b.remNum - a.remNum;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+
+  let idx = 0;
+  while (rem > 0 && byRem.length > 0) {
+    byRem[idx % byRem.length].alloc += 1;
+    rem -= 1;
+    idx += 1;
+  }
+
+  for (const c of computed) result.set(c.id, c.alloc);
+  return result;
+}
+
+export interface RefundLineValidationInput {
+  orderDiscountPesewas: number;
+  saleItems: Array<{
+    id: string;
+    productId: string;
+    batchId: string;
+    quantity: number;
+    revenue: number;
+    cost: number;
+    costPesewas?: number | null;
+  }>;
+  priorRefundItems: Array<{
+    saleItemId: string;
+    quantity: number;
+    refundAmountPesewas: number;
+    reversedCogsPesewas: number;
+  }>;
+  requestedItems: Array<{
+    saleItemId: string;
+    quantity: number;
+    returnCondition: "RESALABLE" | "DAMAGED" | "NO_RETURN" | string;
+  }>;
+}
+
+export interface ValidatedRefundLineOutput {
+  saleItemId: string;
+  productId: string;
+  batchId: string;
+  quantity: number;
+  allocatedNetUnitPrice: number;
+  refundAmountPesewas: number;
+  returnCondition: "RESALABLE" | "DAMAGED" | "NO_RETURN";
+  restockedQuantity: number;
+  reversedCogsPesewas: number;
+}
+
+/**
+ * Pure refund validator & proportional net-price calculator shared across
+ * refunds.ts and the test suite so runtime validation matches reporting math 1:1.
+ */
+export function computeRefundLinesValidation(
+  params: RefundLineValidationInput
+): ValidatedRefundLineOutput[] {
+  if (!params.requestedItems || params.requestedItems.length === 0) {
+    throw new Error("At least one item must be selected for refund.");
+  }
+
+  const lineMap = new Map(params.saleItems.map((it) => [it.id, it]));
+  const allocMap = allocateOrderDiscountPesewas(
+    params.orderDiscountPesewas,
+    params.saleItems.map((it) => ({
+      id: it.id,
+      lineRevenuePesewas: toPesewas(it.revenue),
+    }))
+  );
+
+  const priorByLine = new Map<
+    string,
+    { qty: number; revP: number; cogsP: number }
+  >();
+  for (const pri of params.priorRefundItems) {
+    const cur = priorByLine.get(pri.saleItemId) || { qty: 0, revP: 0, cogsP: 0 };
+    cur.qty += pri.quantity;
+    cur.revP += pri.refundAmountPesewas;
+    cur.cogsP += pri.reversedCogsPesewas;
+    priorByLine.set(pri.saleItemId, cur);
+  }
+
+  const seenLines = new Set<string>();
+  const computedLines: ValidatedRefundLineOutput[] = [];
+
+  for (const req of params.requestedItems) {
+    const qty = Math.floor(Number(req.quantity));
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error("Refund quantity must be a positive integer.");
+    }
+    if (seenLines.has(req.saleItemId)) {
+      throw new Error(`Duplicate saleItemId ${req.saleItemId} in refund request.`);
+    }
+    seenLines.add(req.saleItemId);
+
+    const saleItem = lineMap.get(req.saleItemId);
+    if (!saleItem) {
+      throw new Error(`SaleItem ${req.saleItemId} does not belong to this sale.`);
+    }
+
+    const prior = priorByLine.get(req.saleItemId) || { qty: 0, revP: 0, cogsP: 0 };
+    const remainingQty = saleItem.quantity - prior.qty;
+    if (qty > remainingQty) {
+      throw new Error(
+        `Cannot refund ${qty} unit(s) of item ${req.saleItemId}: only ${remainingQty} refundable remaining.`
+      );
+    }
+
+    const lineGrossP = toPesewas(saleItem.revenue);
+    const lineAllocDiscP = allocMap.get(saleItem.id) || 0;
+    const lineNetP = Math.max(0, lineGrossP - lineAllocDiscP);
+    const remainingRevP = Math.max(0, lineNetP - prior.revP);
+
+    const refundAmountPesewas =
+      qty === remainingQty
+        ? remainingRevP
+        : Math.min(remainingRevP, Math.round((lineNetP * qty) / saleItem.quantity));
+
+    const lineCostP =
+      saleItem.costPesewas !== null && saleItem.costPesewas !== undefined
+        ? Number(saleItem.costPesewas)
+        : toPesewas(saleItem.cost);
+
+    const cond = req.returnCondition as "RESALABLE" | "DAMAGED" | "NO_RETURN";
+    const isResalable = cond === "RESALABLE";
+    const remainingCogsP = Math.max(0, lineCostP - prior.cogsP);
+    const reversedCogsPesewas = isResalable
+      ? qty === remainingQty
+        ? remainingCogsP
+        : Math.min(remainingCogsP, Math.round((lineCostP * qty) / saleItem.quantity))
+      : 0;
+
+    computedLines.push({
+      saleItemId: saleItem.id,
+      productId: saleItem.productId,
+      batchId: saleItem.batchId,
+      quantity: qty,
+      allocatedNetUnitPrice: fromPesewas(Math.round(lineNetP / saleItem.quantity)),
+      refundAmountPesewas,
+      returnCondition: cond,
+      restockedQuantity: isResalable ? qty : 0,
+      reversedCogsPesewas,
+    });
+  }
+
+  return computedLines;
 }
 
 export interface FinancialSaleInput {
@@ -186,6 +608,7 @@ export interface FinancialSaleInput {
   saleItems?: FinancialSaleItemInput[];
   refunds?: FinancialRefundInput[];
   salePayments?: FinancialSalePaymentInput[];
+  debtPayments?: FinancialDebtPaymentInput[];
 }
 
 export interface DerivedSaleLineFinancials {
@@ -226,9 +649,11 @@ export interface DerivedSaleFinancials {
   netCogsPesewas: number;
   grossProfitPesewas: number;
   cashCollectedPesewas: number;
+  legacyUnrecordedUpfrontPesewas: number;
   cashRefundedPesewas: number;
   creditAppliedPesewas: number;
   outstandingBalancePesewas: number;
+  recordedPayments: RecordedPaymentTransaction[];
   lines: DerivedSaleLineFinancials[];
 }
 
@@ -397,12 +822,36 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
   const netCogsPesewas = Math.max(0, grossCogsPesewas - reversedCogsPesewas);
   const grossProfitPesewas = netSalesPesewas - netCogsPesewas;
 
-  // Cash collected MUST come from payment records when available, never inferred solely from status
-  const activePayments = (sale.salePayments || []).filter((p) => !p.isVoided);
-  const cashCollectedPesewas =
-    sale.salePayments !== undefined
-      ? activePayments.reduce((s, p) => s + Math.max(0, toPesewas(p.amount)), 0)
-      : Math.max(0, toPesewas(sale.amountPaid));
+  // Cash collected MUST come from actual recorded payment transactions when payment arrays are present,
+  // never inferred solely from order status === "COMPLETED".
+  const hasRecordedPaymentLedger =
+    sale.salePayments !== undefined || sale.debtPayments !== undefined;
+  const recordedPayments: RecordedPaymentTransaction[] = hasRecordedPaymentLedger
+    ? mergeRecordedSalePayments({
+        saleId: sale.id,
+        salePayments: sale.salePayments,
+        debtPayments: sale.debtPayments,
+      })
+    : Math.max(0, toPesewas(sale.amountPaid)) > 0
+    ? [
+        {
+          id: `fallback-${sale.id}`,
+          saleId: sale.id,
+          paymentMethod: normalizeMethodName(sale.paymentMethod),
+          amountPesewas: Math.max(0, toPesewas(sale.amountPaid)),
+          paymentDate: null,
+          source: "SALE_PAYMENT",
+        },
+      ]
+    : [];
+
+  const cashCollectedPesewas = recordedPayments.reduce(
+    (s, p) => s + p.amountPesewas,
+    0
+  );
+  const legacyUnrecordedUpfrontPesewas = hasRecordedPaymentLedger
+    ? Math.max(0, toPesewas(sale.amountPaid) - cashCollectedPesewas)
+    : 0;
 
   const outstandingBalancePesewas =
     sale.balanceDue !== undefined && sale.balanceDue !== null
@@ -412,7 +861,7 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
   return {
     saleId: sale.id,
     status: sale.status,
-    paymentMethod: sale.paymentMethod || "CASH",
+    paymentMethod: normalizeMethodName(sale.paymentMethod),
     grossSalesPesewas: rawSubtotalPesewas,
     discountPesewas: effectiveDiscountPesewas,
     refundedRevenuePesewas,
@@ -422,9 +871,11 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
     netCogsPesewas,
     grossProfitPesewas,
     cashCollectedPesewas,
+    legacyUnrecordedUpfrontPesewas,
     cashRefundedPesewas: totalCashRefundedPesewas,
     creditAppliedPesewas: totalCreditAppliedPesewas,
     outstandingBalancePesewas,
+    recordedPayments,
     lines,
   };
 }
@@ -439,6 +890,16 @@ export interface FinancialExpenseInput {
   status?: string;
 }
 
+export interface BatchInventoryMovements {
+  soldUnits: number;
+  resalableReturnUnits: number;
+  damagedUnits: number;
+  lossUnits: number;
+  testerUnits: number;
+  adjustmentOutUnits: number;
+  adjustmentInUnits: number;
+}
+
 export interface FinancialBatchInput {
   id: string;
   reference: string;
@@ -447,6 +908,145 @@ export interface FinancialBatchInput {
   supplierName?: string | null;
   purchasedUnits?: number;
   remainingUnits?: number;
+  otherMovementUnits?: number;
+  inventoryMovements?: BatchInventoryMovements;
+  isDemo?: boolean;
+}
+
+export interface PaymentMethodBreakdownMetric {
+  method: string;
+  transactionCount: number;
+  orderCount: number;
+  amountPesewas: number;
+  amount: number;
+  sharePercent: number;
+}
+
+export function isDemoOrEmptyBatch(batch: {
+  reference: string;
+  purchasedUnits: number;
+  totalInvestmentPesewas?: number;
+  totalInvestment?: number;
+  netSalesPesewas?: number;
+  netSales?: number;
+  isDemo?: boolean;
+}): boolean {
+  if (batch.isDemo) return true;
+  const invP =
+    batch.totalInvestmentPesewas !== undefined
+      ? batch.totalInvestmentPesewas
+      : toPesewas(batch.totalInvestment);
+  const salesP =
+    batch.netSalesPesewas !== undefined
+      ? batch.netSalesPesewas
+      : toPesewas(batch.netSales);
+  if (batch.purchasedUnits === 0 && invP === 0 && salesP === 0) return true;
+  if (
+    /^(try\s+work|demo|mock|test[\s_-]*batch)/i.test(batch.reference.trim()) &&
+    batch.purchasedUnits === 0
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface BatchLifecycleEvaluationInput {
+  status: string;
+  batchItems: Array<{ quantityPurchased: number; quantityRemaining: number }>;
+  allowReopen?: boolean;
+}
+
+export interface BatchLifecycleEvaluationResult {
+  nextStatus: "ACTIVE" | "COMPLETED" | "ARCHIVED";
+  shouldTransition: boolean;
+  transitionType: "AUTO_COMPLETE" | "REOPEN" | "NONE";
+  totalPurchased: number;
+  totalRemaining: number;
+  totalSold: number;
+  sellThroughPct: number;
+  reason?: string;
+}
+
+/**
+ * Pure centralized completion-condition evaluator for batch lifecycle transitions.
+ * - Zero-unit batches (batchItems.length === 0 or totalPurchased <= 0) never auto-complete.
+ * - Active batches auto-complete strictly when totalPurchased > 0 and totalRemaining === 0 (and no negative lines).
+ * - Completed batches never silently reopen unless allowReopen === true (e.g. voided sale or resalable return).
+ */
+export function evaluateBatchCompletionDecision(
+  input: BatchLifecycleEvaluationInput
+): BatchLifecycleEvaluationResult {
+  const totalPurchased = input.batchItems.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.quantityPurchased || 0)),
+    0
+  );
+  const totalRemaining = input.batchItems.reduce(
+    (sum, item) => sum + Number(item.quantityRemaining || 0),
+    0
+  );
+  const hasNegativeRemaining = input.batchItems.some(
+    (item) => Number(item.quantityRemaining || 0) < 0
+  );
+  const totalSold = Math.max(0, totalPurchased - Math.max(0, totalRemaining));
+  const sellThroughPct =
+    totalPurchased > 0 ? Math.round((totalSold / totalPurchased) * 100) : 0;
+
+  if (input.status === "ARCHIVED") {
+    return {
+      nextStatus: "ARCHIVED",
+      shouldTransition: false,
+      transitionType: "NONE",
+      totalPurchased,
+      totalRemaining,
+      totalSold,
+      sellThroughPct,
+      reason: "Archived batches do not transition",
+    };
+  }
+
+  if (
+    input.status === "ACTIVE" &&
+    input.batchItems.length > 0 &&
+    totalPurchased > 0 &&
+    !hasNegativeRemaining &&
+    totalRemaining === 0
+  ) {
+    return {
+      nextStatus: "COMPLETED",
+      shouldTransition: true,
+      transitionType: "AUTO_COMPLETE",
+      totalPurchased,
+      totalRemaining,
+      totalSold,
+      sellThroughPct,
+      reason: "100% of purchased units accounted for and remaining sellable stock is 0",
+    };
+  }
+
+  if (input.status === "COMPLETED" && totalRemaining > 0 && input.allowReopen === true) {
+    return {
+      nextStatus: "ACTIVE",
+      shouldTransition: true,
+      transitionType: "REOPEN",
+      totalPurchased,
+      totalRemaining,
+      totalSold,
+      sellThroughPct,
+      reason: "Resalable inventory restored to completed batch under explicit reopen policy",
+    };
+  }
+
+  const stableStatus =
+    input.status === "COMPLETED" ? "COMPLETED" : "ACTIVE";
+  return {
+    nextStatus: stableStatus,
+    shouldTransition: false,
+    transitionType: "NONE",
+    totalPurchased,
+    totalRemaining,
+    totalSold,
+    sellThroughPct,
+  };
 }
 
 export interface ProductPerformanceMetric {
@@ -511,9 +1111,12 @@ export interface FinancialReconciliationResult {
     companyNetSalesMatches: boolean;
     companyGrossProfitMatches: boolean;
     companyNetProfitMatches: boolean;
+    paymentCollectionReconciles: boolean;
+    receivablesReconcile: boolean;
     productRevenueReconciles: boolean;
     productProfitReconciles: boolean;
     batchRevenueReconciles: boolean;
+    inventoryReconciles: boolean;
   };
 }
 
@@ -544,10 +1147,12 @@ export interface FinancialSummaryResult {
   avgOrderValue: number;
   // Separate cash & balances dimension
   cashCollectedPesewas: number;
+  legacyUnrecordedUpfrontPesewas: number;
   cashRefundedPesewas: number;
   netCashCollectedPesewas: number;
   outstandingBalancesPesewas: number;
   cashCollected: number;
+  legacyUnrecordedUpfront: number;
   cashRefunded: number;
   netCashCollected: number;
   outstandingBalances: number;
@@ -559,6 +1164,7 @@ export interface FinancialSummaryResult {
     refunded: number;
     voided: number;
   };
+  paymentMethodBreakdown: PaymentMethodBreakdownMetric[];
   derivedSales: DerivedSaleFinancials[];
   products: ProductPerformanceMetric[];
   batches: BatchPerformanceMetric[];
@@ -609,8 +1215,14 @@ export function computeFinancialSummary(input: {
   let netCogsPesewas = 0;
   let grossProfitPesewas = 0;
   let cashCollectedPesewas = 0;
+  let legacyUnrecordedUpfrontPesewas = 0;
   let cashRefundedPesewas = 0;
   let outstandingBalancesPesewas = 0;
+
+  const paymentMethodAgg = new Map<
+    string,
+    { transactionCount: number; orderIds: Set<string>; amountPesewas: number }
+  >();
 
   // Product & Batch aggregation maps
   const productMap = new Map<
@@ -660,8 +1272,23 @@ export function computeFinancialSummary(input: {
     netCogsPesewas += ds.netCogsPesewas;
     grossProfitPesewas += ds.grossProfitPesewas;
     cashCollectedPesewas += ds.cashCollectedPesewas;
+    legacyUnrecordedUpfrontPesewas += ds.legacyUnrecordedUpfrontPesewas;
     cashRefundedPesewas += ds.cashRefundedPesewas;
     outstandingBalancesPesewas += ds.outstandingBalancePesewas;
+
+    for (const rp of ds.recordedPayments) {
+      if (rp.amountPesewas <= 0) continue;
+      const pmKey = rp.paymentMethod.replace(/_/g, " ");
+      const cur = paymentMethodAgg.get(pmKey) || {
+        transactionCount: 0,
+        orderIds: new Set<string>(),
+        amountPesewas: 0,
+      };
+      cur.transactionCount += 1;
+      cur.orderIds.add(ds.saleId);
+      cur.amountPesewas += rp.amountPesewas;
+      paymentMethodAgg.set(pmKey, cur);
+    }
 
     if (ds.lines.length === 0) {
       allSalesHaveLineItems = false;
@@ -741,6 +1368,22 @@ export function computeFinancialSummary(input: {
   const netProfitPesewas = grossProfitPesewas - operatingExpensesPesewas;
   const netCashCollectedPesewas = Math.max(0, cashCollectedPesewas - cashRefundedPesewas);
 
+  const paymentMethodBreakdown: PaymentMethodBreakdownMetric[] = Array.from(
+    paymentMethodAgg.entries()
+  )
+    .map(([method, v]) => ({
+      method,
+      transactionCount: v.transactionCount,
+      orderCount: v.orderIds.size,
+      amountPesewas: v.amountPesewas,
+      amount: fromPesewas(v.amountPesewas),
+      sharePercent:
+        cashCollectedPesewas > 0
+          ? Math.round((v.amountPesewas / cashCollectedPesewas) * 10000) / 100
+          : 0,
+    }))
+    .sort((a, b) => b.amountPesewas - a.amountPesewas);
+
   const products: ProductPerformanceMetric[] = Array.from(productMap.values())
     .map((p) => ({
       ...p,
@@ -779,9 +1422,20 @@ export function computeFinancialSummary(input: {
       const totalInvP = meta ? toPesewas(meta.totalInvestment) : 0;
       const purchased = meta?.purchasedUnits ?? salesStats.unitsSold;
       const remaining = meta?.remainingUnits ?? 0;
+      const mov = meta?.inventoryMovements;
+      const otherNet =
+        mov !== undefined
+          ? mov.damagedUnits +
+            mov.lossUnits +
+            mov.testerUnits +
+            mov.adjustmentOutUnits -
+            mov.adjustmentInUnits
+          : meta?.otherMovementUnits ?? 0;
       const actualUnitsSold =
-        meta?.purchasedUnits !== undefined && meta?.remainingUnits !== undefined
-          ? Math.max(0, meta.purchasedUnits - meta.remainingUnits)
+        mov !== undefined
+          ? Math.max(0, mov.soldUnits - mov.resalableReturnUnits)
+          : meta?.purchasedUnits !== undefined && meta?.remainingUnits !== undefined
+          ? Math.max(0, meta.purchasedUnits - meta.remainingUnits - otherNet)
           : Math.max(0, salesStats.unitsSold - salesStats.refundedUnits);
       const sellThroughPct =
         purchased > 0 ? Math.round((actualUnitsSold / purchased) * 100) : 0;
@@ -823,12 +1477,24 @@ export function computeFinancialSummary(input: {
     })
     .sort((a, b) => b.netSalesPesewas - a.netSalesPesewas || b.totalInvestmentPesewas - a.totalInvestmentPesewas);
 
-  // Reconciliation checks in exact integer pesewas (Section 11 of Spec)
+  // Reconciliation checks in exact integer pesewas (Spec Sections 7 & 11)
   const companyNetSalesMatches =
     netSalesPesewas === grossSalesPesewas - totalDiscountsPesewas - totalRefundsPesewas;
   const companyGrossProfitMatches = grossProfitPesewas === netSalesPesewas - netCogsPesewas;
   const companyNetProfitMatches =
     netProfitPesewas === grossProfitPesewas - operatingExpensesPesewas;
+
+  const paymentBreakdownSumP = paymentMethodBreakdown.reduce(
+    (s, pm) => s + pm.amountPesewas,
+    0
+  );
+  const paymentCollectionReconciles = paymentBreakdownSumP === cashCollectedPesewas;
+
+  const derivedOutstandingSumP = derivedSales.reduce(
+    (s, ds) => s + ds.outstandingBalancePesewas,
+    0
+  );
+  const receivablesReconcile = derivedOutstandingSumP === outstandingBalancesPesewas;
 
   const productNetRevSum = products.reduce((s, p) => s + p.netRevenuePesewas, 0);
   const productNetProfitSum = products.reduce((s, p) => s + p.netProfitPesewas, 0);
@@ -838,6 +1504,40 @@ export function computeFinancialSummary(input: {
   const batchNetSalesSum = batches.reduce((s, b) => s + b.netSalesPesewas, 0);
   const batchRevenueReconciles =
     !allSalesHaveLineItems || !allLineItemsHaveBatch || batchNetSalesSum === netSalesPesewas;
+
+  let inventoryReconciles = true;
+  const inventoryMismatches: string[] = [];
+  for (const b of batches) {
+    const meta = batchMetaMap.get(b.id);
+    if (!meta || meta.purchasedUnits === undefined || meta.remainingUnits === undefined) {
+      continue;
+    }
+    if (meta.inventoryMovements !== undefined) {
+      const m = meta.inventoryMovements;
+      const netSold = Math.max(0, m.soldUnits - m.resalableReturnUnits);
+      const netOther =
+        m.damagedUnits +
+        m.lossUnits +
+        m.testerUnits +
+        m.adjustmentOutUnits -
+        m.adjustmentInUnits;
+      const expectedPurchased = netSold + b.remainingUnits + netOther;
+      if (b.purchasedUnits !== expectedPurchased) {
+        inventoryReconciles = false;
+        inventoryMismatches.push(
+          `Batch ${b.reference} inventory mismatch: purchased ${b.purchasedUnits} !== netSold ${netSold} + remaining ${b.remainingUnits} + otherMovements ${netOther}`
+        );
+      }
+    } else if (meta.otherMovementUnits !== undefined) {
+      const expectedPurchased = b.unitsSold + b.remainingUnits + meta.otherMovementUnits;
+      if (b.purchasedUnits !== expectedPurchased) {
+        inventoryReconciles = false;
+        inventoryMismatches.push(
+          `Batch ${b.reference} unit balance: purchased ${b.purchasedUnits} !== sold ${b.unitsSold} + remaining ${b.remainingUnits} + other ${meta.otherMovementUnits}`
+        );
+      }
+    }
+  }
 
   const discrepancies: string[] = [];
   if (!companyNetSalesMatches) {
@@ -855,6 +1555,16 @@ export function computeFinancialSummary(input: {
       `Net Profit mismatch: ${netProfitPesewas} !== ${grossProfitPesewas} - ${operatingExpensesPesewas}`
     );
   }
+  if (!paymentCollectionReconciles) {
+    discrepancies.push(
+      `Payment breakdown sum (${paymentBreakdownSumP}p) !== Actual cash collected (${cashCollectedPesewas}p)`
+    );
+  }
+  if (!receivablesReconcile) {
+    discrepancies.push(
+      `Receivables mismatch: derived sum (${derivedOutstandingSumP}p) !== total (${outstandingBalancesPesewas}p)`
+    );
+  }
   if (!productRevenueReconciles) {
     discrepancies.push(
       `Product revenue sum (${productNetRevSum}p) !== Company Net Sales (${netSalesPesewas}p)`
@@ -869,6 +1579,9 @@ export function computeFinancialSummary(input: {
     discrepancies.push(
       `Batch revenue sum (${batchNetSalesSum}p) !== Company Net Sales (${netSalesPesewas}p)`
     );
+  }
+  for (const im of inventoryMismatches) {
+    discrepancies.push(im);
   }
 
   return {
@@ -896,10 +1609,12 @@ export function computeFinancialSummary(input: {
     avgOrderValue:
       activeSales.length > 0 ? fromPesewas(Math.round(netSalesPesewas / activeSales.length)) : 0,
     cashCollectedPesewas,
+    legacyUnrecordedUpfrontPesewas,
     cashRefundedPesewas,
     netCashCollectedPesewas,
     outstandingBalancesPesewas,
     cashCollected: fromPesewas(cashCollectedPesewas),
+    legacyUnrecordedUpfront: fromPesewas(legacyUnrecordedUpfrontPesewas),
     cashRefunded: fromPesewas(cashRefundedPesewas),
     netCashCollected: fromPesewas(netCashCollectedPesewas),
     outstandingBalances: fromPesewas(outstandingBalancesPesewas),
@@ -911,6 +1626,7 @@ export function computeFinancialSummary(input: {
       refunded: refundedCount,
       voided: voidedCount,
     },
+    paymentMethodBreakdown,
     derivedSales,
     products,
     batches,
@@ -921,9 +1637,12 @@ export function computeFinancialSummary(input: {
         companyNetSalesMatches,
         companyGrossProfitMatches,
         companyNetProfitMatches,
+        paymentCollectionReconciles,
+        receivablesReconcile,
         productRevenueReconciles,
         productProfitReconciles,
         batchRevenueReconciles,
+        inventoryReconciles,
       },
     },
   };

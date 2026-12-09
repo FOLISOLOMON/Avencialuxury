@@ -5,6 +5,9 @@ import {
   computeFinancialSummary,
   fromPesewas,
   deriveSaleFinancials,
+  isDebtPaymentRecordReversed,
+  mergeRecordedSalePayments,
+  type BatchInventoryMovements,
   type FinancialBatchInput,
 } from "@/lib/calculations/reporting-engine";
 
@@ -117,6 +120,9 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
           amount: true,
           paymentMethod: true,
           paymentDate: true,
+          paymentRef: true,
+          debtPaymentId: true,
+          notes: true,
           isVoided: true,
         },
       },
@@ -141,20 +147,57 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
     ...(startDate || endDate ? { expenseDate: dateCondition } : {}),
   };
 
-  const expenseRows = await prisma.expense.findMany({
-    where: expenseWhere,
-    select: {
-      id: true,
-      amount: true,
-      amountPesewas: true,
-      batchId: true,
-      status: true,
-    },
+  const [expenseRows, rawDebtPayments] = await Promise.all([
+    prisma.expense.findMany({
+      where: expenseWhere,
+      select: {
+        id: true,
+        amount: true,
+        amountPesewas: true,
+        batchId: true,
+        status: true,
+      },
+    }),
+    prisma.debtPayment.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        saleId: true,
+        amount: true,
+        paymentMethod: true,
+        paymentDate: true,
+        notes: true,
+        allocationBreakdown: true,
+      },
+    }),
+  ]);
+
+  const activeDebtPayments = rawDebtPayments.filter(
+    (dp) => !isDebtPaymentRecordReversed(dp)
+  );
+
+  const enrichedSalesList = salesList.map((s) => {
+    const mergedPayments = mergeRecordedSalePayments({
+      saleId: s.id,
+      salePayments: s.salePayments,
+      debtPayments: activeDebtPayments,
+    });
+    return {
+      ...s,
+      salePayments: mergedPayments.map((rp) => ({
+        id: rp.id,
+        amount: fromPesewas(rp.amountPesewas),
+        paymentMethod: rp.paymentMethod,
+        paymentDate: rp.paymentDate,
+        isVoided: false,
+        source: rp.source,
+      })),
+    };
   });
 
   // Central pesewa-exact reporting calculation
   const engineSummary = computeFinancialSummary({
-    sales: salesList.map((s) => ({
+    sales: enrichedSalesList.map((s) => ({
       id: s.id,
       status: s.status,
       paymentStatus: s.paymentStatus,
@@ -173,7 +216,7 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
     expenses: expenseRows,
   });
 
-  const activeSales = salesList.filter((s) => s.status !== "VOIDED");
+  const activeSales = enrichedSalesList.filter((s) => s.status !== "VOIDED");
   const totalItemsSold = engineSummary.derivedSales.reduce(
     (sum, ds) => sum + ds.lines.reduce((lSum, line) => lSum + line.netQuantity, 0),
     0
@@ -181,24 +224,14 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
 
   const derivedBySaleId = new Map(engineSummary.derivedSales.map((d) => [d.saleId, d]));
 
-  // Payment Method Breakdown (using discount & refund-adjusted net sales)
-  const paymentMethodMap = new Map<string, { count: number; revenue: number }>();
-  activeSales.forEach((s) => {
-    const pm = s.paymentMethod;
-    const ds = derivedBySaleId.get(s.id);
-    const rev = ds ? fromPesewas(ds.netSalesPesewas) : s.totalAmount.toNumber();
-    const existing = paymentMethodMap.get(pm) || { count: 0, revenue: 0 };
-    paymentMethodMap.set(pm, {
-      count: existing.count + 1,
-      revenue: roundCurrency(existing.revenue + rev),
-    });
-  });
-
-  const paymentMethodBreakdown = Array.from(paymentMethodMap.entries()).map(([pm, data]) => ({
-    paymentMethod: pm,
-    count: data.count,
-    revenue: data.revenue,
-    percentage: calculatePercentage(data.revenue, engineSummary.netSales),
+  // Payment Method Breakdown strictly from actual recorded payment transactions
+  const paymentMethodBreakdown = engineSummary.paymentMethodBreakdown.map((pm) => ({
+    paymentMethod: pm.method,
+    count: pm.transactionCount,
+    orderCount: pm.orderCount,
+    revenue: pm.amount,
+    amount: pm.amount,
+    percentage: pm.sharePercent,
   }));
 
   // Daily Trend
@@ -223,7 +256,7 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return {
-    sales: salesList,
+    sales: enrichedSalesList,
     summary: {
       totalTransactions: engineSummary.orderCounts.activeTotal,
       totalItemsSold,
@@ -232,6 +265,7 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
       totalRefunds: engineSummary.totalRefunds,
       totalSalesRevenue: engineSummary.netSales,
       totalAmountCollected: engineSummary.cashCollected,
+      legacyUnrecordedUpfront: engineSummary.legacyUnrecordedUpfront,
       cashRefunded: engineSummary.cashRefunded,
       netCashCollected: engineSummary.netCashCollected,
       totalOutstanding: engineSummary.outstandingBalances,
@@ -414,29 +448,63 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
   });
 
   const batchIds = batches.map((b) => b.id);
-  const sales =
+  const [sales, txnGroups] =
     batchIds.length > 0
-      ? await prisma.sale.findMany({
-          where: {
-            businessId,
-            status: { not: "VOIDED" },
-            saleItems: { some: { batchId: { in: batchIds } } },
-          },
-          include: {
-            saleItems: {
-              include: {
-                product: { select: { id: true, name: true, sku: true, category: true } },
-                batch: { select: { id: true, reference: true } },
-              },
+      ? await Promise.all([
+          prisma.sale.findMany({
+            where: {
+              businessId,
+              status: { not: "VOIDED" },
+              saleItems: { some: { batchId: { in: batchIds } } },
             },
-            refunds: { include: { items: true } },
-          },
-        })
-      : [];
+            include: {
+              saleItems: {
+                include: {
+                  product: { select: { id: true, name: true, sku: true, category: true } },
+                  batch: { select: { id: true, reference: true } },
+                },
+              },
+              refunds: { include: { items: true } },
+            },
+          }),
+          prisma.inventoryTransaction.groupBy({
+            by: ["batchId", "type"],
+            where: {
+              businessId,
+              batchId: { in: batchIds },
+            },
+            _sum: { quantity: true },
+          }),
+        ])
+      : [[], []];
+
+  const movementsByBatch = new Map<string, BatchInventoryMovements>();
+  for (const row of txnGroups) {
+    if (!row.batchId) continue;
+    const cur = movementsByBatch.get(row.batchId) || {
+      soldUnits: 0,
+      resalableReturnUnits: 0,
+      damagedUnits: 0,
+      lossUnits: 0,
+      testerUnits: 0,
+      adjustmentOutUnits: 0,
+      adjustmentInUnits: 0,
+    };
+    const qty = row._sum.quantity || 0;
+    if (row.type === "SALE") cur.soldUnits += qty;
+    else if (row.type === "RETURN") cur.resalableReturnUnits += qty;
+    else if (row.type === "DAMAGE") cur.damagedUnits += qty;
+    else if (row.type === "LOSS") cur.lossUnits += qty;
+    else if (row.type === "TESTER") cur.testerUnits += qty;
+    else if (row.type === "ADJUSTMENT_OUT") cur.adjustmentOutUnits += qty;
+    else if (row.type === "ADJUSTMENT_IN") cur.adjustmentInUnits += qty;
+    movementsByBatch.set(row.batchId, cur);
+  }
 
   const batchInputs: FinancialBatchInput[] = batches.map((b) => {
     const initialQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityPurchased, 0);
     const remainingQuantity = b.batchItems.reduce((sum, item) => sum + item.quantityRemaining, 0);
+    const invMov = movementsByBatch.get(b.id);
     return {
       id: b.id,
       reference: b.reference,
@@ -445,6 +513,8 @@ export async function getBatchReport(businessId: string, filter?: ReportFilter) 
       supplierName: b.supplier?.name || null,
       purchasedUnits: initialQuantity,
       remainingUnits: remainingQuantity,
+      inventoryMovements:
+        b.salesHistoryStatus !== "UNVERIFIED_LEGACY" ? invMov : undefined,
     };
   });
 

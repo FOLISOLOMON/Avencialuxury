@@ -192,8 +192,9 @@ export async function adjustStock(input: AdjustStockInput) {
       },
     });
 
-    // 3. Synchronize batch status (e.g. mark COMPLETED if depleted, or ACTIVE if stock added)
-    await syncBatchStatus(tx, batchItem.batchId);
+    // 3. Synchronize batch status via centralized lifecycle engine
+    // Automatically closes depleted batches; never silently reopens COMPLETED batches on unrelated adjustments.
+    await syncBatchStatus(tx, batchItem.batchId, { allowReopen: false });
 
     // 3. User Decision: Automatically log operational expense equal to cost price for DAMAGE or TESTER
     if (type === "DAMAGE" || type === "TESTER") {
@@ -218,7 +219,7 @@ export async function adjustStock(input: AdjustStockInput) {
       batchItem: updatedBatchItem,
       transaction: txn,
     };
-  });
+  }, { maxWait: 10000, timeout: 20000 });
 }
 
 export async function getInventorySummary(businessId: string) {

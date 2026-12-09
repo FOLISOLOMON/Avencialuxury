@@ -337,7 +337,8 @@ export async function createJournalTransaction(
 
     const transactionNumber = await generateTransactionNumber(businessId, tx);
 
-    // Create Transaction Header
+    // Create Transaction Header as DRAFT first so trg_immutable_posted_entry allows inserting lines,
+    // then transition DRAFT -> POSTED after entries exist (allowed by trg_immutable_posted_transaction).
     const createdTxn = await tx.journalTransaction.create({
       data: {
         businessId,
@@ -345,9 +346,9 @@ export async function createJournalTransaction(
         transactionDate: transactionDate || new Date(),
         eventId: eventId || null,
         description: description.trim(),
-        status: autoPost ? "POSTED" : "DRAFT",
-        postedAt: autoPost ? new Date() : null,
-        postedById: autoPost ? postedById || null : null,
+        status: "DRAFT",
+        postedAt: null,
+        postedById: null,
       },
     });
 
@@ -365,6 +366,17 @@ export async function createJournalTransaction(
     await tx.journalEntry.createMany({
       data: entryData,
     });
+
+    if (autoPost) {
+      await tx.journalTransaction.update({
+        where: { id: createdTxn.id },
+        data: {
+          status: "POSTED",
+          postedAt: new Date(),
+          postedById: postedById || null,
+        },
+      });
+    }
 
     return await tx.journalTransaction.findUniqueOrThrow({
       where: { id: createdTxn.id },
@@ -425,7 +437,7 @@ export async function reverseJournalTransaction(input: ReverseTransactionInput, 
       description: `Reversal of ${original.transactionNumber} line ${entry.lineNumber}: ${reason.trim()}`,
     }));
 
-    // 3. Create Compensating Transaction
+    // 3. Create Compensating Transaction as DRAFT first so trg_immutable_posted_entry allows entries
     const reversalTxnNumber = await generateTransactionNumber(businessId, tx);
     const reversalTxn = await tx.journalTransaction.create({
       data: {
@@ -433,9 +445,9 @@ export async function reverseJournalTransaction(input: ReverseTransactionInput, 
         transactionNumber: reversalTxnNumber,
         transactionDate: new Date(),
         description: `REVERSAL of ${original.transactionNumber}: ${reason.trim()}`,
-        status: "POSTED",
-        postedAt: new Date(),
-        postedById: reversedById || null,
+        status: "DRAFT",
+        postedAt: null,
+        postedById: null,
       },
     });
 
@@ -454,6 +466,15 @@ export async function reverseJournalTransaction(input: ReverseTransactionInput, 
       data: entryData,
     });
 
+    const postedReversalTxn = await tx.journalTransaction.update({
+      where: { id: reversalTxn.id },
+      data: {
+        status: "POSTED",
+        postedAt: new Date(),
+        postedById: reversedById || null,
+      },
+    });
+
     // 5. Register Immutable JournalReversal Linkage
     const reversalLink = await tx.journalReversal.create({
       data: {
@@ -467,7 +488,7 @@ export async function reverseJournalTransaction(input: ReverseTransactionInput, 
 
     return {
       originalTransaction: original,
-      reversalTransaction: reversalTxn,
+      reversalTransaction: postedReversalTxn,
       reversalLink,
     };
   });

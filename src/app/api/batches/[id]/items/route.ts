@@ -58,6 +58,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const batchItem = await prisma.$transaction(async (tx) => {
       await acquireInventoryLocks(tx, { productIds: [productId.trim()], batchIds: [batch.id] });
 
+      // Re-validate batch status inside the locked transaction to eliminate TOCTOU races
+      const lockedBatch = await tx.batch.findFirst({
+        where: { id: batch.id, businessId },
+        select: { id: true, status: true },
+      });
+      if (!lockedBatch || lockedBatch.status !== "ACTIVE") {
+        throw new Error("Cannot add items to a completed or closed batch");
+      }
+
       const existingItemRef = await tx.batchItem.findFirst({
         where: { batchId: batch.id, productId: productId.trim() },
         select: { id: true },

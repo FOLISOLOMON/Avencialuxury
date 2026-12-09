@@ -5,6 +5,12 @@ import {
   calculateCashBackedSummary,
   CashBackedSummaryResult,
 } from "@/lib/calculations/financial";
+import {
+  computeFinancialSummary,
+  fromPesewas,
+  isDebtPaymentRecordReversed,
+  mergeRecordedSalePayments,
+} from "@/lib/calculations/reporting-engine";
 import { recordSavingsTransaction, getSavingsSummary } from "./savings";
 import { AllocationType, Prisma } from "@prisma/client";
 import { createNotification } from "./notifications";
@@ -31,34 +37,86 @@ export interface Allocate503020Input {
 export async function getFinancialSummary(businessId: string) {
   await ensureDefaultBusiness(businessId);
 
-  // 1. Fetch active sales with amounts, costs, and paid receipts
-  const activeSales = await prisma.sale.findMany({
-    where: { businessId, status: { notIn: ["VOIDED", "REFUNDED"] } },
-    select: {
-      id: true,
-      totalAmount: true,
-      totalCost: true,
-      grossProfit: true,
-      amountPaid: true,
-      balanceDue: true,
-    },
+  // 1. Fetch active sales, payments, refunds, valid expenses, and allocations concurrently
+  const [rawSales, rawDebtPayments, validExpenseRows, allocationsAggregate] =
+    await Promise.all([
+      prisma.sale.findMany({
+        where: { businessId, status: { not: "VOIDED" } },
+        include: {
+          saleItems: true,
+          salePayments: {
+            where: { isVoided: false },
+            select: {
+              id: true,
+              amount: true,
+              paymentMethod: true,
+              paymentDate: true,
+              paymentRef: true,
+              debtPaymentId: true,
+              notes: true,
+              isVoided: true,
+            },
+          },
+          refunds: {
+            include: { items: true },
+          },
+        },
+      }),
+      prisma.debtPayment.findMany({
+        where: { businessId },
+        select: {
+          id: true,
+          saleId: true,
+          amount: true,
+          paymentMethod: true,
+          paymentDate: true,
+          notes: true,
+          allocationBreakdown: true,
+        },
+      }),
+      prisma.expense.findMany({
+        where: { businessId, status: { notIn: ["CANCELLED", "REVERSED"] } },
+        select: {
+          id: true,
+          amount: true,
+          amountPesewas: true,
+          batchId: true,
+          status: true,
+        },
+      }),
+      prisma.profitAllocation.groupBy({
+        by: ["type"],
+        where: { businessId },
+        _sum: { amount: true },
+      }),
+    ]);
+
+  const activeDebtPayments = rawDebtPayments.filter(
+    (dp) => !isDebtPaymentRecordReversed(dp)
+  );
+
+  const enrichedSales = rawSales.map((s) => {
+    const merged = mergeRecordedSalePayments({
+      saleId: s.id,
+      salePayments: s.salePayments,
+      debtPayments: activeDebtPayments,
+    });
+    return {
+      ...s,
+      salePayments: merged.map((rp) => ({
+        id: rp.id,
+        amount: fromPesewas(rp.amountPesewas),
+        paymentMethod: rp.paymentMethod,
+        paymentDate: rp.paymentDate,
+        isVoided: false,
+      })),
+    };
   });
 
-  // 2. Fetch expenses
-  const expensesAggregate = await prisma.expense.aggregate({
-    where: { businessId },
-    _sum: {
-      amount: true,
-    },
-  });
-
-  const totalExpenses = expensesAggregate._sum.amount?.toNumber() || 0;
-
-  // 3. Fetch historical allocations by bucket
-  const allocationsAggregate = await prisma.profitAllocation.groupBy({
-    by: ["type"],
-    where: { businessId },
-    _sum: { amount: true },
+  // 2. Single source of truth financial computation
+  const engine = computeFinancialSummary({
+    sales: enrichedSales,
+    expenses: validExpenseRows,
   });
 
   let totalSavingsAllocated = 0;
@@ -76,32 +134,28 @@ export async function getFinancialSummary(businessId: string) {
     (totalSavingsAllocated + totalNeedsAllocated + totalWantsAllocated) * 100
   ) / 100;
 
-  // 4. Calculate Cash-Backed Profitability
+  // 3. Cash-backed profitability using refund-adjusted & payment-backed derived sales
   const cashSummary = calculateCashBackedSummary({
-    sales: activeSales.map((s) => ({
-      amountPaid: s.amountPaid.toNumber(),
-      totalCost: s.totalCost.toNumber(),
-      totalAmount: s.totalAmount.toNumber(),
+    sales: engine.derivedSales.map((ds) => ({
+      amountPaid: fromPesewas(
+        Math.max(
+          0,
+          ds.cashCollectedPesewas +
+            ds.legacyUnrecordedUpfrontPesewas -
+            ds.cashRefundedPesewas
+        )
+      ),
+      totalCost: fromPesewas(ds.netCogsPesewas),
+      totalAmount: fromPesewas(ds.netSalesPesewas),
     })),
-    totalExpenses,
+    totalExpenses: engine.operatingExpenses,
     totalAllocated,
   });
 
-  // Top-line accrual figures for reference
-  let totalRevenue = 0;
-  let totalOutstandingDebt = 0;
-  let totalAccrualGrossProfit = 0;
-
-  for (const s of activeSales) {
-    totalRevenue += s.totalAmount.toNumber();
-    totalOutstandingDebt += s.balanceDue.toNumber();
-    totalAccrualGrossProfit += s.grossProfit.toNumber();
-  }
-
-  totalRevenue = Math.round(totalRevenue * 100) / 100;
-  totalOutstandingDebt = Math.round(totalOutstandingDebt * 100) / 100;
-  totalAccrualGrossProfit = Math.round(totalAccrualGrossProfit * 100) / 100;
-  const totalAccrualNetProfit = Math.round((totalAccrualGrossProfit - totalExpenses) * 100) / 100;
+  const totalRevenue = engine.netSales;
+  const totalOutstandingDebt = engine.outstandingBalances;
+  const totalAccrualGrossProfit = engine.grossProfit;
+  const totalAccrualNetProfit = engine.netProfit;
 
   if (cashSummary.eligibleCashProfit > 0) {
     try {
@@ -125,15 +179,22 @@ export async function getFinancialSummary(businessId: string) {
   const savingsSummary = await getSavingsSummary(businessId);
 
   return {
+    grossSales: engine.grossSales,
+    totalDiscounts: engine.totalDiscounts,
+    totalRefunds: engine.totalRefunds,
     totalRevenue,
-    totalAmountCollected: cashSummary.verifiedCollectedCash,
+    totalAmountCollected: engine.cashCollected,
+    legacyUnrecordedUpfront: engine.legacyUnrecordedUpfront,
+    cashRefunded: engine.cashRefunded,
+    netCashFlow: engine.netCashCollected,
     totalOutstandingDebt,
-    totalCostOfGoods: cashSummary.costOfGoodsSold,
+    totalCostOfGoods: engine.netCogs,
     totalGrossProfit: cashSummary.realizedGrossProfit,
     totalAccrualGrossProfit,
-    totalExpenses: cashSummary.totalExpenses,
+    totalExpenses: engine.operatingExpenses,
     totalNetProfit: cashSummary.realizedNetProfit,
     totalAccrualNetProfit,
+    reconciliation: engine.reconciliation,
     allocations: {
       savings: totalSavingsAllocated,
       needs: totalNeedsAllocated,
