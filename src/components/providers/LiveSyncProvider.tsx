@@ -1,14 +1,31 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { syncManager } from "@/lib/mobile/sync";
 
+const PUBLIC_PREFIXES = [
+  "/login",
+  "/setup",
+  "/forgot-password",
+  "/reset-password",
+  "/invite",
+  "/connect",
+];
+
 export function LiveSyncProvider() {
+  const pathname = usePathname();
   const lastVersionsRef = useRef<Record<string, number>>({});
   const isCheckingRef = useRef(false);
 
+  const isPublicRoute =
+    !pathname ||
+    PUBLIC_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    );
+
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isPublicRoute) return;
 
     const checkSyncStatus = async () => {
       if (isCheckingRef.current || !navigator.onLine) return;
@@ -106,7 +123,7 @@ export function LiveSyncProvider() {
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("online", checkSyncStatus);
     };
-  }, []);
+  }, [isPublicRoute]);
 
   return null;
 }
