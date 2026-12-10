@@ -203,6 +203,11 @@ model Business {
   landedCostAllocations          LandedCostAllocation[]
   landedCostAllocationReversals  LandedCostAllocationReversal[]
   landedCostAllocationCorrections LandedCostAllocationCorrection[]
+  customerPreferenceProfiles      CustomerPreferenceProfile[]
+  customerInterestedProducts      CustomerInterestedProduct[]
+  stockArrivalEvents              StockArrivalEvent[]
+  customerStockMatches            CustomerStockMatch[]
+  customerMatchContactLogs        CustomerMatchContactLog[]
 }
 
 
@@ -217,6 +222,11 @@ model Product {
   category            String?
   brand               String?
   size                String?
+  fragranceFamily     String?
+  fragranceNotes      String[]               @default([])
+  concentration       String?
+  occasionTags        String[]               @default([])
+  imageUrl            String?
   sellingPrice        Decimal                @db.Decimal(12, 2)
   defaultCostPrice    Decimal                @db.Decimal(12, 2)
   lowStockThreshold   Int                    @default(3)
@@ -229,6 +239,10 @@ model Product {
   feedbacks           CustomerFeedback[]
   inboundShipmentItems InboundShipmentItem[]
   refundItems          SaleRefundItem[]
+  interestedCustomers  CustomerInterestedProduct[]
+  stockArrivalEvents   StockArrivalEvent[]
+  customerStockMatches CustomerStockMatch[]
+  matchContactLogs     CustomerMatchContactLog[]
 
   @@index([businessId])
   @@index([businessId, sku])
@@ -265,6 +279,7 @@ model Batch {
   landedCostAllocations         LandedCostAllocation[]
   landedCostAllocationReversals LandedCostAllocationReversal[]
   refundItems                   SaleRefundItem[]
+  stockArrivalEvents            StockArrivalEvent[]
 
   @@index([businessId])
   @@index([businessId, status])
@@ -354,6 +369,10 @@ model Customer {
   salePayments SalePayment[]
   saleRefunds  SaleRefund[]
   creditEntries CustomerCreditEntry[]
+  preferenceProfile  CustomerPreferenceProfile?
+  interestedProducts CustomerInterestedProduct[]
+  stockMatches       CustomerStockMatch[]
+  matchContactLogs   CustomerMatchContactLog[]
 
   @@index([businessId])
   @@index([businessId, name])
@@ -689,6 +708,7 @@ model NotificationSetting {
   paymentReceivedEnabled Boolean  @default(true)
   batchCreatedEnabled    Boolean  @default(true)
   batchCompletedEnabled  Boolean  @default(true)
+  newStockMatchEnabled   Boolean  @default(true)
   expenseEnabled         Boolean  @default(true)
   largeExpenseThreshold  Decimal  @default(1000) @db.Decimal(12, 2)
   batchNearCompletionThreshold Decimal @default(10) @db.Decimal(5, 2)
@@ -744,6 +764,7 @@ enum WhatsAppMessageType {
   DEBT_SETTLED
   SALE_RECEIPT
   PAYMENT_RECEIPT
+  NEW_STOCK_MATCH
 }
 
 model WhatsAppLog {
@@ -761,6 +782,7 @@ model WhatsAppLog {
   sentAt       DateTime?
   deliveredAt  DateTime?
   createdAt    DateTime               @default(now())
+  matchContactLogs CustomerMatchContactLog[]
 
   @@index([businessId])
   @@index([businessId, customerId])
@@ -1836,6 +1858,217 @@ model LandedCostAllocationCorrection {
   @@unique([businessId, idempotencyKey])
   @@index([businessId, sourceAllocationId])
 }
+
+// =========================================================================
+// CUSTOMER INTELLIGENCE & NEW STOCK MATCHING SYSTEM
+// =========================================================================
+
+enum CustomerInterestStatus {
+  ACTIVE
+  FULFILLED
+  CANCELLED
+}
+
+enum CustomerInterestPriority {
+  NORMAL
+  HIGH
+}
+
+enum CustomerInterestSource {
+  STAFF_RECORDED
+  CUSTOMER_REQUEST
+}
+
+enum StockArrivalSourceType {
+  SHIPMENT_RECEIPT
+  BATCH_CREATE
+  BATCH_ITEM_ADD
+  PRODUCT_INITIAL_STOCK
+}
+
+enum StockArrivalEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  SKIPPED
+  FAILED
+}
+
+enum MatchContactStatus {
+  NOT_CONTACTED
+  WHATSAPP_OPENED
+  MARKED_CONTACTED
+  CUSTOMER_RESPONDED
+  PURCHASED
+  NOT_INTERESTED
+  DISMISSED
+}
+
+model CustomerPreferenceProfile {
+  id                         String    @id @default(cuid())
+  businessId                 String
+  business                   Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId                 String    @unique
+  customer                   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  // General promotional / new-stock alert consent (separate from product-specific restock requests)
+  generalNewStockConsent     Boolean   @default(false)
+  generalConsentUpdatedAt    DateTime?
+  generalConsentUpdatedById  String?
+  generalConsentNotes        String?
+
+  // Manually recorded preferences (never overwritten by derived recomputation)
+  manualPreferredBrands      String[]  @default([])
+  manualFragranceFamilies    String[]  @default([])
+  manualFragranceNotes       String[]  @default([])
+  manualCategories           String[]  @default([])
+  manualConcentrations       String[]  @default([])
+  manualBottleSizes          String[]  @default([])
+  manualOccasions            String[]  @default([])
+  budgetMin                  Decimal?  @db.Decimal(12, 2)
+  budgetMax                  Decimal?  @db.Decimal(12, 2)
+  staffNotes                 String?
+  manualUpdatedAt            DateTime?
+  manualUpdatedById          String?
+
+  // Automatically derived preferences from net valid sales history
+  derivedPreferredBrands     Json?
+  derivedFragranceFamilies   Json?
+  derivedFragranceNotes      Json?
+  derivedCategories          Json?
+  derivedConcentrations      Json?
+  derivedBottleSizes         Json?
+  derivedPurchasedProducts   Json?
+  derivedAverageSpend        Decimal?  @db.Decimal(12, 2)
+  derivedLastPurchaseAt      DateTime?
+  derivedValidOrderCount     Int       @default(0)
+  derivedNetUnitsCount       Int       @default(0)
+  derivedUpdatedAt           DateTime?
+
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  @@index([businessId])
+  @@index([businessId, generalNewStockConsent])
+}
+
+model CustomerInterestedProduct {
+  id                       String                   @id @default(cuid())
+  businessId               String
+  business                 Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId               String
+  customer                 Customer                 @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId                String
+  product                  Product                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  status                   CustomerInterestStatus   @default(ACTIVE)
+  priority                 CustomerInterestPriority @default(NORMAL)
+  source                   CustomerInterestSource   @default(STAFF_RECORDED)
+  notifyOnRestock          Boolean                  @default(false)
+  notifyConsentRecordedAt  DateTime?
+  notifyConsentRecordedById String?
+  notes                    String?
+  recordedById             String?
+  fulfilledAt              DateTime?
+  fulfilledBySaleId        String?
+  cancelledAt              DateTime?
+  cancelReason             String?
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
+
+  // Note: Repeat requests for the same product are supported after FULFILLED or CANCELLED.
+  // A PostgreSQL partial unique index enforces at most one ACTIVE row per (businessId, customerId, productId).
+  @@index([businessId, customerId, status])
+  @@index([businessId, productId, status])
+  @@index([businessId, status, createdAt])
+}
+
+model StockArrivalEvent {
+  id               String                  @id @default(cuid())
+  businessId       String
+  business         Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  sourceType       StockArrivalSourceType
+  sourceId         String
+  productId        String
+  product          Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchId          String?
+  batch            Batch?                  @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  quantityReceived Int
+  idempotencyKey   String
+  status           StockArrivalEventStatus @default(PENDING)
+  attemptCount     Int                     @default(0)
+  maxAttempts      Int                     @default(5)
+  nextRetryAt      DateTime?
+  lastError        String?
+  matchCount       Int                     @default(0)
+  processedAt      DateTime?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  matches          CustomerStockMatch[]
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, status, nextRetryAt])
+  @@index([businessId, productId, createdAt])
+}
+
+model CustomerStockMatch {
+  id                 String             @id @default(cuid())
+  businessId         String
+  business           Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  arrivalEventId     String
+  arrivalEvent       StockArrivalEvent  @relation(fields: [arrivalEventId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId         String
+  customer           Customer           @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  priorityTier       Int
+  matchScore         Int
+  matchReasons       Json
+  contactStatus      MatchContactStatus @default(NOT_CONTACTED)
+  arrivalSequence    Int                @default(1)
+  supersededByMatchId String?
+  refreshedAt        DateTime?
+  whatsappOpenedAt   DateTime?
+  contactedAt        DateTime?
+  respondedAt        DateTime?
+  dismissedAt        DateTime?
+  dismissReason      String?
+  lastUpdatedById    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  contactLogs        CustomerMatchContactLog[]
+
+  @@unique([arrivalEventId, customerId])
+  @@index([businessId, contactStatus, createdAt])
+  @@index([businessId, productId, customerId])
+  @@index([businessId, customerId])
+}
+
+model CustomerMatchContactLog {
+  id              String              @id @default(cuid())
+  businessId      String
+  business        Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  matchId         String
+  match           CustomerStockMatch  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  customerId      String
+  customer        Customer            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  previousStatus  MatchContactStatus?
+  newStatus       MatchContactStatus
+  whatsAppLogId   String?
+  whatsAppLog     WhatsAppLog?        @relation(fields: [whatsAppLogId], references: [id], onDelete: SetNull)
+  preparedMessage String?
+  note            String?
+  actorId         String?
+  createdAt       DateTime            @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([matchId, createdAt])
+  @@index([businessId, customerId])
+}
+
 
 
 

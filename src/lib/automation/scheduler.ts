@@ -453,3 +453,24 @@ export async function runDebtReminders(businessId?: string) {
   return results;
 }
 
+/**
+ * 6. runStockMatchingRecovery(businessId)
+ * Retries failed/pending stock-arrival events and reconciles missing purchase events.
+ */
+export async function runStockMatchingRecovery(businessId?: string) {
+  const {
+    retryFailedStockArrivalEvents,
+    reconcileMissingStockArrivalEvents,
+  } = await import("@/lib/services/stock-matching");
+  const targetIds = await resolveBusinessIds(businessId);
+  const results = [];
+
+  for (const bId of targetIds) {
+    const retries = await retryFailedStockArrivalEvents(bId);
+    const reconciliation = await reconcileMissingStockArrivalEvents(bId);
+    results.push({ businessId: bId, retries, reconciliation });
+  }
+
+  return results;
+}
+

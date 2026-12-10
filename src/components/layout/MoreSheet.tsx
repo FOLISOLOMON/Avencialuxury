@@ -17,6 +17,7 @@ import {
   Sparkles,
   Lock,
   ChevronRight,
+  HeartHandshake,
 } from "lucide-react";
 
 export interface MoreSheetProps {
@@ -31,6 +32,7 @@ const MORE_LINKS = [
       { name: "Batches & Supply", href: "/batches", icon: Layers, desc: "Purchase shipments & batch profits" },
       { name: "Inventory Ledger", href: "/inventory", icon: Boxes, desc: "Stock transactions & adjustments" },
       { name: "Suppliers", href: "/suppliers", icon: Truck, desc: "Wholesale vendors & contacts" },
+      { name: "Customer Intelligence", href: "/customer-intelligence", icon: HeartHandshake, desc: "Perfume profiles, wishlists & new stock matches" },
       { name: "Customer Feedback", href: "/feedback", icon: MessageSquare, desc: "Customer reviews, praise & follow-ups" },
     ],
   },

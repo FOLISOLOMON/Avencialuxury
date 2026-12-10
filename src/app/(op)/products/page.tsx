@@ -48,6 +48,11 @@ interface Product {
   category: string | null;
   brand: string | null;
   size: string | null;
+  fragranceFamily?: string | null;
+  fragranceNotes?: string[] | null;
+  concentration?: string | null;
+  occasionTags?: string[] | null;
+  imageUrl?: string | null;
   sellingPriceNum: number;
   defaultCostPriceNum: number;
   lowStockThreshold: number;
@@ -88,6 +93,11 @@ export default function ProductsPage() {
   const [lowStockThreshold, setLowStockThreshold] = useState("3");
   const [initialStock, setInitialStock] = useState("");
   const [description, setDescription] = useState("");
+  const [fragranceFamily, setFragranceFamily] = useState("");
+  const [concentration, setConcentration] = useState("");
+  const [fragranceNotesCsv, setFragranceNotesCsv] = useState("");
+  const [occasionTagsCsv, setOccasionTagsCsv] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [activeBatches, setActiveBatches] = useState<Array<{ id: string; reference: string }>>([]);
   const [selectedBatchId, setSelectedBatchId] = useState("");
 
@@ -109,6 +119,11 @@ export default function ProductsPage() {
   const [editTargetStock, setEditTargetStock] = useState("0");
   const [editStockNote, setEditStockNote] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editFragranceFamily, setEditFragranceFamily] = useState("");
+  const [editConcentration, setEditConcentration] = useState("");
+  const [editFragranceNotesCsv, setEditFragranceNotesCsv] = useState("");
+  const [editOccasionTagsCsv, setEditOccasionTagsCsv] = useState("");
+  const [editImageUrl, setEditImageUrl] = useState("");
 
   const fetchActiveBatches = async () => {
     try {
@@ -178,6 +193,11 @@ export default function ProductsPage() {
     setLowStockThreshold("3");
     setInitialStock("");
     setDescription("");
+    setFragranceFamily("");
+    setConcentration("");
+    setFragranceNotesCsv("");
+    setOccasionTagsCsv("");
+    setImageUrl("");
     setSku(generateProductSku("", "", "100ml"));
     fetchActiveBatches();
     setIsAddOpen(true);
@@ -197,6 +217,11 @@ export default function ProductsPage() {
     setEditTargetStock(String(p.remainingStock ?? 0));
     setEditStockNote("");
     setEditDescription(p.description || "");
+    setEditFragranceFamily(p.fragranceFamily || "");
+    setEditConcentration(p.concentration || "");
+    setEditFragranceNotesCsv(Array.isArray(p.fragranceNotes) ? p.fragranceNotes.join(", ") : "");
+    setEditOccasionTagsCsv(Array.isArray(p.occasionTags) ? p.occasionTags.join(", ") : "");
+    setEditImageUrl(p.imageUrl || "");
     setEditError(null);
   };
 
@@ -272,6 +297,15 @@ export default function ProductsPage() {
           initialStock: initialStock ? parseInt(initialStock) : 0,
           batchId: selectedBatchId || undefined,
           description: description.trim() || undefined,
+          fragranceFamily: fragranceFamily.trim() || undefined,
+          concentration: concentration.trim() || undefined,
+          fragranceNotes: fragranceNotesCsv
+            ? fragranceNotesCsv.split(",").map((s) => s.trim()).filter(Boolean)
+            : undefined,
+          occasionTags: occasionTagsCsv
+            ? occasionTagsCsv.split(",").map((s) => s.trim()).filter(Boolean)
+            : undefined,
+          imageUrl: imageUrl.trim() || undefined,
         }),
       });
 
@@ -330,6 +364,15 @@ export default function ProductsPage() {
           defaultCostPrice: editDefaultCostPrice ? parseFloat(editDefaultCostPrice) : undefined,
           lowStockThreshold: parseInt(editLowStockThreshold || "3"),
           description: editDescription.trim() || undefined,
+          fragranceFamily: editFragranceFamily.trim() || null,
+          concentration: editConcentration.trim() || null,
+          fragranceNotes: editFragranceNotesCsv
+            ? editFragranceNotesCsv.split(",").map((s) => s.trim()).filter(Boolean)
+            : [],
+          occasionTags: editOccasionTagsCsv
+            ? editOccasionTagsCsv.split(",").map((s) => s.trim()).filter(Boolean)
+            : [],
+          imageUrl: editImageUrl.trim() || null,
         }),
       });
 
@@ -933,6 +976,43 @@ export default function ProductsPage() {
             />
           )}
 
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Fragrance Family (Optional)"
+              value={fragranceFamily}
+              onChange={(e) => setFragranceFamily(e.target.value)}
+              placeholder="e.g. Woody Spicy"
+            />
+            <Input
+              label="Concentration (Optional)"
+              value={concentration}
+              onChange={(e) => setConcentration(e.target.value)}
+              placeholder="e.g. EDP, Extrait"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Fragrance Notes (comma-separated)"
+              value={fragranceNotesCsv}
+              onChange={(e) => setFragranceNotesCsv(e.target.value)}
+              placeholder="Oud, Vanilla, Bergamot"
+            />
+            <Input
+              label="Occasion Tags (comma-separated)"
+              value={occasionTagsCsv}
+              onChange={(e) => setOccasionTagsCsv(e.target.value)}
+              placeholder="Evening, Office, Wedding"
+            />
+          </div>
+
+          <Input
+            label="Product Image URL (Optional)"
+            value={imageUrl}
+            onChange={(e) => setImageUrl(e.target.value)}
+            placeholder="https://..."
+          />
+
           <Textarea
             label="Product Description / Scent Notes"
             value={description}
@@ -1074,6 +1154,43 @@ export default function ProductsPage() {
                 placeholder="e.g., Physical stock count correction"
               />
             )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Fragrance Family (Optional)"
+              value={editFragranceFamily}
+              onChange={(e) => setEditFragranceFamily(e.target.value)}
+              placeholder="e.g. Woody Spicy"
+            />
+            <Input
+              label="Concentration (Optional)"
+              value={editConcentration}
+              onChange={(e) => setEditConcentration(e.target.value)}
+              placeholder="e.g. EDP, Extrait"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Fragrance Notes (comma-separated)"
+              value={editFragranceNotesCsv}
+              onChange={(e) => setEditFragranceNotesCsv(e.target.value)}
+              placeholder="Oud, Vanilla, Bergamot"
+            />
+            <Input
+              label="Occasion Tags (comma-separated)"
+              value={editOccasionTagsCsv}
+              onChange={(e) => setEditOccasionTagsCsv(e.target.value)}
+              placeholder="Evening, Office, Wedding"
+            />
+          </div>
+
+          <Input
+            label="Product Image URL (Optional)"
+            value={editImageUrl}
+            onChange={(e) => setEditImageUrl(e.target.value)}
+            placeholder="https://..."
+          />
 
           <Textarea
             label="Product Notes"

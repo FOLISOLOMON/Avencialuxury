@@ -202,3 +202,71 @@ export function getInvoiceDebtReminderWhatsAppUrl(params: {
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
+/**
+ * Builds a personalized new-stock notification message for manual WhatsApp outreach.
+ * Only includes product attributes that are actually present; never invents missing fields.
+ */
+export function buildNewStockMatchWhatsAppMessage(params: {
+  customerName: string;
+  productName: string;
+  brand?: string | null;
+  concentration?: string | null;
+  size?: string | null;
+  sellingPrice?: number | null;
+  imageUrl?: string | null;
+  matchReasonSummary?: string | null;
+  businessName?: string | null;
+}): string {
+  const name = params.customerName?.trim() || "Valued Client";
+  const bizName = params.businessName?.trim() || "Avencia Luxury Perfumes";
+  const details: string[] = [];
+
+  if (params.brand?.trim()) details.push(`Brand: ${params.brand.trim()}`);
+  if (params.concentration?.trim()) details.push(`Concentration: ${params.concentration.trim()}`);
+  if (params.size?.trim()) details.push(`Size: ${params.size.trim()}`);
+  if (params.sellingPrice !== null && params.sellingPrice !== undefined && Number.isFinite(Number(params.sellingPrice))) {
+    details.push(`Price: GH₵ ${Number(params.sellingPrice).toFixed(2)}`);
+  }
+
+  let text = `Hello ${name}! ✨\n\n`;
+  text += `Good news from *${bizName}* — *${params.productName.trim()}* is now freshly in stock!\n\n`;
+  if (details.length > 0) {
+    text += details.map((d) => `• ${d}`).join("\n") + "\n\n";
+  }
+  if (params.matchReasonSummary?.trim()) {
+    text += `Why we thought of you: ${params.matchReasonSummary.trim()}\n\n`;
+  }
+  if (params.imageUrl?.trim()) {
+    text += `Product Photo: ${params.imageUrl.trim()}\n\n`;
+  }
+  text += `Reply here if you would like us to reserve a bottle for you. Thank you! 🛍️`;
+  return text;
+}
+
+/**
+ * Builds a wa.me deep link for manual new-stock outreach using the same mechanism as receipts.
+ */
+export function getNewStockMatchWhatsAppUrl(params: {
+  customerName: string;
+  customerPhone?: string | null;
+  productName: string;
+  brand?: string | null;
+  concentration?: string | null;
+  size?: string | null;
+  sellingPrice?: number | null;
+  imageUrl?: string | null;
+  matchReasonSummary?: string | null;
+  businessName?: string | null;
+  customMessage?: string | null;
+}): string {
+  const phone = cleanPhoneForWhatsApp(params.customerPhone);
+  const text = params.customMessage?.trim()
+    ? params.customMessage.trim()
+    : buildNewStockMatchWhatsAppMessage(params);
+
+  return phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+

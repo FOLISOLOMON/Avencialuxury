@@ -22,6 +22,7 @@ import {
   FileText,
   Scale,
   BookOpen,
+  HeartHandshake,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "Relationships",
     items: [
       { name: "Customers", href: "/customers", icon: Users },
+      { name: "Customer Intelligence", href: "/customer-intelligence", icon: HeartHandshake },
       { name: "Customer Feedback", href: "/feedback", icon: MessageSquare },
       { name: "Suppliers", href: "/suppliers", icon: Truck },
     ],
@@ -87,6 +89,7 @@ export function DesktopSidebar() {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
+  const [pendingStockMatches, setPendingStockMatches] = React.useState(0);
 
   React.useEffect(() => {
     const fetchPending = async () => {
@@ -100,14 +103,29 @@ export function DesktopSidebar() {
         // ignore
       }
     };
+    const fetchPendingMatches = async () => {
+      try {
+        const res = await fetch("/api/customer-intelligence/overview");
+        const json = await res.json();
+        if (json.success && json.data?.kpis) {
+          setPendingStockMatches(Number(json.data.kpis.pendingMatchesCount || 0));
+        }
+      } catch (e) {
+        // ignore
+      }
+    };
     fetchPending();
+    fetchPendingMatches();
 
     const handleSync = () => fetchPending();
+    const handleCiSync = () => fetchPendingMatches();
     window.addEventListener("avencia:sync:cancellations", handleSync);
     window.addEventListener("avencia:sync:sales", handleSync);
+    window.addEventListener("avencia:sync:customer-intelligence", handleCiSync);
     return () => {
       window.removeEventListener("avencia:sync:cancellations", handleSync);
       window.removeEventListener("avencia:sync:sales", handleSync);
+      window.removeEventListener("avencia:sync:customer-intelligence", handleCiSync);
     };
   }, []);
 
@@ -155,6 +173,7 @@ export function DesktopSidebar() {
                 const isActive = pathname === item.href;
                 const Icon = item.icon;
                 const isSales = item.href === "/sales";
+                const isCustomerIntel = item.href === "/customer-intelligence";
 
                 return (
                   <Link
@@ -180,6 +199,10 @@ export function DesktopSidebar() {
                     {isSales && pendingCancellations > 0 ? (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-warning text-warning-foreground animate-pulse">
                         {pendingCancellations}
+                      </span>
+                    ) : isCustomerIntel && pendingStockMatches > 0 ? (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
+                        {pendingStockMatches}
                       </span>
                     ) : item.badge ? (
                       <span className="text-[10px] font-medium px-1.5 py-0.2 rounded-full bg-secondary text-muted-foreground border border-border">

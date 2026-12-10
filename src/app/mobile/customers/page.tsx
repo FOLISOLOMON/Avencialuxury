@@ -485,6 +485,7 @@ function MobileCustomersContent() {
       <InlineCustomerModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
+        existingCustomers={customers}
         onCustomerCreated={() => {
           refetch();
         }}

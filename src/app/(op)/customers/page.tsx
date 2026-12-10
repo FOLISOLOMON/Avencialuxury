@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, Suspense } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { formatCurrency, formatGhanaPhoneNumber } from "@/lib/utils";
 import {
@@ -101,6 +102,11 @@ function CustomersContent() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
+  const [duplicateMatch, setDuplicateMatch] = useState<{
+    id: string;
+    name: string;
+    phone: string | null;
+  } | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -251,12 +257,14 @@ function CustomersContent() {
     setEmail("");
     setNotes("");
     setAddError(null);
+    setDuplicateMatch(null);
     setIsAddOpen(true);
   };
 
   const handleAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
+    setDuplicateMatch(null);
 
     if (!name.trim()) {
       setAddError("Customer name is required.");
@@ -279,8 +287,12 @@ function CustomersContent() {
       const json = await res.json();
       if (json.success) {
         setIsAddOpen(false);
+        setDuplicateMatch(null);
         fetchCustomers();
       } else {
+        if (res.status === 409 && json.code === "DUPLICATE_CUSTOMER_PHONE" && json.existingCustomer) {
+          setDuplicateMatch(json.existingCustomer);
+        }
         setAddError(json.error || "Could not add customer");
       }
     } catch (err: any) {
@@ -615,6 +627,12 @@ function CustomersContent() {
                               )}
                             </>
                           )}
+                          <Link
+                            href={`/customer-intelligence?tab=customers&customerId=${c.id}`}
+                            className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-secondary transition-colors"
+                          >
+                            Intelligence
+                          </Link>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -687,6 +705,12 @@ function CustomersContent() {
                           Settle Debt
                         </Button>
                       )}
+                      <Link
+                        href={`/customer-intelligence?tab=customers&customerId=${c.id}`}
+                        className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-secondary transition-colors"
+                      >
+                        Intelligence
+                      </Link>
                       <Button
                         size="sm"
                         variant="outline"
@@ -716,7 +740,10 @@ function CustomersContent() {
       {/* ADD CUSTOMER SHEET */}
       <Sheet
         isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={() => {
+          setIsAddOpen(false);
+          setDuplicateMatch(null);
+        }}
         title="Add New Customer"
         description="Register a client for orders, invoicing & credit management"
       >
@@ -725,6 +752,43 @@ function CustomersContent() {
             <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{addError}</span>
+            </div>
+          )}
+
+          {duplicateMatch && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+              <div className="text-xs text-foreground">
+                <p className="font-semibold">Existing customer found</p>
+                <p className="text-muted-foreground mt-0.5">
+                  <span className="font-medium text-foreground">{duplicateMatch.name}</span>
+                  {duplicateMatch.phone ? ` • ${duplicateMatch.phone}` : ""}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const fullMatch = customers.find((c) => c.id === duplicateMatch.id) || {
+                    id: duplicateMatch.id,
+                    name: duplicateMatch.name,
+                    phone: duplicateMatch.phone,
+                    email: null,
+                    notes: null,
+                    totalOrders: 0,
+                    totalSpend: 0,
+                    totalProfit: 0,
+                    avgOrderValue: 0,
+                    lastPurchaseDate: null,
+                  };
+                  setIsAddOpen(false);
+                  setDuplicateMatch(null);
+                  setAddError(null);
+                  setSelectedCustomer(fullMatch);
+                }}
+              >
+                View Existing Customer
+              </Button>
             </div>
           )}
 

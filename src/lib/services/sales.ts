@@ -17,6 +17,7 @@ import { createNotification, evaluateInventoryTransitions } from "./notification
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { logAudit } from "./audit";
+import { recomputeCustomerDerivedPreferences } from "./customer-intelligence";
 import {
   recordSalePayments,
   SplitTenderItem,
@@ -651,6 +652,10 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         paymentStatus: createdSale.paymentStatus,
       },
     });
+
+    if (createdSale.customerId && !deps?.db) {
+      await recomputeCustomerDerivedPreferences(input.businessId, createdSale.customerId);
+    }
   } catch (err) {
     console.error("Failed to trigger sale notification/automation event:", err);
   }
@@ -804,6 +809,10 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
         totalAmount: Number(updatedSale.totalAmount),
       },
     });
+
+    if (updatedSale.customerId) {
+      await recomputeCustomerDerivedPreferences(updatedSale.businessId, updatedSale.customerId);
+    }
   } catch (err) {
     console.error("Failed to emit sale voided automation event:", err);
   }
@@ -995,6 +1004,19 @@ export async function editSale(
       },
     },
   });
+
+  if (!deps?.db) {
+    const affectedCustomerIds = Array.from(
+      new Set([sale.customerId, updatedSale.customerId].filter((id): id is string => Boolean(id)))
+    );
+    for (const cId of affectedCustomerIds) {
+      try {
+        await recomputeCustomerDerivedPreferences(sale.businessId, cId);
+      } catch (err) {
+        console.error("Failed to recompute customer preferences after sale edit:", err);
+      }
+    }
+  }
 
   return updatedSale;
 }
@@ -1300,6 +1322,14 @@ export async function reviewSaleCancellation(
       totalAmount: Number(sale.totalAmount),
     },
   });
+
+  if (sale.customerId) {
+    try {
+      await recomputeCustomerDerivedPreferences(request.businessId, sale.customerId);
+    } catch (err) {
+      console.error("Failed to recompute customer preferences after cancellation approval:", err);
+    }
+  }
 
   return result;
 }

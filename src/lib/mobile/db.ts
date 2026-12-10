@@ -208,6 +208,10 @@ export async function removePendingCustomer(offlineId: string): Promise<void> {
   const db = await getDB();
   const tx = db.transaction("pendingCustomers", "readwrite");
   tx.objectStore("pendingCustomers").delete(offlineId);
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }
 
 // ==========================================
@@ -252,6 +256,10 @@ export async function updatePendingSale(sale: PendingSale): Promise<void> {
   const db = await getDB();
   const tx = db.transaction("pendingSales", "readwrite");
   tx.objectStore("pendingSales").put(sale);
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }
 
 export async function removePendingSale(offlineId: string): Promise<void> {
@@ -302,6 +310,10 @@ export async function updatePendingDebtPayment(payment: PendingDebtPayment): Pro
   const db = await getDB();
   const tx = db.transaction("pendingDebtPayments", "readwrite");
   tx.objectStore("pendingDebtPayments").put(payment);
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
 }
 
 export async function removePendingDebtPayment(offlineId: string): Promise<void> {

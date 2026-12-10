@@ -2,9 +2,17 @@ import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { fromPesewas, toPesewas } from "@/lib/calculations/reporting-engine";
 import { computeNetCustomerCreditPesewas } from "./customer-credits";
 import { formatGhanaPhoneNumber } from "@/lib/utils";
+import { acquireFailClosedAdvisoryLock } from "@/lib/inventory/locking";
+import {
+  createCustomerWithDedupe,
+  DuplicateCustomerError,
+  findActiveCustomerByNormalizedPhone,
+} from "./customer-dedupe-core";
 import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
+
+export { DuplicateCustomerError, findActiveCustomerByNormalizedPhone };
 
 export interface CreateCustomerInput {
   businessId: string;
@@ -25,22 +33,11 @@ export interface UpdateCustomerInput {
 }
 
 export async function createCustomer(input: CreateCustomerInput) {
-  await ensureDefaultBusiness(input.businessId);
-
-  if (!input.name || input.name.trim() === "") {
-    throw new Error("Customer name is required");
-  }
-
-  const formattedPhone = input.phone ? formatGhanaPhoneNumber(input.phone) : null;
-
-  const customer = await prisma.customer.create({
-    data: {
-      businessId: input.businessId,
-      name: input.name.trim(),
-      phone: formattedPhone,
-      email: input.email?.trim() || null,
-      notes: input.notes?.trim() || null,
-    },
+  const customer = await createCustomerWithDedupe(input, {
+    ensureDefaultBusiness,
+    formatPhone: formatGhanaPhoneNumber,
+    acquireLock: acquireFailClosedAdvisoryLock,
+    prisma,
   });
 
   try {

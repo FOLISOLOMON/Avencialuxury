@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createCustomer, getCustomers } from "@/lib/services/customers";
+import { createCustomer, DuplicateCustomerError, getCustomers } from "@/lib/services/customers";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
@@ -71,6 +71,20 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, data: serializePlainObject(customer) });
   } catch (error: any) {
+    if (
+      error instanceof DuplicateCustomerError ||
+      error?.code === "DUPLICATE_CUSTOMER_PHONE"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "DUPLICATE_CUSTOMER_PHONE",
+          error: error.message || "A customer with this phone number already exists",
+          existingCustomer: serializePlainObject(error.existingCustomer),
+        },
+        { status: 409 }
+      );
+    }
     console.error("POST /api/customers error:", error);
     return NextResponse.json({ success: false, error: error.message || "Failed to create customer" }, { status: 400 });
   }

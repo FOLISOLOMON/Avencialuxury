@@ -33,6 +33,11 @@ export async function GET(
         category: p.category,
         brand: p.brand,
         size: p.size,
+        fragranceFamily: p.fragranceFamily ?? null,
+        fragranceNotes: p.fragranceNotes ?? [],
+        concentration: p.concentration ?? null,
+        occasionTags: p.occasionTags ?? [],
+        imageUrl: p.imageUrl ?? null,
         sellingPrice: p.sellingPrice,
         sellingPriceNum: p.sellingPriceNum ?? (typeof p.sellingPrice?.toNumber === "function" ? p.sellingPrice.toNumber() : Number(p.sellingPrice || 0)),
         remainingStock: p.remainingStock ?? p.stockLevel ?? 0,
@@ -111,6 +116,36 @@ export async function PATCH(
       category: body.category !== undefined ? (body.category ? String(body.category).trim() : null) : undefined,
       brand: body.brand !== undefined ? (body.brand ? String(body.brand).trim() : null) : undefined,
       size: body.size !== undefined ? (body.size ? String(body.size).trim() : null) : undefined,
+      fragranceFamily:
+        body.fragranceFamily !== undefined
+          ? body.fragranceFamily
+            ? String(body.fragranceFamily).trim()
+            : null
+          : undefined,
+      fragranceNotes:
+        body.fragranceNotes !== undefined
+          ? Array.isArray(body.fragranceNotes)
+            ? body.fragranceNotes.map(String)
+            : []
+          : undefined,
+      concentration:
+        body.concentration !== undefined
+          ? body.concentration
+            ? String(body.concentration).trim()
+            : null
+          : undefined,
+      occasionTags:
+        body.occasionTags !== undefined
+          ? Array.isArray(body.occasionTags)
+            ? body.occasionTags.map(String)
+            : []
+          : undefined,
+      imageUrl:
+        body.imageUrl !== undefined
+          ? body.imageUrl
+            ? String(body.imageUrl).trim()
+            : null
+          : undefined,
       sellingPrice,
       defaultCostPrice,
       lowStockThreshold,

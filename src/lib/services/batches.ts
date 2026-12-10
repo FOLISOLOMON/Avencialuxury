@@ -5,6 +5,10 @@ import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 import { evaluateBatchCompletionDecision } from "@/lib/calculations/reporting-engine";
+import {
+  recordAndProcessStockArrival,
+  buildStockArrivalIdempotencyKey,
+} from "./stock-matching";
 
 export interface BatchItemInput {
   productId: string;
@@ -133,6 +137,24 @@ export async function createBatch(input: CreateBatchInput) {
         totalInvestment: Number(batch.totalInvestment),
       },
     });
+
+    for (const item of batch.batchItems || []) {
+      if (item.quantityPurchased > 0) {
+        await recordAndProcessStockArrival({
+          businessId: input.businessId,
+          sourceType: "BATCH_CREATE",
+          sourceId: batch.id,
+          productId: item.productId,
+          batchId: batch.id,
+          quantityReceived: item.quantityPurchased,
+          idempotencyKey: buildStockArrivalIdempotencyKey(
+            "BATCH_CREATE",
+            batch.id,
+            item.productId
+          ),
+        });
+      }
+    }
   } catch (err) {
     console.error("Failed to trigger batch created notification/event:", err);
   }

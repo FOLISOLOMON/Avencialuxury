@@ -5,6 +5,10 @@ import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
 import { acquireInventoryLocks } from "@/lib/inventory/locking";
+import {
+  recordAndProcessStockArrival,
+  buildStockArrivalIdempotencyKey,
+} from "@/lib/services/stock-matching";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -55,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const totalCost = Math.round(qty * cost * 100) / 100;
 
     // Acquire Product ASC -> Batch ASC -> BatchItem ASC inside one atomic transaction
-    const batchItem = await prisma.$transaction(async (tx) => {
+    const { batchItem, purchaseTxnId } = await prisma.$transaction(async (tx) => {
       await acquireInventoryLocks(tx, { productIds: [productId.trim()], batchIds: [batch.id] });
 
       // Re-validate batch status inside the locked transaction to eliminate TOCTOU races
@@ -101,7 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           include: { product: true },
         });
 
-        await tx.inventoryTransaction.create({
+        const invTxn = await tx.inventoryTransaction.create({
           data: {
             businessId,
             productId: productId.trim(),
@@ -130,7 +134,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           data: { isActive: true },
         });
 
-        return updated;
+        return { batchItem: updated, purchaseTxnId: invTxn.id };
       }
 
       const created = await tx.batchItem.create({
@@ -145,7 +149,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         include: { product: true },
       });
 
-      await tx.inventoryTransaction.create({
+      const invTxn = await tx.inventoryTransaction.create({
         data: {
           businessId,
           productId: productId.trim(),
@@ -174,7 +178,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         data: { isActive: true },
       });
 
-      return created;
+      return { batchItem: created, purchaseTxnId: invTxn.id };
     });
 
     await logAudit({
@@ -185,6 +189,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       entityId: batch.id,
       details: { productId: productId.trim(), quantityPurchased: qty, unitCost: cost },
     });
+
+    try {
+      await recordAndProcessStockArrival({
+        businessId,
+        sourceType: "BATCH_ITEM_ADD",
+        sourceId: batch.id,
+        productId: productId.trim(),
+        batchId: batch.id,
+        quantityReceived: qty,
+        idempotencyKey: buildStockArrivalIdempotencyKey(
+          "BATCH_ITEM_ADD",
+          batch.id,
+          productId.trim(),
+          purchaseTxnId
+        ),
+      });
+    } catch (err) {
+      console.error("[BatchItemAdd] Non-blocking stock arrival matching failed:", err);
+    }
 
     return NextResponse.json({ success: true, data: serializePlainObject(batchItem) });
   } catch (error: any) {

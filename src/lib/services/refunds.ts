@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { Prisma, RefundMethod, ReturnCondition } from "@prisma/client";
 import { syncBatchStatus } from "./batches";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import { recomputeCustomerDerivedPreferences } from "./customer-intelligence";
 import {
   computeRefundLinesValidation,
   fromPesewas,
@@ -72,7 +73,7 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
     throw new Error("A reason is required to record a refund.");
   }
 
-  return prisma.$transaction(
+  const createdRefund = await prisma.$transaction(
     async (tx) => {
       // Fail-closed concurrency lock scoped to (businessId, saleId)
       if (typeof (tx as any).$queryRaw !== "function") {
@@ -336,4 +337,14 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
     },
     { maxWait: 10000, timeout: 20000 }
   );
+
+  if (createdRefund.customerId) {
+    try {
+      await recomputeCustomerDerivedPreferences(input.businessId, createdRefund.customerId);
+    } catch (err) {
+      console.error("Failed to recompute customer preferences after refund:", err);
+    }
+  }
+
+  return createdRefund;
 }

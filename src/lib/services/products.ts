@@ -3,6 +3,11 @@ import { Prisma } from "@prisma/client";
 import { createBatch, syncBatchStatus } from "./batches";
 import { generateProductSku } from "@/lib/utils";
 import { acquireInventoryLocks } from "@/lib/inventory/locking";
+import { normalizeStringList } from "./customer-intelligence-core";
+import {
+  recordAndProcessStockArrival,
+  buildStockArrivalIdempotencyKey,
+} from "./stock-matching";
 
 export interface CreateProductInput {
   businessId: string;
@@ -13,6 +18,11 @@ export interface CreateProductInput {
   category?: string | null;
   brand?: string | null;
   size?: string | null;
+  fragranceFamily?: string | null;
+  fragranceNotes?: string[] | null;
+  concentration?: string | null;
+  occasionTags?: string[] | null;
+  imageUrl?: string | null;
   sellingPrice: number;
   defaultCostPrice: number;
   lowStockThreshold?: number | null;
@@ -30,6 +40,11 @@ export interface UpdateProductInput {
   category?: string | null;
   brand?: string | null;
   size?: string | null;
+  fragranceFamily?: string | null;
+  fragranceNotes?: string[] | null;
+  concentration?: string | null;
+  occasionTags?: string[] | null;
+  imageUrl?: string | null;
   sellingPrice?: number | null;
   defaultCostPrice?: number | null;
   lowStockThreshold?: number | null;
@@ -58,6 +73,11 @@ export async function createProduct(input: CreateProductInput) {
       category: input.category?.trim() || null,
       brand: input.brand?.trim() || null,
       size: input.size?.trim() || null,
+      fragranceFamily: input.fragranceFamily?.trim() || null,
+      fragranceNotes: normalizeStringList(input.fragranceNotes),
+      concentration: input.concentration?.trim() || null,
+      occasionTags: normalizeStringList(input.occasionTags),
+      imageUrl: input.imageUrl?.trim() || null,
       sellingPrice: new Prisma.Decimal(input.sellingPrice),
       defaultCostPrice: new Prisma.Decimal(input.defaultCostPrice),
       lowStockThreshold: input.lowStockThreshold ?? 3,
@@ -172,6 +192,25 @@ export async function createProduct(input: CreateProductInput) {
 
         await syncBatchStatus(tx, batch.id, { allowReopen: false });
       });
+
+      try {
+        await recordAndProcessStockArrival({
+          businessId: input.businessId,
+          sourceType: "PRODUCT_INITIAL_STOCK",
+          sourceId: product.id,
+          productId: product.id,
+          batchId: batch.id,
+          quantityReceived: qty,
+          idempotencyKey: buildStockArrivalIdempotencyKey(
+            "PRODUCT_INITIAL_STOCK",
+            product.id,
+            product.id,
+            batch.id
+          ),
+        });
+      } catch (err) {
+        console.error("[ProductCreate] Non-blocking initial stock arrival matching failed:", err);
+      }
     }
   }
 
@@ -335,6 +374,11 @@ export async function updateProduct(input: UpdateProductInput) {
   if (input.category !== undefined) data.category = input.category?.trim() || null;
   if (input.brand !== undefined) data.brand = input.brand?.trim() || null;
   if (input.size !== undefined) data.size = input.size?.trim() || null;
+  if (input.fragranceFamily !== undefined) data.fragranceFamily = input.fragranceFamily?.trim() || null;
+  if (input.fragranceNotes !== undefined) data.fragranceNotes = normalizeStringList(input.fragranceNotes);
+  if (input.concentration !== undefined) data.concentration = input.concentration?.trim() || null;
+  if (input.occasionTags !== undefined) data.occasionTags = normalizeStringList(input.occasionTags);
+  if (input.imageUrl !== undefined) data.imageUrl = input.imageUrl?.trim() || null;
   if (input.sellingPrice !== undefined && input.sellingPrice !== null) {
     data.sellingPrice = new Prisma.Decimal(input.sellingPrice);
   }

@@ -29,6 +29,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { useMobileProducts, useMobileCustomers, useOnlineStatus } from "@/lib/mobile/hooks";
 import { MobileProduct, MobileCustomer } from "@/lib/mobile/types";
 import { InlineCustomerModal } from "@/components/mobile/InlineCustomerModal";
+import { QuickSalesIntelligenceSheet } from "@/components/customer-intelligence/QuickSalesIntelligenceSheet";
 import { putCachedCustomer } from "@/lib/mobile/db";
 import { syncManager } from "@/lib/mobile/sync";
 import { getSaleReceiptWhatsAppUrl } from "@/lib/mobile/whatsapp";
@@ -97,8 +98,16 @@ function MobileSellContent() {
   // Modals & UI states
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saleSuccessData, setSaleSuccessData] = useState<ConfirmedSaleReceiptData | null>(null);
+
+  const isOfflineUnsyncedCustomer = Boolean(selectedCustomer?.id?.startsWith("cust_off_"));
+  const intelligenceUnavailableReason = !isOnline
+    ? "Available when online"
+    : isOfflineUnsyncedCustomer
+    ? "Sync customer first to edit preferences"
+    : null;
 
   // If URL has preselected product (?productId=xyz)
   useEffect(() => {
@@ -728,23 +737,48 @@ function MobileSellContent() {
         </div>
 
         {selectedCustomer ? (
-          <div className="p-3 rounded-xl bg-card border border-primary/30 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-foreground">{selectedCustomer.name}</p>
-              <p className="text-[11px] text-muted-foreground">{selectedCustomer.phone || "No phone"}</p>
-              {selectedCustomer.totalDebt && selectedCustomer.totalDebt > 0 ? (
-                <p className="text-[10px] text-destructive font-semibold mt-0.5">
-                  Owes GH₵{selectedCustomer.totalDebt.toFixed(2)}
-                </p>
-              ) : null}
+          <div className="p-3 rounded-xl bg-card border border-primary/30 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-foreground truncate">{selectedCustomer.name}</p>
+                <p className="text-[11px] text-muted-foreground">{selectedCustomer.phone || "No phone"}</p>
+                {selectedCustomer.totalDebt && selectedCustomer.totalDebt > 0 ? (
+                  <p className="text-[10px] text-destructive font-semibold mt-0.5">
+                    Owes GH₵{selectedCustomer.totalDebt.toFixed(2)}
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIntelligenceOpen(false);
+                  setSelectedCustomer(null);
+                }}
+                className="text-xs text-muted-foreground hover:text-destructive px-2 py-1 rounded hover:bg-muted shrink-0"
+              >
+                Change
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedCustomer(null)}
-              className="text-xs text-muted-foreground hover:text-destructive px-2 py-1 rounded hover:bg-muted"
-            >
-              Change
-            </button>
+            <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={Boolean(intelligenceUnavailableReason)}
+                onClick={() => setIntelligenceOpen(true)}
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
+                  intelligenceUnavailableReason
+                    ? "border-border bg-muted/40 text-muted-foreground cursor-not-allowed opacity-70"
+                    : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 cursor-pointer"
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Preferences / Request</span>
+              </button>
+              {intelligenceUnavailableReason && (
+                <span className="text-[11px] text-muted-foreground">
+                  {intelligenceUnavailableReason}
+                </span>
+              )}
+            </div>
           </div>
         ) : (
           <div className="relative">
@@ -1008,9 +1042,20 @@ function MobileSellContent() {
       <InlineCustomerModal
         isOpen={customerModalOpen}
         onClose={() => setCustomerModalOpen(false)}
+        existingCustomers={customers}
         onCustomerCreated={(newCust) => {
           setSelectedCustomer(newCust);
         }}
+      />
+
+      {/* Modal: Shared Quick Customer Intelligence */}
+      <QuickSalesIntelligenceSheet
+        isOpen={intelligenceOpen && Boolean(selectedCustomer) && !intelligenceUnavailableReason}
+        onClose={() => setIntelligenceOpen(false)}
+        customerId={selectedCustomer?.id ?? null}
+        customerName={selectedCustomer?.name ?? null}
+        customerPhone={selectedCustomer?.phone ?? null}
+        userRole={userRole}
       />
     </div>
   );

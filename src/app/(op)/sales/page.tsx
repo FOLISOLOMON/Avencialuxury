@@ -51,6 +51,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { CancellationQueueCard } from "@/components/sales/CancellationQueueCard";
+import { QuickSalesIntelligenceSheet } from "@/components/customer-intelligence/QuickSalesIntelligenceSheet";
 
 const CameraScanner = dynamic(() => import("@/components/scanner/CameraScanner"), { ssr: false });
 
@@ -225,6 +226,12 @@ export default function SalesPage() {
   // Modals & Sheets
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
   const [selectedSaleDetail, setSelectedSaleDetail] = useState<Sale | null>(null);
+  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
+
+  const selectedCustomerObj = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) || null,
+    [customers, selectedCustomerId]
+  );
 
   // Record Debt Payment State
   const [debtSale, setDebtSale] = useState<Sale | null>(null);
@@ -1563,7 +1570,9 @@ export default function SalesPage() {
       {/* CHECKOUT SHEET / MODAL */}
       <Sheet
         isOpen={showCheckoutSheet}
-        onClose={() => setShowCheckoutSheet(false)}
+        onClose={() => {
+          if (!intelligenceOpen) setShowCheckoutSheet(false);
+        }}
         title="Complete Checkout"
         description="Verify order total, customer record & payment method"
       >
@@ -1612,6 +1621,26 @@ export default function SalesPage() {
               })),
             ]}
           />
+
+          {selectedCustomerId && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-muted/40 border border-border">
+              <span className="text-xs text-muted-foreground truncate">
+                Profile &amp; requests for{" "}
+                <span className="font-medium text-foreground">
+                  {selectedCustomerObj?.name || "selected customer"}
+                </span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIntelligenceOpen(true)}
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-primary" />}
+              >
+                Preferences / Request
+              </Button>
+            </div>
+          )}
 
           {/* Payment Method */}
           <Select
@@ -1789,6 +1818,15 @@ export default function SalesPage() {
         </form>
       </Sheet>
 
+      <QuickSalesIntelligenceSheet
+        isOpen={intelligenceOpen && Boolean(selectedCustomerId)}
+        onClose={() => setIntelligenceOpen(false)}
+        customerId={selectedCustomerId || null}
+        customerName={selectedCustomerObj?.name ?? null}
+        customerPhone={selectedCustomerObj?.phone ?? null}
+        userRole="OWNER"
+      />
+
       {/* RECORD DEBT PAYMENT SHEET */}
       <Sheet
         isOpen={!!debtSale}
@@ -1870,6 +1908,15 @@ export default function SalesPage() {
           </div>
         </form>
       </Sheet>
+
+      <QuickSalesIntelligenceSheet
+        isOpen={intelligenceOpen && Boolean(selectedCustomerId)}
+        onClose={() => setIntelligenceOpen(false)}
+        customerId={selectedCustomerId || null}
+        customerName={selectedCustomerObj?.name ?? null}
+        customerPhone={selectedCustomerObj?.phone ?? null}
+        userRole="OWNER"
+      />
 
       {/* EDIT PAYMENT DUE DATE SHEET */}
       <Sheet
@@ -1976,6 +2023,15 @@ export default function SalesPage() {
           </div>
         </form>
       </Sheet>
+
+      <QuickSalesIntelligenceSheet
+        isOpen={intelligenceOpen && Boolean(selectedCustomerId)}
+        onClose={() => setIntelligenceOpen(false)}
+        customerId={selectedCustomerId || null}
+        customerName={selectedCustomerObj?.name ?? null}
+        customerPhone={selectedCustomerObj?.phone ?? null}
+        userRole="OWNER"
+      />
 
       {/* SALE DETAIL SHEET */}
       <Sheet

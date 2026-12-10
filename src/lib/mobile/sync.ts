@@ -14,6 +14,7 @@ import {
   getMeta,
 } from "./db";
 import { SyncStatus, MobileProduct, MobileCustomer } from "./types";
+import { reconcilePendingCustomers } from "./sync-customer-reconcile";
 
 type SyncListener = (status: {
   state: SyncStatus;
@@ -123,48 +124,19 @@ class MobileSyncManager {
       const isAutoTrigger =
         triggerSource === "Periodic sync" || triggerSource === "Connection restored";
 
-      // 1. Process Pending Customers first
-      const pendingCustomers = await getPendingCustomers();
-      const customerIdMapping: Record<string, string> = {};
-
-      for (const pendingCust of pendingCustomers) {
-        if (
-          isAutoTrigger &&
-          pendingCust.status === "failed" &&
-          (pendingCust.retryCount || 0) >= MAX_AUTO_RETRIES
-        ) {
-          continue;
-        }
-
-        try {
-          const res = await fetch("/api/customers", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: pendingCust.name,
-              phone: pendingCust.phone || undefined,
-              email: pendingCust.email || undefined,
-              notes: pendingCust.notes || undefined,
-            }),
-          });
-
-          const json = await res.json();
-          if (json.success && json.data) {
-            customerIdMapping[pendingCust.offlineId] = json.data.id;
-            await removePendingCustomer(pendingCust.offlineId);
-            await putCachedCustomer({
-              id: json.data.id,
-              name: json.data.name,
-              phone: json.data.phone,
-              email: json.data.email,
-              notes: json.data.notes,
-              totalDebt: 0,
-            });
-          }
-        } catch (custErr) {
-          console.warn("Failed to sync customer:", pendingCust.name, custErr);
-        }
-      }
+      // 1. Process Pending Customers first (and reconcile offline IDs onto queued sales/payments)
+      const customerIdMapping = await reconcilePendingCustomers({
+        fetchFn: (url, init) => fetch(url, init),
+        getPendingCustomers,
+        removePendingCustomer,
+        getPendingSales,
+        updatePendingSale,
+        getPendingDebtPayments,
+        updatePendingDebtPayment,
+        putCachedCustomer,
+        isAutoTrigger,
+        maxAutoRetries: MAX_AUTO_RETRIES,
+      });
 
       // 2. Process Pending Sales
       const pendingSales = await getPendingSales();
