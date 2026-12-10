@@ -7,6 +7,8 @@ const PUBLIC_PATHS = [
   "/login",
   "/setup",
   "/forgot-password",
+  "/connect",
+  "/connect/vcard",
   "/manifest.json",
   "/manifest-mobile.json",
   "/favicon.ico",

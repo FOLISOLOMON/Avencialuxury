@@ -11,6 +11,7 @@ const PUBLIC_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/invite",
+  "/connect",
 ];
 
 export function SessionMonitor() {

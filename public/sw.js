@@ -67,6 +67,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Bypass service worker for public digital contact page and vCard download
+  if (url.pathname === "/connect" || url.pathname.startsWith("/connect/")) {
+    return;
+  }
+
   // API calls: Network first with safe offline JSON response
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(
