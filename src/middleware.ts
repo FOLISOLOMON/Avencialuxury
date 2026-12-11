@@ -57,7 +57,11 @@ export async function middleware(request: NextRequest) {
             returnUrl !== "/login" &&
             !returnUrl.startsWith("/login?")
           ) {
-            if (payload.role !== "WORKER" || returnUrl.startsWith("/mobile")) {
+            if (
+              payload.role !== "WORKER" ||
+              returnUrl.startsWith("/mobile") ||
+              returnUrl === "/quick-price"
+            ) {
               destination = returnUrl;
             }
           }
@@ -109,10 +113,15 @@ export async function middleware(request: NextRequest) {
   }
 
   // 6. Role-based routing restrictions
-  // Workers are restricted to the mobile application only
+  // Workers are restricted to the mobile application and /quick-price lookup only
   if (payload.role === "WORKER") {
     // If worker tries to access root desktop dashboard or (op) routes
-    if (!pathname.startsWith("/mobile") && !pathname.startsWith("/api/")) {
+    if (
+      !pathname.startsWith("/mobile") &&
+      !pathname.startsWith("/api/") &&
+      pathname !== "/quick-price" &&
+      !pathname.startsWith("/quick-price/")
+    ) {
       return NextResponse.redirect(new URL("/mobile", request.url));
     }
   }

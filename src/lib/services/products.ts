@@ -420,3 +420,128 @@ export async function deleteProduct(id: string, businessId: string) {
     data: { isActive: false },
   });
 }
+
+export interface QuickPriceCatalogMeta {
+  businessId: string;
+  currency: string;
+  catalogVersion: number;
+  activeCount: number;
+  syncedAt: string;
+}
+
+export interface QuickPriceProductRecord {
+  id: string;
+  businessId: string;
+  name: string;
+  brand: string | null;
+  size: string | null;
+  concentration: string | null;
+  category: string | null;
+  sku: string | null;
+  barcode: string | null;
+  imageUrl: string | null;
+  sellingPrice: number;
+  remainingStock: number;
+  lowStockThreshold: number;
+  isLowStock: boolean;
+  isActive: boolean;
+  updatedAt: Date;
+}
+
+/**
+ * Computes lightweight version metadata for conditional Quick Price synchronization.
+ */
+export async function getQuickPriceCatalogMeta(businessId: string): Promise<QuickPriceCatalogMeta> {
+  await ensureDefaultBusiness(businessId);
+
+  const [business, lastProduct, activeCount, lastBatch, lastBatchItem, lastInvTxn] = await Promise.all([
+    prisma.business.findUnique({
+      where: { id: businessId },
+      select: {
+        currency: true,
+        updatedAt: true,
+        settings: {
+          select: {
+            currency: true,
+            updatedAt: true,
+          },
+        },
+      },
+    }),
+    prisma.product.findFirst({
+      where: { businessId },
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    }),
+    prisma.product.count({
+      where: { businessId, isActive: true },
+    }),
+    prisma.batch.findFirst({
+      where: { businessId },
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    }),
+    prisma.batchItem.findFirst({
+      where: { batch: { businessId } },
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    }),
+    prisma.inventoryTransaction.findFirst({
+      where: { businessId },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  const timestamps = [
+    business?.updatedAt,
+    business?.settings?.updatedAt,
+    lastProduct?.updatedAt,
+    lastBatch?.updatedAt,
+    lastBatchItem?.updatedAt,
+    lastInvTxn?.createdAt,
+  ]
+    .filter((d): d is Date => d instanceof Date)
+    .map((d) => d.getTime());
+
+  const catalogVersion = timestamps.length > 0 ? Math.max(...timestamps) : 0;
+  const currency = business?.settings?.currency || business?.currency || "GHS";
+
+  return {
+    businessId,
+    currency,
+    catalogVersion,
+    activeCount,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Returns strictly minimized active product records for Quick Price Lookup.
+ * Deliberately excludes wholesale cost prices, inventory valuation, and cost history.
+ */
+export async function getQuickPriceProducts(
+  businessId: string,
+  search?: string
+): Promise<QuickPriceProductRecord[]> {
+  const products = await getProducts(businessId, search, false);
+
+  return products.map((p) => ({
+    id: p.id,
+    businessId: p.businessId,
+    name: p.name,
+    brand: p.brand ?? null,
+    size: p.size ?? null,
+    concentration: p.concentration ?? null,
+    category: p.category ?? null,
+    sku: p.sku ?? null,
+    barcode: p.barcode ?? null,
+    imageUrl: p.imageUrl ?? null,
+    sellingPrice: p.sellingPriceNum,
+    remainingStock: p.remainingStock,
+    lowStockThreshold: p.lowStockThreshold,
+    isLowStock: p.isLowStock,
+    isActive: p.isActive,
+    updatedAt: p.updatedAt,
+  }));
+}

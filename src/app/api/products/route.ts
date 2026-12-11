@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { createProduct, getProducts } from "@/lib/services/products";
+import {
+  createProduct,
+  getProducts,
+  getQuickPriceCatalogMeta,
+  getQuickPriceProducts,
+} from "@/lib/services/products";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
@@ -10,7 +15,65 @@ export async function GET(request: Request) {
     if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(request.url);
+    const mode = searchParams.get("mode");
     const search = searchParams.get("search") || undefined;
+
+    if (mode === "quick-price") {
+      const sinceVersionParam = searchParams.get("sinceVersion");
+      const sinceCountParam = searchParams.get("sinceCount");
+      const sinceVersion =
+        sinceVersionParam !== null && /^\d+$/.test(sinceVersionParam)
+          ? Number(sinceVersionParam)
+          : null;
+      const sinceCount =
+        sinceCountParam !== null && /^\d+$/.test(sinceCountParam)
+          ? Number(sinceCountParam)
+          : null;
+
+      const meta = await getQuickPriceCatalogMeta(auth!.businessId);
+
+      if (
+        !search &&
+        sinceVersion !== null &&
+        sinceCount !== null &&
+        sinceVersion === meta.catalogVersion &&
+        sinceCount === meta.activeCount
+      ) {
+        return NextResponse.json(
+          {
+            success: true,
+            notModified: true,
+            meta,
+          },
+          {
+            headers: {
+              "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+          }
+        );
+      }
+
+      const items = await getQuickPriceProducts(auth!.businessId, search);
+      const data = items.map((item) => ({
+        ...item,
+        currency: meta.currency,
+      }));
+
+      return NextResponse.json(
+        {
+          success: true,
+          notModified: false,
+          data: serializePlainObject(data),
+          meta,
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+          },
+        }
+      );
+    }
+
     const includeArchived = searchParams.get("includeArchived") === "true" && auth!.user.role === "OWNER";
     const products = await getProducts(auth!.businessId, search, includeArchived);
 
@@ -39,6 +102,7 @@ export async function GET(request: Request) {
         lowStockAlert: p.lowStockThreshold,
         isLowStock: p.isLowStock ?? (Number(p.remainingStock || 0) <= Number(p.lowStockThreshold || 5)),
         isActive: p.isActive,
+        updatedAt: p.updatedAt,
         // defaultCostPrice redacted
       }));
       return NextResponse.json({ success: true, data: serializePlainObject(sanitized) });

@@ -4,10 +4,11 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, Search } from "lucide-react";
+import { ArrowLeft, Search, Tag } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { ProfileDropdown } from "./ProfileDropdown";
 import { useOptionalSettings } from "@/components/settings/SettingsContext";
+import { useQuickPrice } from "@/components/quick-price/QuickPriceProvider";
 
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Dashboard", subtitle: "Operations & financial summary" },
@@ -31,6 +32,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 };
 
 const QUICK_ROUTES = [
+  { label: "Quick Price", href: "/quick-price" },
   { label: "Dashboard", href: "/" },
   { label: "Sales & POS", href: "/sales" },
   { label: "Products", href: "/products" },
@@ -52,6 +54,7 @@ export function AppHeader() {
   const pathname = usePathname();
   const router = useRouter();
   const settings = useOptionalSettings();
+  const { open: openQuickPrice } = useQuickPrice();
   const isSettingsMode = pathname === "/settings" || pathname.startsWith("/settings/");
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
   const [quickQuery, setQuickQuery] = React.useState("");
@@ -161,9 +164,23 @@ export function AppHeader() {
           </div>
         </div>
 
-        {/* Center/Right: Pill Quick Search + Actions */}
+        {/* Center/Right: Pill Quick Search + Quick Price + Actions */}
         <div className="flex items-center gap-2.5 flex-shrink-0">
-          <div className="relative hidden lg:block w-64">
+          <button
+            type="button"
+            onClick={openQuickPrice}
+            className="inline-flex items-center gap-2 h-9 px-3 rounded-full bg-secondary/90 hover:bg-secondary border border-border text-xs font-semibold text-foreground transition-colors active:scale-95 cursor-pointer"
+            title="Quick Price Lookup (Ctrl + K)"
+            aria-label="Open Quick Price Lookup"
+          >
+            <Tag className="w-3.5 h-3.5 text-foreground" />
+            <span className="hidden sm:inline">Quick Price</span>
+            <kbd className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded bg-card border border-border text-[10px] font-mono text-muted-foreground leading-none">
+              Ctrl+K
+            </kbd>
+          </button>
+
+          <div className="relative hidden lg:block w-56">
             <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"

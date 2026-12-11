@@ -13,6 +13,7 @@ import {
   Package,
   Clock,
   Wallet,
+  Tag,
 } from "lucide-react";
 import { useMobileProducts, useSyncStatus } from "@/lib/mobile/hooks";
 import { MobileSaleSummary } from "@/lib/mobile/types";
@@ -179,6 +180,13 @@ export default function MobileHomePage() {
         >
           <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
           <span>New Sale</span>
+        </Link>
+        <Link
+          href="/quick-price"
+          className="h-9 px-3.5 rounded-full bg-card border border-border text-foreground hover:bg-secondary text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95 transition-all"
+        >
+          <Tag className="w-3.5 h-3.5 text-foreground" />
+          <span>Quick Price</span>
         </Link>
         <Link
           href="/mobile/sales"

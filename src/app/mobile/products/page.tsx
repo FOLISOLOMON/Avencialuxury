@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { Search, X, Package, Plus, AlertTriangle, CheckCircle2, ShoppingBag, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/Input";
@@ -15,6 +15,16 @@ export default function MobileProductsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<StockFilter>("all");
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const paramSearch = params.get("search");
+    const paramProductId = params.get("productId");
+    if (paramSearch) setSearch(paramSearch);
+    if (paramProductId) setHighlightedProductId(paramProductId);
+  }, []);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -164,7 +174,11 @@ export default function MobileProductsPage() {
             return (
               <div
                 key={p.id}
-                className="p-3.5 rounded-2xl bg-card border border-border shadow-xs flex items-center justify-between gap-3"
+                className={`p-3.5 rounded-2xl bg-card border shadow-xs flex items-center justify-between gap-3 ${
+                  highlightedProductId === p.id
+                    ? "border-primary ring-2 ring-primary/30"
+                    : "border-border"
+                }`}
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">

@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { User, Settings, Lock, ChevronDown, Sun, Moon, Monitor, LogOut, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { clearQuickPriceCache } from "@/lib/quick-price/cache";
 
 export function ProfileDropdown() {
   const router = useRouter();
@@ -27,6 +28,9 @@ export function ProfileDropdown() {
   }, []);
 
   const handleLogout = async () => {
+    try {
+      await clearQuickPriceCache();
+    } catch (e) {}
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch (e) {}

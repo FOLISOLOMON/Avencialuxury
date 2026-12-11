@@ -23,6 +23,8 @@ import { useSyncStatus, usePendingQueue } from "@/lib/mobile/hooks";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { NotificationSettingsCard } from "@/components/notifications/NotificationSettingsCard";
 import { PwaSettingsCard } from "@/components/mobile/PwaSettingsCard";
+import { clearAllOfflineData } from "@/lib/mobile/db";
+import { clearQuickPriceCache } from "@/lib/quick-price/cache";
 
 export default function MobileMorePage() {
   const router = useRouter();
@@ -51,6 +53,9 @@ export default function MobileMorePage() {
   };
 
   const handleLogout = async () => {
+    try {
+      await Promise.all([clearAllOfflineData(), clearQuickPriceCache()]);
+    } catch (e) {}
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch (e) {}

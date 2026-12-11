@@ -33,5 +33,13 @@
       "sizes": "192x192",
       "type": "image/png"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Quick Price Lookup",
+      "short_name": "Quick Price",
+      "description": "Instantly check perfume selling prices offline or online",
+      "url": "/quick-price"
+    }
   ]
 }

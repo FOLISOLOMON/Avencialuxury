@@ -1,5 +1,6 @@
-const CACHE_NAME = "avencia-mobile-v6";
+const CACHE_NAME = "avencia-mobile-v7";
 const SHELL_ASSETS = [
+  "/quick-price",
   "/mobile",
   "/mobile/sell",
   "/mobile/products",
@@ -73,12 +74,16 @@ self.addEventListener("fetch", (event) => {
   }
 
   // API calls: Network first with safe offline JSON response
+  // Quick Price & product catalog endpoints rely on versioned IndexedDB rather than stale SW CacheStorage
   if (url.pathname.startsWith("/api/")) {
+    const bypassSwApiCache = url.pathname.startsWith("/api/products");
     event.respondWith(
       fetch(event.request)
         .catch(async () => {
-          const cached = await caches.match(event.request);
-          if (cached) return cached;
+          if (!bypassSwApiCache) {
+            const cached = await caches.match(event.request);
+            if (cached) return cached;
+          }
           return new Response(
             JSON.stringify({ success: false, error: "Network request failed. Offline mode.", offline: true }),
             {
@@ -112,8 +117,12 @@ self.addEventListener("fetch", (event) => {
           return cachedResponse;
         }
 
-        // Navigation fallback to /mobile
+        // Navigation fallback to /quick-price or /mobile
         if (event.request.mode === "navigate") {
+          if (url.pathname === "/quick-price" || url.pathname.startsWith("/quick-price/")) {
+            const qpFallback = await caches.match("/quick-price");
+            if (qpFallback) return qpFallback;
+          }
           const fallback = await caches.match("/mobile");
           if (fallback) return fallback;
         }

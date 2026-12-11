@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { formatCurrency, generateProductSku } from "@/lib/utils";
 import { normalizeBarcode } from "@/lib/barcode/decoder";
@@ -151,9 +151,34 @@ export default function ProductsPage() {
     }
   };
 
+  const deepLinkProductIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const paramSearch = params.get("search");
+    const paramProductId = params.get("productId");
+    if (paramProductId) {
+      deepLinkProductIdRef.current = paramProductId;
+      setStockStatusFilter("ALL");
+    }
+    if (paramSearch) {
+      setSearch(paramSearch);
+    }
+  }, []);
+
   useEffect(() => {
     fetchProducts();
   }, [search]);
+
+  useEffect(() => {
+    if (loading || !deepLinkProductIdRef.current) return;
+    const match = products.find((p) => p.id === deepLinkProductIdRef.current);
+    if (match) {
+      deepLinkProductIdRef.current = null;
+      openEditModal(match);
+    }
+  }, [products, loading]);
 
   // Global Add Product Header Trigger
   useEffect(() => {

@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { ShieldAlert, LogOut, Loader2 } from "lucide-react";
 import { clearAllOfflineData } from "@/lib/mobile/db";
+import { clearQuickPriceCache } from "@/lib/quick-price/cache";
 
 const PUBLIC_PREFIXES = [
   "/login",
@@ -63,7 +64,10 @@ export function SessionMonitor() {
 
     // 1. Purge all offline IndexedDB caches immediately
     try {
-      await clearAllOfflineData();
+      await Promise.all([
+        clearAllOfflineData(),
+        clearQuickPriceCache(),
+      ]);
     } catch (e) {
       console.warn("Could not clear offline cache during ejection:", e);
     }

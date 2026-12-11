@@ -18,6 +18,7 @@ import {
   Lock,
   ChevronRight,
   HeartHandshake,
+  Tag,
 } from "lucide-react";
 
 export interface MoreSheetProps {
@@ -29,6 +30,7 @@ const MORE_LINKS = [
   {
     category: "Operations & Logistics",
     items: [
+      { name: "Quick Price", href: "/quick-price", icon: Tag, desc: "Instant perfume price lookup (offline-ready)" },
       { name: "Batches & Supply", href: "/batches", icon: Layers, desc: "Purchase shipments & batch profits" },
       { name: "Inventory Ledger", href: "/inventory", icon: Boxes, desc: "Stock transactions & adjustments" },
       { name: "Suppliers", href: "/suppliers", icon: Truck, desc: "Wholesale vendors & contacts" },

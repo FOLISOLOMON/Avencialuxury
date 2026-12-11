@@ -23,6 +23,7 @@ import {
   Scale,
   BookOpen,
   HeartHandshake,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -52,6 +53,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { name: "Sales & POS", href: "/sales", icon: ShoppingBag },
       { name: "Products", href: "/products", icon: Package },
+      { name: "Quick Price", href: "/quick-price", icon: Tag, badge: "Ctrl+K" },
       { name: "Batches", href: "/batches", icon: Layers },
       { name: "Inbound Shipments", href: "/shipments", icon: Ship },
       { name: "Inventory Ledger", href: "/inventory", icon: Boxes },

@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Menu, Laptop, Search, Sun, Moon } from "lucide-react";
+import { Menu, Laptop, Search, Sun, Moon, Tag } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { useQuickPrice } from "@/components/quick-price/QuickPriceProvider";
 
 interface MobileHeaderProps {
   title?: string;
@@ -14,6 +15,7 @@ interface MobileHeaderProps {
 export function MobileHeader({ subtitle }: MobileHeaderProps) {
   const [isOwner, setIsOwner] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
+  const { open: openQuickPrice } = useQuickPrice();
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -62,6 +64,16 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
 
         {/* Reference Image 1 Clean Circular Icon Controls */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={openQuickPrice}
+            className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:opacity-90 active:scale-95 transition-all"
+            aria-label="Quick Price Lookup"
+            title="Quick Price Lookup"
+          >
+            <Tag className="w-4 h-4" />
+          </button>
+
           <Link
             href="/mobile/products"
             className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"

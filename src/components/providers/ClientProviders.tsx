@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { SessionMonitor } from "./SessionMonitor";
 import { LiveSyncProvider } from "./LiveSyncProvider";
+import { QuickPriceProvider } from "@/components/quick-price/QuickPriceProvider";
 
 export function ClientProviders({ children }: { children: React.ReactNode }) {
   return (
@@ -12,7 +13,7 @@ export function ClientProviders({ children }: { children: React.ReactNode }) {
       <ToastProvider>
         <SessionMonitor />
         <LiveSyncProvider />
-        {children}
+        <QuickPriceProvider>{children}</QuickPriceProvider>
       </ToastProvider>
     </ThemeProvider>
   );
