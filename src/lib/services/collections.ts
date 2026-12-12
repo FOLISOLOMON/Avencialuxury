@@ -2,6 +2,7 @@ import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { getBusinessDayBounds } from "@/lib/utils";
 import { logAudit } from "./audit";
 import {
+  UNASSIGNED_BATCH_KEY,
   extractCollectionItems,
   calculateDepositAllocations,
   buildCollectionsReport,
@@ -9,6 +10,7 @@ import {
   CollectionsReportResult,
   RawSaleRecord,
   RawDebtPaymentRecord,
+  RawBatchRecord,
   ExistingAllocationRecord,
   BankDepositRecord,
 } from "@/lib/calculations/collections";
@@ -19,16 +21,261 @@ export interface GetCollectionsFilter {
   quickRange?: string;
   startDate?: Date | string;
   endDate?: Date | string;
+  batchId?: string;
 }
 
 export interface RecordBankDepositInput {
   businessId: string;
   userId?: string | null;
+  batchId?: string | null;
   amount: number;
   depositDate?: Date | string | null;
   reference?: string | null;
   notes?: string | null;
   idempotencyKey?: string | null;
+}
+
+async function fetchCollectionsDataset(
+  db: Prisma.TransactionClient | typeof prisma,
+  businessId: string
+) {
+  const [sales, debtPayments, batches] = await Promise.all([
+    db.sale.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        saleDate: true,
+        totalAmount: true,
+        discount: true,
+        amountPaid: true,
+        balanceDue: true,
+        paymentMethod: true,
+        status: true,
+        customer: {
+          select: { id: true, name: true },
+        },
+        saleItems: {
+          select: {
+            id: true,
+            batchId: true,
+            quantity: true,
+            revenue: true,
+            batch: {
+              select: { reference: true },
+            },
+          },
+        },
+        salePayments: {
+          where: { isVoided: false },
+          select: {
+            id: true,
+            amount: true,
+            paymentMethod: true,
+            paymentDate: true,
+            paymentRef: true,
+            debtPaymentId: true,
+            notes: true,
+            isVoided: true,
+          },
+        },
+        refunds: {
+          select: {
+            id: true,
+            refundDate: true,
+            cashRefunded: true,
+            items: {
+              select: {
+                saleItemId: true,
+                batchId: true,
+                refundAmount: true,
+              },
+            },
+          },
+        },
+        debtPayments: {
+          select: {
+            id: true,
+            amount: true,
+            paymentDate: true,
+            paymentMethod: true,
+            allocationBreakdown: true,
+            saleId: true,
+          },
+        },
+      },
+      orderBy: { saleDate: "asc" },
+    }),
+    db.debtPayment.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        amount: true,
+        paymentDate: true,
+        paymentMethod: true,
+        saleId: true,
+        allocationBreakdown: true,
+        notes: true,
+        customer: {
+          select: { id: true, name: true },
+        },
+        sale: {
+          select: { id: true, status: true },
+        },
+      },
+      orderBy: { paymentDate: "asc" },
+    }),
+    db.batch.findMany({
+      where: { businessId },
+      select: {
+        id: true,
+        reference: true,
+        status: true,
+        purchaseDate: true,
+        totalInvestment: true,
+        notes: true,
+      },
+      orderBy: { purchaseDate: "desc" },
+    }),
+  ]);
+
+  const rawSales: RawSaleRecord[] = sales.map((s) => ({
+    id: s.id,
+    saleDate: s.saleDate,
+    totalAmount: s.totalAmount.toNumber(),
+    discount: s.discount.toNumber(),
+    amountPaid: s.amountPaid.toNumber(),
+    balanceDue: s.balanceDue.toNumber(),
+    paymentMethod: s.paymentMethod,
+    status: s.status,
+    customer: s.customer,
+    saleItems: s.saleItems.map((si) => ({
+      id: si.id,
+      batchId: si.batchId,
+      batchReference: si.batch?.reference || null,
+      quantity: si.quantity,
+      revenue: si.revenue.toNumber(),
+    })),
+    salePayments: s.salePayments.map((sp) => ({
+      id: sp.id,
+      amount: sp.amount.toNumber(),
+      paymentMethod: sp.paymentMethod,
+      paymentDate: sp.paymentDate,
+      paymentRef: sp.paymentRef,
+      debtPaymentId: sp.debtPaymentId,
+      notes: sp.notes,
+      isVoided: sp.isVoided,
+    })),
+    refunds: s.refunds.map((r) => ({
+      id: r.id,
+      refundDate: r.refundDate,
+      cashRefunded: r.cashRefunded.toNumber(),
+      items: (r.items || []).map((ri) => ({
+        saleItemId: ri.saleItemId,
+        batchId: ri.batchId,
+        refundAmount: ri.refundAmount.toNumber(),
+      })),
+    })),
+    debtPayments: s.debtPayments.map((dp) => ({
+      id: dp.id,
+      amount: dp.amount.toNumber(),
+      paymentDate: dp.paymentDate,
+      paymentMethod: dp.paymentMethod,
+      allocationBreakdown: dp.allocationBreakdown,
+      saleId: dp.saleId,
+    })),
+  }));
+
+  const rawDebtPayments: RawDebtPaymentRecord[] = debtPayments.map((dp) => ({
+    id: dp.id,
+    amount: dp.amount.toNumber(),
+    paymentDate: dp.paymentDate,
+    paymentMethod: dp.paymentMethod,
+    saleId: dp.saleId,
+    notes: dp.notes,
+    customer: dp.customer,
+    sale: dp.sale,
+    allocationBreakdown: Array.isArray(dp.allocationBreakdown)
+      ? (dp.allocationBreakdown as any)
+      : null,
+  }));
+
+  const rawBatches: RawBatchRecord[] = batches.map((b) => ({
+    id: b.id,
+    reference: b.reference,
+    status: b.status,
+    purchaseDate: b.purchaseDate,
+    totalInvestment: b.totalInvestment.toNumber(),
+    notes: b.notes,
+  }));
+
+  let existingAllocations: ExistingAllocationRecord[] = [];
+  let existingDeposits: BankDepositRecord[] = [];
+
+  try {
+    const [allocations, deposits] = await Promise.all([
+      (db as any).depositAllocation.findMany({
+        where: { businessId },
+        select: {
+          id: true,
+          depositId: true,
+          batchId: true,
+          amount: true,
+          collectionType: true,
+          collectionId: true,
+          collectionDate: true,
+        },
+      }),
+      (db as any).bankDeposit.findMany({
+        where: { businessId },
+        include: {
+          batch: {
+            select: { id: true, reference: true },
+          },
+          createdBy: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+        orderBy: { depositDate: "desc" },
+      }),
+    ]);
+
+    existingAllocations = allocations.map((a: any) => ({
+      id: a.id,
+      depositId: a.depositId,
+      batchId: a.batchId || null,
+      amount: a.amount.toNumber(),
+      collectionType: a.collectionType,
+      collectionId: a.collectionId,
+      collectionDate: a.collectionDate,
+    }));
+
+    existingDeposits = deposits.map((d: any) => ({
+      id: d.id,
+      batchId: d.batchId || null,
+      batchReference: d.batch?.reference || null,
+      amount: d.amount.toNumber(),
+      depositDate: d.depositDate,
+      reference: d.reference,
+      notes: d.notes,
+      createdById: d.createdById,
+      createdByName: d.createdBy?.name || null,
+      createdAt: d.createdAt,
+    }));
+  } catch (err: any) {
+    console.warn(
+      "[Collections] BankDeposit/DepositAllocation tables not reachable or unmigrated:",
+      err?.message || err
+    );
+  }
+
+  return {
+    sales,
+    rawSales,
+    rawDebtPayments,
+    rawBatches,
+    existingAllocations,
+    existingDeposits,
+  };
 }
 
 /**
@@ -46,184 +293,15 @@ export async function getWeeklyCollectionsReport(
     filter?.endDate
   );
 
-  // 1. Fetch all sales for this business
-  const sales = await prisma.sale.findMany({
-    where: {
-      businessId,
-    },
-    select: {
-      id: true,
-      saleDate: true,
-      totalAmount: true,
-      amountPaid: true,
-      balanceDue: true,
-      paymentMethod: true,
-      status: true,
-      customer: {
-        select: { id: true, name: true },
-      },
-      salePayments: {
-        where: { isVoided: false },
-        select: {
-          id: true,
-          amount: true,
-          paymentMethod: true,
-          paymentDate: true,
-          paymentRef: true,
-          debtPaymentId: true,
-          notes: true,
-          isVoided: true,
-        },
-      },
-      refunds: {
-        select: {
-          id: true,
-          refundDate: true,
-          cashRefunded: true,
-        },
-      },
-      debtPayments: {
-        select: {
-          id: true,
-          amount: true,
-          paymentDate: true,
-          paymentMethod: true,
-          allocationBreakdown: true,
-          saleId: true,
-        },
-      },
-    },
-    orderBy: { saleDate: "asc" },
-  });
+  const {
+    sales,
+    rawSales,
+    rawDebtPayments,
+    rawBatches,
+    existingAllocations,
+    existingDeposits,
+  } = await fetchCollectionsDataset(prisma, businessId);
 
-  // Convert Prisma Decimals to Numbers for pure calculations
-  const rawSales: RawSaleRecord[] = sales.map((s) => ({
-    id: s.id,
-    saleDate: s.saleDate,
-    totalAmount: s.totalAmount.toNumber(),
-    amountPaid: s.amountPaid.toNumber(),
-    balanceDue: s.balanceDue.toNumber(),
-    paymentMethod: s.paymentMethod,
-    status: s.status,
-    customer: s.customer,
-    salePayments: s.salePayments.map((sp) => ({
-      id: sp.id,
-      amount: sp.amount.toNumber(),
-      paymentMethod: sp.paymentMethod,
-      paymentDate: sp.paymentDate,
-      paymentRef: sp.paymentRef,
-      debtPaymentId: sp.debtPaymentId,
-      notes: sp.notes,
-      isVoided: sp.isVoided,
-    })),
-    refunds: s.refunds.map((r) => ({
-      id: r.id,
-      refundDate: r.refundDate,
-      cashRefunded: r.cashRefunded.toNumber(),
-    })),
-    debtPayments: s.debtPayments.map((dp) => ({
-      id: dp.id,
-      amount: dp.amount.toNumber(),
-      paymentDate: dp.paymentDate,
-      paymentMethod: dp.paymentMethod,
-      allocationBreakdown: dp.allocationBreakdown,
-      saleId: dp.saleId,
-    })),
-  }));
-
-  // 2. Fetch all debt payments for this business
-  const debtPayments = await prisma.debtPayment.findMany({
-    where: {
-      businessId,
-    },
-    select: {
-      id: true,
-      amount: true,
-      paymentDate: true,
-      paymentMethod: true,
-      saleId: true,
-      allocationBreakdown: true,
-      notes: true,
-      customer: {
-        select: { id: true, name: true },
-      },
-      sale: {
-        select: { id: true, status: true },
-      },
-    },
-    orderBy: { paymentDate: "asc" },
-  });
-
-  const rawDebtPayments: RawDebtPaymentRecord[] = debtPayments.map((dp) => ({
-    id: dp.id,
-    amount: dp.amount.toNumber(),
-    paymentDate: dp.paymentDate,
-    paymentMethod: dp.paymentMethod,
-    saleId: dp.saleId,
-    notes: dp.notes,
-    customer: dp.customer,
-    sale: dp.sale,
-    allocationBreakdown: Array.isArray(dp.allocationBreakdown)
-      ? (dp.allocationBreakdown as any)
-      : null,
-  }));
-
-  // 3. Fetch existing Bank Deposits and Allocations (with fallback if tables do not exist yet)
-  let existingAllocations: ExistingAllocationRecord[] = [];
-  let existingDeposits: BankDepositRecord[] = [];
-
-  try {
-    const allocations = await (prisma as any).depositAllocation.findMany({
-      where: { businessId },
-      select: {
-        id: true,
-        depositId: true,
-        amount: true,
-        collectionType: true,
-        collectionId: true,
-        collectionDate: true,
-      },
-    });
-
-    existingAllocations = allocations.map((a: any) => ({
-      id: a.id,
-      depositId: a.depositId,
-      amount: a.amount.toNumber(),
-      collectionType: a.collectionType,
-      collectionId: a.collectionId,
-      collectionDate: a.collectionDate,
-    }));
-
-    const deposits = await (prisma as any).bankDeposit.findMany({
-      where: { businessId },
-      include: {
-        createdBy: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-      orderBy: { depositDate: "desc" },
-    });
-
-    existingDeposits = deposits.map((d: any) => ({
-      id: d.id,
-      amount: d.amount.toNumber(),
-      depositDate: d.depositDate,
-      reference: d.reference,
-      notes: d.notes,
-      createdById: d.createdById,
-      createdByName: d.createdBy?.name || null,
-      createdAt: d.createdAt,
-    }));
-  } catch (err: any) {
-    // If the BankDeposit/DepositAllocation table has not been migrated on the physical database yet,
-    // gracefully proceed with 0 deposits instead of crashing.
-    console.warn(
-      "[Collections] BankDeposit/DepositAllocation tables not reachable or unmigrated:",
-      err?.message || err
-    );
-  }
-
-  // 4. Extract chronological, deduplicated collection items + cash refund outflows + legacy upfront tracking
   const collectionItems = extractCollectionItems(rawSales, rawDebtPayments);
   const refundOutflows = sales.flatMap((s) =>
     (s.refunds || [])
@@ -233,6 +311,7 @@ export async function getWeeklyCollectionsReport(
         amount: r.cashRefunded.toNumber(),
       }))
   );
+
   const engineCollectionsCheck = computeFinancialSummary({
     sales: sales
       .filter((s) => s.status !== "VOIDED")
@@ -248,11 +327,13 @@ export async function getWeeklyCollectionsReport(
       })),
   });
 
-  // 5. Build report
   return buildCollectionsReport({
     collectionItems,
     allocations: existingAllocations,
     deposits: existingDeposits,
+    batches: rawBatches,
+    sales: rawSales,
+    filterBatchId: filter?.batchId || null,
     refundOutflows,
     legacyUpfrontReceipts: engineCollectionsCheck.legacyUnrecordedUpfront,
     startDate,
@@ -263,14 +344,7 @@ export async function getWeeklyCollectionsReport(
 
 /**
  * Records a new bank deposit and atomically allocates it to the oldest outstanding collections.
- * 
- * Guarantees:
- * 1. Rejects zero, negative, or invalid amounts.
- * 2. Idempotency protection against duplicate requests / retries.
- * 3. Enforces that deposit amount cannot exceed total unallocated collections.
- * 4. Oldest-outstanding-first FIFO allocation.
- * 5. Concurrent deposit safety within an interactive database transaction.
- * 6. Audit logging.
+ * When `input.batchId` is provided, restricts allocation strictly to that batch's unallocated collections.
  */
 export async function recordBankDeposit(input: RecordBankDepositInput) {
   await ensureDefaultBusiness(input.businessId);
@@ -280,12 +354,16 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
     throw new Error("Deposit amount must be greater than zero.");
   }
 
+  const cleanBatchId =
+    typeof input.batchId === "string" && input.batchId.trim() ? input.batchId.trim() : null;
+
   // 1. Idempotency Check: if idempotencyKey was already processed, return existing deposit safely
   if (input.idempotencyKey) {
     try {
       const existing = await (prisma as any).bankDeposit.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
         include: {
+          batch: { select: { id: true, reference: true } },
           createdBy: { select: { id: true, name: true, email: true } },
           allocations: true,
         },
@@ -294,6 +372,8 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
         return {
           deposit: {
             id: existing.id,
+            batchId: existing.batchId || null,
+            batchReference: existing.batch?.reference || null,
             amount: existing.amount.toNumber(),
             depositDate: existing.depositDate,
             reference: existing.reference,
@@ -314,105 +394,55 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
   // 2. Interactive Database Transaction with Concurrency Control
   const result = await prisma.$transaction(
     async (tx) => {
-      // Fetch all sales for this business
-      const sales = await tx.sale.findMany({
-        where: { businessId: input.businessId },
-        select: {
-          id: true,
-          saleDate: true,
-          totalAmount: true,
-          amountPaid: true,
-          balanceDue: true,
-          paymentMethod: true,
-          status: true,
-          customer: { select: { id: true, name: true } },
-        },
-        orderBy: { saleDate: "asc" },
-      });
+      try {
+        const lockKey = `bank_deposit:${input.businessId}`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      } catch {
+        // Ignore if running on non-PostgreSQL mock adapter
+      }
 
-      // Fetch all debt payments
-      const debtPayments = await tx.debtPayment.findMany({
-        where: { businessId: input.businessId },
-        select: {
-          id: true,
-          amount: true,
-          paymentDate: true,
-          paymentMethod: true,
-          saleId: true,
-          allocationBreakdown: true,
-          notes: true,
-          customer: { select: { id: true, name: true } },
-          sale: { select: { id: true, status: true } },
-        },
-        orderBy: { paymentDate: "asc" },
-      });
+      let targetBatch: { id: string; reference: string } | null = null;
+      if (cleanBatchId && cleanBatchId !== UNASSIGNED_BATCH_KEY) {
+        targetBatch = await tx.batch.findFirst({
+          where: { id: cleanBatchId, businessId: input.businessId },
+          select: { id: true, reference: true },
+        });
+        if (!targetBatch) {
+          throw new Error("Selected batch was not found for this business.");
+        }
+      }
 
-      const rawSales: RawSaleRecord[] = sales.map((s) => ({
-        id: s.id,
-        saleDate: s.saleDate,
-        totalAmount: s.totalAmount.toNumber(),
-        amountPaid: s.amountPaid.toNumber(),
-        balanceDue: s.balanceDue.toNumber(),
-        paymentMethod: s.paymentMethod,
-        status: s.status,
-        customer: s.customer,
-      }));
-
-      const rawDebtPayments: RawDebtPaymentRecord[] = debtPayments.map((dp) => ({
-        id: dp.id,
-        amount: dp.amount.toNumber(),
-        paymentDate: dp.paymentDate,
-        paymentMethod: dp.paymentMethod,
-        saleId: dp.saleId,
-        notes: dp.notes,
-        customer: dp.customer,
-        sale: dp.sale,
-        allocationBreakdown: Array.isArray(dp.allocationBreakdown)
-          ? (dp.allocationBreakdown as any)
-          : null,
-      }));
-
-      // Fetch all existing allocations inside transaction
-      const allocations = await (tx as any).depositAllocation.findMany({
-        where: { businessId: input.businessId },
-        select: {
-          id: true,
-          depositId: true,
-          amount: true,
-          collectionType: true,
-          collectionId: true,
-          collectionDate: true,
-        },
-      });
-
-      const existingAllocations: ExistingAllocationRecord[] = allocations.map((a: any) => ({
-        id: a.id,
-        depositId: a.depositId,
-        amount: a.amount.toNumber(),
-        collectionType: a.collectionType,
-        collectionId: a.collectionId,
-        collectionDate: a.collectionDate,
-      }));
+      const { rawSales, rawDebtPayments, existingAllocations } = await fetchCollectionsDataset(
+        tx,
+        input.businessId
+      );
 
       const collectionItems = extractCollectionItems(rawSales, rawDebtPayments);
 
-      // Perform allocation calculation & verification
       const allocationResult = calculateDepositAllocations(
         collectionItems,
         existingAllocations,
-        cleanAmount
+        cleanAmount,
+        cleanBatchId
+          ? {
+              batchId: cleanBatchId,
+              batchLabel: targetBatch
+                ? `Batch #${targetBatch.reference}`
+                : "General / Unassigned Collections",
+            }
+          : undefined
       );
 
       if (!allocationResult.success) {
         throw new Error(allocationResult.error || "Failed to allocate deposit to collections.");
       }
 
-      // Create BankDeposit row
       const depositDate = input.depositDate ? new Date(input.depositDate) : new Date();
 
       const createdDeposit = await (tx as any).bankDeposit.create({
         data: {
           businessId: input.businessId,
+          batchId: targetBatch?.id || null,
           createdById: input.userId || null,
           amount: new Prisma.Decimal(cleanAmount),
           depositDate,
@@ -422,6 +452,7 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
           allocations: {
             create: allocationResult.newAllocations.map((na) => ({
               businessId: input.businessId,
+              batchId: na.batchId || null,
               amount: new Prisma.Decimal(na.amount),
               collectionType: na.collectionType,
               collectionId: na.collectionId,
@@ -430,6 +461,7 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
           },
         },
         include: {
+          batch: { select: { id: true, reference: true } },
           createdBy: { select: { id: true, name: true, email: true } },
           allocations: true,
         },
@@ -438,6 +470,8 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
       return {
         deposit: {
           id: createdDeposit.id,
+          batchId: createdDeposit.batchId || null,
+          batchReference: createdDeposit.batch?.reference || null,
           amount: createdDeposit.amount.toNumber(),
           depositDate: createdDeposit.depositDate,
           reference: createdDeposit.reference,
@@ -461,6 +495,8 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
     entityType: "BANK_DEPOSIT",
     entityId: result.deposit.id,
     details: {
+      batchId: result.deposit.batchId,
+      batchReference: result.deposit.batchReference,
       amount: cleanAmount,
       depositDate: result.deposit.depositDate,
       reference: result.deposit.reference,
@@ -474,15 +510,27 @@ export async function recordBankDeposit(input: RecordBankDepositInput) {
 }
 
 /**
- * Lists bank deposits for the authenticated business.
+ * Lists bank deposits for the authenticated business, optionally scoped to a batch.
  */
-export async function getBankDeposits(businessId: string): Promise<BankDepositRecord[]> {
+export async function getBankDeposits(
+  businessId: string,
+  batchId?: string
+): Promise<BankDepositRecord[]> {
   await ensureDefaultBusiness(businessId);
 
   try {
+    const cleanBatchId = batchId?.trim();
+    const where: Record<string, any> = { businessId };
+    if (cleanBatchId === UNASSIGNED_BATCH_KEY) {
+      where.batchId = null;
+    } else if (cleanBatchId) {
+      where.batchId = cleanBatchId;
+    }
+
     const deposits = await (prisma as any).bankDeposit.findMany({
-      where: { businessId },
+      where,
       include: {
+        batch: { select: { id: true, reference: true } },
         createdBy: { select: { id: true, name: true, email: true } },
       },
       orderBy: { depositDate: "desc" },
@@ -490,6 +538,8 @@ export async function getBankDeposits(businessId: string): Promise<BankDepositRe
 
     return deposits.map((d: any) => ({
       id: d.id,
+      batchId: d.batchId || null,
+      batchReference: d.batch?.reference || null,
       amount: d.amount.toNumber(),
       depositDate: d.depositDate,
       reference: d.reference,

@@ -17,7 +17,8 @@ export async function GET(request: NextRequest) {
       return errorResponse || NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const deposits = await getBankDeposits(auth.businessId);
+    const batchId = request.nextUrl.searchParams.get("batchId") || undefined;
+    const deposits = await getBankDeposits(auth.businessId, batchId);
 
     return NextResponse.json({ success: true, data: deposits });
   } catch (error: any) {
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { amount, depositDate, reference, notes, idempotencyKey } = body;
+    const { amount, depositDate, reference, notes, idempotencyKey, batchId } = body;
 
     const numAmount = parseFloat(amount);
     if (isNaN(numAmount) || numAmount <= 0) {
@@ -53,9 +54,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const cleanBatchId =
+      typeof batchId === "string" && batchId.trim() ? batchId.trim() : undefined;
+
     const result = await recordBankDeposit({
       businessId: auth.businessId,
       userId: auth.user.id,
+      batchId: cleanBatchId,
       amount: numAmount,
       depositDate,
       reference,

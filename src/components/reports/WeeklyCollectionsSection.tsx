@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
 import {
   Button,
@@ -12,6 +12,7 @@ import {
   DateRangePreset,
   Sheet,
   Input,
+  Select,
 } from "@/components/ui";
 import {
   Landmark,
@@ -20,15 +21,20 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  ArrowUpRight,
   Receipt,
   Smartphone,
   Banknote,
-  FileText,
   AlertCircle,
   HelpCircle,
+  Layers,
+  Download,
+  X,
 } from "lucide-react";
-import { CollectionsReportResult } from "@/lib/calculations/collections";
+import {
+  BatchCollectionSummary,
+  CollectionsReportResult,
+  UNASSIGNED_BATCH_KEY,
+} from "@/lib/calculations/collections";
 
 const COLLECTIONS_PRESETS: DateRangePreset[] = [
   { id: "THIS_WEEK", label: "This Week" },
@@ -37,17 +43,47 @@ const COLLECTIONS_PRESETS: DateRangePreset[] = [
   { id: "CUSTOM", label: "Custom Range" },
 ];
 
+type BatchFilterTab = "ALL" | "AWAITING" | "RECONCILED";
+
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function downloadCsvFile(filename: string, headers: string[], rows: Array<Array<unknown>>) {
+  const csvContent = [
+    headers.map(escapeCsvCell).join(","),
+    ...rows.map((r) => r.map(escapeCsvCell).join(",")),
+  ].join("\r\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.setAttribute("download", filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function WeeklyCollectionsSection() {
   const [dateRange, setDateRange] = useState<QuickDateRange>("THIS_WEEK");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>("ALL");
+  const [batchTab, setBatchTab] = useState<BatchFilterTab>("ALL");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<CollectionsReportResult | null>(null);
 
-  // Deposit modal state
+  // Deposit modal state (one batch at a time)
   const [isDepositModalOpen, setIsDepositModalOpen] = useState(false);
+  const [depositBatchKey, setDepositBatchKey] = useState<string>("");
   const [depositAmount, setDepositAmount] = useState("");
   const [depositDate, setDepositDate] = useState(() => {
     const today = new Date();
@@ -71,6 +107,9 @@ export function WeeklyCollectionsSection() {
       } else {
         params.append("quickRange", dateRange);
       }
+      if (selectedBatchFilter && selectedBatchFilter !== "ALL") {
+        params.append("batchId", selectedBatchFilter);
+      }
 
       const res = await fetch(`/api/reports/collections?${params.toString()}`);
       const json = await res.json();
@@ -85,11 +124,76 @@ export function WeeklyCollectionsSection() {
     } finally {
       setLoading(false);
     }
-  }, [dateRange, customStart, customEnd]);
+  }, [dateRange, customStart, customEnd, selectedBatchFilter]);
 
   useEffect(() => {
     fetchCollectionsData();
   }, [fetchCollectionsData]);
+
+  const batchList = useMemo(() => report?.batchBreakdown || [], [report?.batchBreakdown]);
+
+  const selectedBatchSummary: BatchCollectionSummary | null = useMemo(() => {
+    if (!depositBatchKey) return null;
+    return batchList.find((b) => b.batchKey === depositBatchKey) || null;
+  }, [batchList, depositBatchKey]);
+
+  const activeScopeBatch: BatchCollectionSummary | null = useMemo(() => {
+    if (selectedBatchFilter === "ALL") return null;
+    return batchList.find((b) => b.batchKey === selectedBatchFilter) || null;
+  }, [batchList, selectedBatchFilter]);
+
+  const filteredBatchRows = useMemo(() => {
+    if (batchTab === "AWAITING") {
+      return batchList.filter((b) => b.allTimeAwaitingDeposit > 0);
+    }
+    if (batchTab === "RECONCILED") {
+      return batchList.filter((b) => b.reconciliationStatus === "RECONCILED");
+    }
+    return batchList;
+  }, [batchList, batchTab]);
+
+  const batchTotals = useMemo(() => {
+    return batchList.reduce(
+      (acc, b) => ({
+        totalInvestment: Math.round((acc.totalInvestment + b.totalInvestment) * 100) / 100,
+        periodCollected: Math.round((acc.periodCollected + b.periodCollected) * 100) / 100,
+        allTimeCollected: Math.round((acc.allTimeCollected + b.allTimeCollected) * 100) / 100,
+        allTimeDeposited: Math.round((acc.allTimeDeposited + b.allTimeDeposited) * 100) / 100,
+        allTimeAwaitingDeposit:
+          Math.round((acc.allTimeAwaitingDeposit + b.allTimeAwaitingDeposit) * 100) / 100,
+        outstandingDebt: Math.round((acc.outstandingDebt + b.outstandingDebt) * 100) / 100,
+      }),
+      {
+        totalInvestment: 0,
+        periodCollected: 0,
+        allTimeCollected: 0,
+        allTimeDeposited: 0,
+        allTimeAwaitingDeposit: 0,
+        outstandingDebt: 0,
+      }
+    );
+  }, [batchList]);
+
+  const openDepositModalForBatch = (preferredBatchKey?: string) => {
+    setDepositError(null);
+    let initialKey = preferredBatchKey || "";
+    if (!initialKey && selectedBatchFilter !== "ALL") {
+      initialKey = selectedBatchFilter;
+    }
+    if (!initialKey || !batchList.some((b) => b.batchKey === initialKey)) {
+      const firstAwaiting = batchList.find((b) => b.allTimeAwaitingDeposit > 0);
+      initialKey = firstAwaiting?.batchKey || batchList[0]?.batchKey || "";
+    }
+    setDepositBatchKey(initialKey);
+    setDepositAmount("");
+    setIsDepositModalOpen(true);
+  };
+
+  // Eligible deposit pool: strictly scoped to the selected batch when batches exist
+  const selectedBatchPool =
+    batchList.length > 0
+      ? selectedBatchSummary?.allTimeAwaitingDeposit ?? 0
+      : report?.metrics.allTimeUnallocatedPool ?? 0;
 
   // Handle deposit submission
   const handleRecordDeposit = async (e: React.FormEvent) => {
@@ -97,18 +201,27 @@ export function WeeklyCollectionsSection() {
     setDepositError(null);
     setDepositSuccessMsg(null);
 
+    if (batchList.length > 0 && !depositBatchKey) {
+      setDepositError("Please select the batch for this bank deposit.");
+      return;
+    }
+
     const amountNum = parseFloat(depositAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
       setDepositError("Please enter a valid deposit amount greater than GH₵0.00.");
       return;
     }
 
-    const maxEligible = report?.metrics.allTimeUnallocatedPool ?? 0;
-    if (amountNum > maxEligible) {
+    if (amountNum > selectedBatchPool) {
+      const targetName = selectedBatchSummary
+        ? selectedBatchSummary.batchKey === UNASSIGNED_BATCH_KEY
+          ? "General / Unassigned"
+          : `Batch #${selectedBatchSummary.batchReference}`
+        : "eligible collections";
       setDepositError(
         `Deposit amount (GH₵${amountNum.toFixed(
           2
-        )}) cannot exceed eligible unallocated collections of GH₵${maxEligible.toFixed(2)}.`
+        )}) cannot exceed ${targetName}'s awaiting deposit balance of GH₵${selectedBatchPool.toFixed(2)}.`
       );
       return;
     }
@@ -116,13 +229,13 @@ export function WeeklyCollectionsSection() {
     setIsSubmittingDeposit(true);
 
     try {
-      // Safe idempotency key to prevent duplicate submissions on retry
       const idempotencyKey = `DEP_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
       const res = await fetch("/api/deposits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          batchId: depositBatchKey || undefined,
           amount: amountNum,
           depositDate: depositDate || new Date().toISOString(),
           reference: depositReference.trim() || undefined,
@@ -137,13 +250,20 @@ export function WeeklyCollectionsSection() {
         throw new Error(json.error || "Failed to record bank deposit.");
       }
 
-      setDepositSuccessMsg(`Bank deposit of GH₵${amountNum.toFixed(2)} recorded successfully.`);
+      const batchLabel = selectedBatchSummary
+        ? selectedBatchSummary.batchKey === UNASSIGNED_BATCH_KEY
+          ? "General / Unassigned"
+          : `Batch #${selectedBatchSummary.batchReference}`
+        : "collections";
+
+      setDepositSuccessMsg(
+        `Bank deposit of GH₵${amountNum.toFixed(2)} recorded for ${batchLabel}.`
+      );
       setDepositAmount("");
       setDepositReference("");
       setDepositNotes("");
       setIsDepositModalOpen(false);
 
-      // Refresh data to reflect updated balances
       await fetchCollectionsData();
     } catch (err: any) {
       setDepositError(err.message || "An unexpected error occurred while recording the deposit.");
@@ -152,7 +272,94 @@ export function WeeklyCollectionsSection() {
     }
   };
 
-  const allTimePool = report?.metrics.allTimeUnallocatedPool ?? 0;
+  const handleExportBatchCsv = () => {
+    if (!batchList.length) return;
+    const todayStr = new Date().toISOString().split("T")[0];
+    downloadCsvFile(
+      `avencia-batch-collections-${todayStr}.csv`,
+      [
+        "Batch Reference",
+        "Status",
+        "Purchase Date",
+        "Total Investment (GHS)",
+        "Period Collected (GHS)",
+        "All-Time Collected (GHS)",
+        "All-Time Deposited (GHS)",
+        "Awaiting Deposit (GHS)",
+        "Outstanding Debt (GHS)",
+        "Investment Recovered (GHS)",
+        "Recovery (%)",
+        "Reconciliation Status",
+      ],
+      batchList.map((b) => [
+        b.batchReference,
+        b.batchStatus,
+        b.purchaseDate ? new Date(b.purchaseDate).toISOString().split("T")[0] : "",
+        b.totalInvestment.toFixed(2),
+        b.periodCollected.toFixed(2),
+        b.allTimeCollected.toFixed(2),
+        b.allTimeDeposited.toFixed(2),
+        b.allTimeAwaitingDeposit.toFixed(2),
+        b.outstandingDebt.toFixed(2),
+        b.investmentRecoveredAmount.toFixed(2),
+        b.investmentRecoveryPct.toFixed(1),
+        b.reconciliationStatus,
+      ])
+    );
+  };
+
+  const handleExportDepositsCsv = () => {
+    if (!report?.depositHistory.length) return;
+    const todayStr = new Date().toISOString().split("T")[0];
+    downloadCsvFile(
+      `avencia-bank-deposits-${todayStr}.csv`,
+      [
+        "Deposit Date",
+        "Batch",
+        "Amount (GHS)",
+        "Bank Slip / Reference",
+        "Notes",
+        "Recorded By",
+      ],
+      report.depositHistory.map((d) => [
+        new Date(d.depositDate).toISOString().split("T")[0],
+        d.batchReference || "General (Pre-Batch)",
+        d.amount.toFixed(2),
+        d.reference || "",
+        d.notes || "",
+        d.createdByName || "Owner",
+      ])
+    );
+  };
+
+  const renderStatusBadge = (b: BatchCollectionSummary) => {
+    if (b.reconciliationStatus === "AWAITING_DEPOSIT") {
+      return (
+        <Badge variant="warning" className="text-[10px] whitespace-nowrap">
+          {b.batchStatus === "COMPLETED" ? "Sold Out • Awaiting Deposit" : "Awaiting Deposit"}
+        </Badge>
+      );
+    }
+    if (b.reconciliationStatus === "OPEN_DEBT") {
+      return (
+        <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/30 whitespace-nowrap">
+          Open Customer Debt
+        </Badge>
+      );
+    }
+    if (b.reconciliationStatus === "RECONCILED") {
+      return (
+        <Badge variant="outline" className="text-[10px] text-emerald-600 border-emerald-500/30 whitespace-nowrap">
+          Reconciled
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="outline" className="text-[10px] text-muted-foreground whitespace-nowrap">
+        No Sales Yet
+      </Badge>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -164,7 +371,7 @@ export function WeeklyCollectionsSection() {
             Weekly Collections & Bank Deposits
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Track customer funds actually received, allocate bank deposits, and monitor awaiting deposits
+            Track customer collections, allocate bank deposits per batch, and reconcile batch investments
           </p>
         </div>
 
@@ -183,10 +390,7 @@ export function WeeklyCollectionsSection() {
           <Button
             variant="primary"
             size="sm"
-            onClick={() => {
-              setDepositError(null);
-              setIsDepositModalOpen(true);
-            }}
+            onClick={() => openDepositModalForBatch()}
             className="gap-1.5 text-xs font-bold"
           >
             <Plus className="w-4 h-4" />
@@ -217,19 +421,71 @@ export function WeeklyCollectionsSection() {
         </div>
       )}
 
-      {/* Date Range Selector */}
+      {/* Date Range & Batch Scope Selector */}
       <Card className="p-3">
-        <DateRangeBar
-          value={dateRange}
-          onChange={setDateRange}
-          startDate={customStart}
-          endDate={customEnd}
-          onCustomDateChange={(start, end) => {
-            setCustomStart(start);
-            setCustomEnd(end);
-          }}
-          presets={COLLECTIONS_PRESETS}
-        />
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <DateRangeBar
+            value={dateRange}
+            onChange={setDateRange}
+            startDate={customStart}
+            endDate={customEnd}
+            onCustomDateChange={(start, end) => {
+              setCustomStart(start);
+              setCustomEnd(end);
+            }}
+            presets={COLLECTIONS_PRESETS}
+          />
+
+          <div className="flex items-center gap-2 min-w-0 sm:min-w-[260px]">
+            <Layers className="w-4 h-4 text-muted-foreground shrink-0" />
+            <Select
+              aria-label="Filter collections by batch"
+              value={selectedBatchFilter}
+              onChange={(e) => setSelectedBatchFilter(e.target.value)}
+              className="h-9 min-h-[36px] text-xs"
+            >
+              <option value="ALL">All Batches (Combined View)</option>
+              {batchList.map((b) => (
+                <option key={b.batchKey} value={b.batchKey}>
+                  {b.batchKey === UNASSIGNED_BATCH_KEY
+                    ? `General / Unassigned (${formatCurrency(b.allTimeAwaitingDeposit)} awaiting)`
+                    : `${b.batchReference} (${formatCurrency(b.allTimeAwaitingDeposit)} awaiting)`}
+                </option>
+              ))}
+            </Select>
+            {selectedBatchFilter !== "ALL" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedBatchFilter("ALL")}
+                className="h-9 px-2 text-xs shrink-0"
+                title="Clear batch filter"
+              >
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {activeScopeBatch && (
+          <div className="mt-2.5 pt-2.5 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="text-[11px] font-semibold">
+                Filtered to {activeScopeBatch.batchReference}
+              </Badge>
+              <span className="text-muted-foreground">
+                Showing daily, weekly, monthly, and deposit records strictly for this batch.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openDepositModalForBatch(activeScopeBatch.batchKey)}
+              className="text-primary font-semibold hover:underline"
+            >
+              Deposit for this batch ({formatCurrency(activeScopeBatch.allTimeAwaitingDeposit)} awaiting)
+            </button>
+          </div>
+        )}
       </Card>
 
       {/* Primary KPI Metrics */}
@@ -238,7 +494,7 @@ export function WeeklyCollectionsSection() {
           {/* 1. Total Collected */}
           <div className="p-4 sm:p-5">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
-              Total Collected
+              {activeScopeBatch ? `${activeScopeBatch.batchReference} Collected` : "Total Collected"}
             </span>
             <div className="text-xl sm:text-2xl font-semibold text-foreground mt-1 tracking-tight">
               <Money amount={report?.metrics.totalCollected ?? 0} />
@@ -324,9 +580,9 @@ export function WeeklyCollectionsSection() {
           <div className="p-4 sm:p-5 bg-muted/20">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold text-foreground uppercase tracking-wider block">
-                All-Time Undeposited
+                {activeScopeBatch ? "Batch Undeposited" : "All-Time Undeposited"}
               </span>
-              <div title="Total collected funds across all business history that have not yet been marked as deposited.">
+              <div title="Total collected funds across all history in this scope that have not yet been marked as deposited.">
                 <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
               </div>
             </div>
@@ -347,16 +603,244 @@ export function WeeklyCollectionsSection() {
         </div>
       </Card>
 
+      {/* Collections & Bank Deposits by Batch */}
+      <Card className="p-5 space-y-4 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
+          <div>
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Layers className="w-4 h-4 text-primary" />
+              Collections &amp; Bank Deposits by Batch
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Per-batch collected cash, bank deposits, awaiting balance, open debt, and investment recovery
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full bg-muted/60 p-0.5 border border-border text-[11px]">
+              {(
+                [
+                  { id: "ALL", label: `All (${batchList.length})` },
+                  {
+                    id: "AWAITING",
+                    label: `Awaiting (${batchList.filter((b) => b.allTimeAwaitingDeposit > 0).length})`,
+                  },
+                  {
+                    id: "RECONCILED",
+                    label: `Reconciled (${
+                      batchList.filter((b) => b.reconciliationStatus === "RECONCILED").length
+                    })`,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBatchTab(tab.id)}
+                  className={`px-3 py-1 rounded-full font-semibold transition-colors ${
+                    batchTab === tab.id
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {batchList.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportBatchCsv}
+                className="gap-1.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Batch CSV
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {filteredBatchRows.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider">
+                  <th className="py-2.5 px-3 font-semibold">Batch</th>
+                  <th className="py-2.5 px-3 font-semibold">Investment &amp; Recovery</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Period Collected</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">All-Time Deposited</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Awaiting Deposit</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Open Debt</th>
+                  <th className="py-2.5 px-3 font-semibold">Status</th>
+                  <th className="py-2.5 px-3 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredBatchRows.map((b) => {
+                  const isFilteredRow = selectedBatchFilter === b.batchKey;
+                  return (
+                    <tr
+                      key={b.batchKey}
+                      className={`hover:bg-muted/20 transition-colors ${
+                        isFilteredRow ? "bg-primary/5" : ""
+                      }`}
+                    >
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-semibold text-foreground">{b.batchReference}</div>
+                        <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                          <span className="uppercase">{b.batchStatus}</span>
+                          {b.purchaseDate && (
+                            <span>
+                              •{" "}
+                              {new Date(b.purchaseDate).toLocaleDateString("en-US", {
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 min-w-[170px]">
+                        {b.totalInvestment > 0 ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-medium text-foreground tabular-nums">
+                                {formatCurrency(b.totalInvestment)}
+                              </span>
+                              <span className="font-semibold text-primary tabular-nums">
+                                {b.investmentRecoveryPct.toFixed(0)}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                              <div
+                                className="h-full bg-primary rounded-full transition-all"
+                                style={{ width: `${Math.min(100, b.investmentRecoveryPct)}%` }}
+                              />
+                            </div>
+                            <div className="text-[10px] text-muted-foreground tabular-nums">
+                              {b.remainingToRecover > 0
+                                ? `${formatCurrency(b.remainingToRecover)} left to recover`
+                                : "Capital fully recovered"}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="font-bold text-foreground tabular-nums">
+                          <Money amount={b.periodCollected} />
+                        </div>
+                        <div className="text-[10px] text-muted-foreground tabular-nums">
+                          All-time: {formatCurrency(b.allTimeCollected)}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-medium text-primary whitespace-nowrap tabular-nums">
+                        <Money amount={b.allTimeDeposited} />
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-bold whitespace-nowrap tabular-nums">
+                        {b.allTimeAwaitingDeposit > 0 ? (
+                          <span className="text-warning">
+                            <Money amount={b.allTimeAwaitingDeposit} />
+                          </span>
+                        ) : (
+                          <span className="text-emerald-500 font-normal">GH₵0.00</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3 text-right whitespace-nowrap tabular-nums">
+                        {b.outstandingDebt > 0 ? (
+                          <span className="font-medium text-foreground">
+                            {formatCurrency(b.outstandingDebt)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">GH₵0.00</span>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3">{renderStatusBadge(b)}</td>
+
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setSelectedBatchFilter(isFilteredRow ? "ALL" : b.batchKey)
+                            }
+                            className="h-7 px-2.5 text-[11px]"
+                          >
+                            {isFilteredRow ? "Show All" : "Filter"}
+                          </Button>
+                          <Button
+                            variant={b.allTimeAwaitingDeposit > 0 ? "primary" : "ghost"}
+                            size="sm"
+                            disabled={b.allTimeAwaitingDeposit <= 0}
+                            onClick={() => openDepositModalForBatch(b.batchKey)}
+                            className="h-7 px-2.5 text-[11px]"
+                          >
+                            Deposit
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              {batchList.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-border bg-muted/30 font-semibold text-foreground">
+                    <td className="py-2.5 px-3">Sum of All Batches ({batchList.length})</td>
+                    <td className="py-2.5 px-3 tabular-nums">
+                      {formatCurrency(batchTotals.totalInvestment)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      <div>{formatCurrency(batchTotals.periodCollected)}</div>
+                      <div className="text-[10px] font-normal text-muted-foreground">
+                        All-time: {formatCurrency(batchTotals.allTimeCollected)}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right text-primary tabular-nums">
+                      {formatCurrency(batchTotals.allTimeDeposited)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right text-warning tabular-nums">
+                      {formatCurrency(batchTotals.allTimeAwaitingDeposit)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums">
+                      {formatCurrency(batchTotals.outstandingDebt)}
+                    </td>
+                    <td colSpan={2} />
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        ) : (
+          <div className="py-10 text-center text-muted-foreground">
+            <Layers className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            <p className="text-xs font-medium">No batches match this filter.</p>
+          </div>
+        )}
+      </Card>
+
       {/* Daily Breakdown Table */}
       <Card className="p-5 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border">
           <div>
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Calendar className="w-4 h-4 text-primary" />
-              Daily Collection & Deposit Breakdown
+              Daily Collection &amp; Deposit Breakdown
+              {activeScopeBatch ? ` • ${activeScopeBatch.batchReference}` : ""}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Day-by-day cash & mobile money collections and allocation status
+              Day-by-day cash &amp; mobile money collections and allocation status
             </p>
           </div>
           <Badge variant="outline" className="text-xs self-start sm:self-auto">
@@ -540,14 +1024,28 @@ export function WeeklyCollectionsSection() {
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <Receipt className="w-4 h-4 text-primary" />
               Bank Deposit History
+              {activeScopeBatch ? ` • ${activeScopeBatch.batchReference}` : ""}
             </h3>
             <p className="text-xs text-muted-foreground">
-              Official records of funds transferred from collections to business bank accounts
+              Official records of funds transferred from batch collections to business bank accounts
             </p>
           </div>
-          <Badge variant="outline" className="text-xs self-start sm:self-auto">
-            {report?.depositHistory.length ?? 0} deposits recorded
-          </Badge>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Badge variant="outline" className="text-xs">
+              {report?.depositHistory.length ?? 0} deposits recorded
+            </Badge>
+            {report && report.depositHistory.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportDepositsCsv}
+                className="gap-1.5 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Deposits CSV
+              </Button>
+            )}
+          </div>
         </div>
 
         {report && report.depositHistory.length > 0 ? (
@@ -556,6 +1054,7 @@ export function WeeklyCollectionsSection() {
               <thead>
                 <tr className="border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider">
                   <th className="py-2.5 px-3 font-semibold">Deposit Date</th>
+                  <th className="py-2.5 px-3 font-semibold">Batch</th>
                   <th className="py-2.5 px-3 font-semibold text-right">Amount</th>
                   <th className="py-2.5 px-3 font-semibold">Reference / Slip</th>
                   <th className="py-2.5 px-3 font-semibold">Notes</th>
@@ -572,6 +1071,15 @@ export function WeeklyCollectionsSection() {
                         month: "short",
                         day: "numeric",
                       })}
+                    </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      {d.batchReference ? (
+                        <Badge variant="outline" className="text-[10px] font-semibold">
+                          {d.batchReference}
+                        </Badge>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground">General (Pre-Batch)</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-bold text-foreground">
                       <Money amount={d.amount} />
@@ -606,13 +1114,13 @@ export function WeeklyCollectionsSection() {
             <Landmark className="w-8 h-8 mx-auto mb-2 opacity-40" />
             <p className="text-xs font-medium">No bank deposits recorded yet.</p>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              Click &quot;Record Bank Deposit&quot; after depositing business funds into your bank account.
+              Click &quot;Record Bank Deposit&quot; after depositing batch funds into your bank account.
             </p>
           </div>
         )}
       </Card>
 
-      {/* Record Bank Deposit Modal */}
+      {/* Record Bank Deposit Modal (One Batch at a Time) */}
       <Sheet
         isOpen={isDepositModalOpen}
         onClose={() => {
@@ -630,7 +1138,7 @@ export function WeeklyCollectionsSection() {
             <span className="font-bold text-base">Record Bank Deposit</span>
           </div>
         }
-        description="Record money deposited into the business bank account and allocate it to outstanding collections."
+        description="Deposit money into the business bank account for one batch at a time."
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <Button
@@ -645,7 +1153,11 @@ export function WeeklyCollectionsSection() {
               variant="primary"
               size="sm"
               onClick={handleRecordDeposit}
-              disabled={isSubmittingDeposit || allTimePool <= 0}
+              disabled={
+                isSubmittingDeposit ||
+                selectedBatchPool <= 0 ||
+                (batchList.length > 0 && !depositBatchKey)
+              }
               className="gap-1.5 font-bold"
             >
               {isSubmittingDeposit ? (
@@ -668,25 +1180,78 @@ export function WeeklyCollectionsSection() {
             </div>
           )}
 
-          {/* Current Available Pool Helper */}
-          <div className="p-3 rounded-lg bg-muted/30 border border-border space-y-1.5">
+          {/* Target Batch Selector */}
+          {batchList.length > 0 && (
+            <Select
+              label="Target Batch"
+              required
+              value={depositBatchKey}
+              onChange={(e) => {
+                setDepositBatchKey(e.target.value);
+                setDepositAmount("");
+                setDepositError(null);
+              }}
+              disabled={isSubmittingDeposit}
+            >
+              {batchList.map((b) => (
+                <option key={b.batchKey} value={b.batchKey}>
+                  {b.batchReference} — {formatCurrency(b.allTimeAwaitingDeposit)} awaiting
+                </option>
+              ))}
+            </Select>
+          )}
+
+          {/* Batch Financial Summary & Available Pool Helper */}
+          <div className="p-3 rounded-lg bg-muted/30 border border-border space-y-2">
+            {selectedBatchSummary && (
+              <div className="grid grid-cols-2 gap-2 pb-2 border-b border-border/60 text-[11px]">
+                <div>
+                  <span className="text-muted-foreground block">Batch Collected</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {formatCurrency(selectedBatchSummary.allTimeCollected)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Already Deposited</span>
+                  <span className="font-semibold text-primary tabular-nums">
+                    {formatCurrency(selectedBatchSummary.allTimeDeposited)}
+                  </span>
+                </div>
+                {selectedBatchSummary.totalInvestment > 0 && (
+                  <div className="col-span-2">
+                    <span className="text-muted-foreground">
+                      Investment: {formatCurrency(selectedBatchSummary.totalInvestment)} (
+                      {selectedBatchSummary.investmentRecoveryPct.toFixed(0)}% recovered)
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-xs">
-              <span className="text-muted-foreground font-medium">Eligible Collections to Deposit:</span>
-              <span className="font-bold text-foreground">
-                {formatCurrency(allTimePool)}
+              <span className="text-muted-foreground font-medium">
+                {selectedBatchSummary
+                  ? `Awaiting Deposit (${selectedBatchSummary.batchReference}):`
+                  : "Eligible Collections to Deposit:"}
+              </span>
+              <span className="font-bold text-foreground tabular-nums">
+                {formatCurrency(selectedBatchPool)}
               </span>
             </div>
-            {allTimePool > 0 ? (
+
+            {selectedBatchPool > 0 ? (
               <button
                 type="button"
-                onClick={() => setDepositAmount(allTimePool.toFixed(2))}
+                onClick={() => setDepositAmount(selectedBatchPool.toFixed(2))}
                 className="text-[11px] text-primary hover:underline font-semibold block"
               >
-                Deposit Full Outstanding ({formatCurrency(allTimePool)})
+                Deposit Full Batch Balance ({formatCurrency(selectedBatchPool)})
               </button>
             ) : (
               <p className="text-[11px] text-warning">
-                All collections are currently deposited. No unallocated funds available.
+                {selectedBatchSummary
+                  ? `${selectedBatchSummary.batchReference} has no unallocated funds awaiting deposit.`
+                  : "All collections are currently deposited. No unallocated funds available."}
               </p>
             )}
           </div>
@@ -700,12 +1265,12 @@ export function WeeklyCollectionsSection() {
               type="number"
               step="0.01"
               min="0.01"
-              max={allTimePool}
+              max={selectedBatchPool}
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               placeholder="e.g. 500.00"
               required
-              disabled={isSubmittingDeposit || allTimePool <= 0}
+              disabled={isSubmittingDeposit || selectedBatchPool <= 0}
               className="font-medium"
             />
           </div>
@@ -727,7 +1292,7 @@ export function WeeklyCollectionsSection() {
           {/* Reference / Bank Slip # */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-foreground block">
-              Bank Slip # / Reference <span className="text-muted-foreground font-normal">(Optional)</span>
+              Bank Slip # / Reference <span className="text-muted-foreground font-normal">(Recommended)</span>
             </label>
             <Input
               type="text"
@@ -736,6 +1301,9 @@ export function WeeklyCollectionsSection() {
               placeholder="e.g. GCB-SLIP-84920"
               disabled={isSubmittingDeposit}
             />
+            <p className="text-[10px] text-muted-foreground">
+              Enter your bank pay-in slip or transfer ID to reconcile against your bank statement.
+            </p>
           </div>
 
           {/* Notes */}
@@ -747,7 +1315,7 @@ export function WeeklyCollectionsSection() {
               type="text"
               value={depositNotes}
               onChange={(e) => setDepositNotes(e.target.value)}
-              placeholder="e.g. End of week cash deposit at Ridge branch"
+              placeholder="e.g. Batch deposit at Ridge branch"
               disabled={isSubmittingDeposit}
             />
           </div>

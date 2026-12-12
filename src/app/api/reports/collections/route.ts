@@ -21,11 +21,13 @@ export async function GET(request: NextRequest) {
     const quickRange = searchParams.get("quickRange") || undefined;
     const startDate = searchParams.get("startDate") || undefined;
     const endDate = searchParams.get("endDate") || undefined;
+    const batchId = searchParams.get("batchId") || undefined;
 
     const report = await getWeeklyCollectionsReport(auth.businessId, {
       quickRange,
       startDate,
       endDate,
+      batchId,
     });
 
     return NextResponse.json({ success: true, data: report });
