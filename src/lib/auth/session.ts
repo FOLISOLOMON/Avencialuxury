@@ -259,6 +259,17 @@ export async function requireAuth(
       };
     }
 
+    const now = Date.now();
+    const lastActive = new Date(dbSession.lastActiveAt).getTime();
+    if (now - lastActive > 5 * 60 * 1000) {
+      prisma.session
+        .update({
+          where: { id: dbSession.id },
+          data: { lastActiveAt: new Date() },
+        })
+        .catch((e) => console.warn("[Auth] Failed to update session heartbeat:", e));
+    }
+
     const effectiveBusinessId = user.businessId || DEFAULT_BUSINESS_ID;
     const auth: AuthContext = {
       user: {
@@ -340,6 +351,15 @@ export async function requireServerActionAuth(options?: {
     throw new Error(
       `Forbidden: Access requires ${options.allowedRoles.join(" or ")} privileges.`
     );
+  }
+
+  if (now - lastActive > 5 * 60 * 1000) {
+    prisma.session
+      .update({
+        where: { id: dbSession.id },
+        data: { lastActiveAt: new Date() },
+      })
+      .catch((e) => console.warn("[Auth] Failed to update session heartbeat:", e));
   }
 
   const effectiveBusinessId = user.businessId || DEFAULT_BUSINESS_ID;

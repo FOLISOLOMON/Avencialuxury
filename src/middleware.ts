@@ -43,8 +43,22 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/invite/") ||
     pathname.startsWith("/reset-password/")
   ) {
-    // If user is already authenticated, redirect them away from login/setup
     const token = request.cookies.get("avencia_session")?.value;
+    const isSessionInvalidated =
+      pathname === "/login" &&
+      (request.nextUrl.searchParams.get("session_expired") === "true" ||
+        request.nextUrl.searchParams.get("session_revoked") === "true" ||
+        request.nextUrl.searchParams.get("deactivated") === "true");
+
+    if (isSessionInvalidated) {
+      const response = NextResponse.next();
+      if (token) {
+        response.cookies.delete("avencia_session");
+      }
+      return response;
+    }
+
+    // If user is already authenticated, redirect them away from login/setup
     if (token) {
       const payload = await verifySessionToken(token);
       if (payload) {

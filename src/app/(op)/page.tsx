@@ -15,8 +15,12 @@ export default async function DashboardPage() {
   let authContext;
   try {
     authContext = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
-  } catch {
-    redirect("/login");
+  } catch (err) {
+    console.warn(
+      "[DashboardPage] Auth check failed, redirecting to login:",
+      err instanceof Error ? err.message : err
+    );
+    redirect("/login?session_expired=true");
   }
 
   const businessId = authContext.businessId;

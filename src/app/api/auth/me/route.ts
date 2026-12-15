@@ -69,6 +69,17 @@ export async function GET(request: Request) {
       return res;
     }
 
+    const now = Date.now();
+    const lastActive = new Date(dbSession.lastActiveAt).getTime();
+    if (now - lastActive > 5 * 60 * 1000) {
+      prisma.session
+        .update({
+          where: { id: dbSession.id },
+          data: { lastActiveAt: new Date() },
+        })
+        .catch((e) => console.warn("[Auth] Failed to update session heartbeat:", e));
+    }
+
     const effectiveBusinessId = user.businessId || DEFAULT_BUSINESS_ID;
 
     return NextResponse.json({

@@ -120,6 +120,7 @@ function LoginForm() {
   const returnUrl = searchParams.get("returnUrl");
   const isDeactivated = searchParams.get("deactivated") === "true";
   const isSessionRevoked = searchParams.get("session_revoked") === "true";
+  const isSessionExpired = searchParams.get("session_expired") === "true";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -191,6 +192,13 @@ function LoginForm() {
             Your session has been terminated by the administrator. Please sign
             in again.
           </span>
+        </div>
+      )}
+
+      {isSessionExpired && !isDeactivated && !isSessionRevoked && (
+        <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 text-warning text-xs font-medium flex items-center gap-2.5 animate-in fade-in duration-200">
+          <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+          <span>Your session has expired. Please sign in again.</span>
         </div>
       )}
 
