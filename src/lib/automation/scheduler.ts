@@ -408,16 +408,18 @@ export async function scanDormantCustomers(businessId?: string): Promise<Dormant
 export interface CleanupResult {
   businessId?: string;
   deletedCount: number;
+  prunedRateLimitLogs?: number;
 }
 
 /**
  * 4. cleanupExpiredNotifications(businessId)
- * Deletes expired notifications.
+ * Deletes expired notifications and prunes transient RATE_LIMIT_HIT audit rows older than 24 hours.
  */
 export async function cleanupExpiredNotifications(businessId?: string): Promise<CleanupResult> {
+  const now = new Date();
   const where: any = {
     expiresAt: {
-      lte: new Date(),
+      lte: now,
     },
   };
 
@@ -429,9 +431,23 @@ export async function cleanupExpiredNotifications(businessId?: string): Promise<
     where,
   });
 
+  // Rate limit windows are <= 15 minutes; prune internal RATE_LIMIT_HIT rows older than 24 hours
+  const rateLimitCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const rateLimitWhere: any = {
+    action: "RATE_LIMIT_HIT",
+    createdAt: { lt: rateLimitCutoff },
+  };
+  if (businessId && businessId !== "all") {
+    rateLimitWhere.businessId = businessId;
+  }
+  const prunedRateLimit = await prisma.auditLog.deleteMany({
+    where: rateLimitWhere,
+  });
+
   return {
     businessId: businessId || "all",
     deletedCount: deleted.count,
+    prunedRateLimitLogs: prunedRateLimit.count,
   };
 }
 

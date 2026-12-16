@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { prisma, ensureDefaultBusiness, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { signSessionToken, verifySessionToken, hashToken, SessionPayload } from "./token";
 import { Role, User } from "@prisma/client";
@@ -33,7 +34,7 @@ export async function createDatabaseSession(params: {
   ipAddress?: string | null;
 }): Promise<{ token: string; sessionId: string }> {
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
-  const rawTokenEntropy = `${params.userId}-${Date.now()}-${Math.random()}`;
+  const rawTokenEntropy = `${params.userId}-${Date.now()}-${crypto.randomBytes(32).toString("hex")}`;
   const tokenHash = await hashToken(rawTokenEntropy);
 
   const session = await prisma.session.create({
@@ -140,6 +141,7 @@ export async function getAuthenticatedUser(req: Request): Promise<AuthContext | 
     });
 
     if (!dbSession) return null;
+    if (dbSession.userId !== payload.userId) return null;
     if (dbSession.revokedAt !== null) return null;
     if (dbSession.expiresAt < new Date()) return null;
 
@@ -228,9 +230,21 @@ export async function requireAuth(
       },
     });
 
-    if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
+    if (!dbSession || dbSession.userId !== payload.userId || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
       const errorResponse = NextResponse.json(
         { success: false, error: "Unauthorized: Session has been revoked or expired.", sessionRevoked: true },
+        { status: 401 }
+      );
+      errorResponse.cookies.delete(SESSION_COOKIE_NAME);
+      return { errorResponse };
+    }
+
+    const now = Date.now();
+    const lastActive = new Date(dbSession.lastActiveAt).getTime();
+    if (now - lastActive > INACTIVITY_TIMEOUT_MS) {
+      await revokeSession(dbSession.id);
+      const errorResponse = NextResponse.json(
+        { success: false, error: "Unauthorized: Session expired due to inactivity.", sessionRevoked: true },
         { status: 401 }
       );
       errorResponse.cookies.delete(SESSION_COOKIE_NAME);
@@ -259,8 +273,6 @@ export async function requireAuth(
       };
     }
 
-    const now = Date.now();
-    const lastActive = new Date(dbSession.lastActiveAt).getTime();
     if (now - lastActive > 5 * 60 * 1000) {
       prisma.session
         .update({
@@ -331,7 +343,7 @@ export async function requireServerActionAuth(options?: {
     },
   });
 
-  if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
+  if (!dbSession || dbSession.userId !== payload.userId || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
     throw new Error("Unauthorized: Session has been revoked or expired.");
   }
 

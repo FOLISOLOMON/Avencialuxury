@@ -14,6 +14,8 @@ import {
 } from "@/lib/services/products";
 import { serializePlainObject } from "@/lib/utils";
 import { requireServerActionAuth } from "@/lib/auth/session";
+import { validateCloudinaryProductImageUrl } from "@/lib/media/cloudinary-core";
+import { getConfiguredCloudinaryCloudName } from "@/lib/media/cloudinary";
 
 export type ActionResponse<T = any> = {
   success: boolean;
@@ -34,7 +36,24 @@ export async function createProductAction(input: CreateProductInput): Promise<Ac
       ...input,
       businessId: auth.businessId,
     });
-    const product = await createProduct(validatedData);
+
+    let validatedImageUrl: string | undefined = undefined;
+    if (input.imageUrl !== undefined && input.imageUrl !== null && String(input.imageUrl).trim() !== "") {
+      const imgCheck = validateCloudinaryProductImageUrl(
+        String(input.imageUrl).trim(),
+        getConfiguredCloudinaryCloudName(),
+        { requireCloudName: true }
+      );
+      if (!imgCheck.valid || !imgCheck.normalizedUrl) {
+        throw new Error(imgCheck.reason || "Invalid product image URL.");
+      }
+      validatedImageUrl = imgCheck.normalizedUrl;
+    }
+
+    const product = await createProduct({
+      ...validatedData,
+      ...(validatedImageUrl !== undefined ? { imageUrl: validatedImageUrl } : {}),
+    });
 
     revalidatePath("/products");
     revalidatePath("/inventory");
@@ -53,7 +72,28 @@ export async function updateProductAction(input: UpdateProductInput): Promise<Ac
       ...input,
       businessId: auth.businessId,
     });
-    const product = await updateProduct(validatedData);
+
+    let validatedImageUrl: string | null | undefined = undefined;
+    if (input.imageUrl !== undefined) {
+      if (input.imageUrl === null || String(input.imageUrl).trim() === "") {
+        validatedImageUrl = null;
+      } else {
+        const imgCheck = validateCloudinaryProductImageUrl(
+          String(input.imageUrl).trim(),
+          getConfiguredCloudinaryCloudName(),
+          { requireCloudName: true }
+        );
+        if (!imgCheck.valid || !imgCheck.normalizedUrl) {
+          throw new Error(imgCheck.reason || "Invalid product image URL.");
+        }
+        validatedImageUrl = imgCheck.normalizedUrl;
+      }
+    }
+
+    const product = await updateProduct({
+      ...validatedData,
+      ...(validatedImageUrl !== undefined ? { imageUrl: validatedImageUrl } : {}),
+    });
 
     revalidatePath("/products");
     revalidatePath("/inventory");

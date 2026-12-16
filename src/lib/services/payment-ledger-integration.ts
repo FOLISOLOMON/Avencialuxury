@@ -106,7 +106,9 @@ export async function recordSalePayments(
   client?: any
 ) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
+  if (!client) {
+    await ensureDefaultBusiness(input.businessId);
+  }
 
   const { businessId, saleId, collectorId, payments, idempotencyKey, notes, autoPostLedger = true, isCheckoutPayment = false } = input;
 
@@ -209,6 +211,17 @@ export async function recordSalePayments(
           status: newSaleStatus,
         },
       });
+    } else {
+      if (totalIncomingPayment > totalSaleAmount) {
+        throw new Error(
+          `Payment Error: Checkout payment total (GH₵${totalIncomingPayment.toFixed(2)}) cannot exceed sale total amount (GH₵${totalSaleAmount.toFixed(2)}).`
+        );
+      }
+      if (Math.abs(totalIncomingPayment - currentAmountPaid) > 0.01) {
+        throw new Error(
+          `Payment Error: Checkout payment tender total (GH₵${totalIncomingPayment.toFixed(2)}) must match sale amountPaid (GH₵${currentAmountPaid.toFixed(2)}).`
+        );
+      }
     }
 
     const recordedPayments: any[] = [];
@@ -334,7 +347,9 @@ export async function recordCustomerDebtSettlement(
   client?: any
 ) {
   const db = client || prisma;
-  await ensureDefaultBusiness(input.businessId);
+  if (!client) {
+    await ensureDefaultBusiness(input.businessId);
+  }
 
   const {
     businessId,

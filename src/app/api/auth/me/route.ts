@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
-import { extractTokenFromRequest, SESSION_COOKIE_NAME } from "@/lib/auth/session";
+import {
+  extractTokenFromRequest,
+  INACTIVITY_TIMEOUT_MS,
+  revokeSession,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth/session";
 import { verifySessionToken } from "@/lib/auth/token";
 
 export async function GET(request: Request) {
@@ -40,13 +45,30 @@ export async function GET(request: Request) {
       },
     });
 
-    if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
+    if (!dbSession || dbSession.userId !== payload.userId || dbSession.revokedAt !== null || dbSession.expiresAt < new Date()) {
       const res = NextResponse.json(
         {
           success: false,
           authenticated: false,
           sessionRevoked: true,
           error: "Session has been revoked or expired",
+        },
+        { status: 401 }
+      );
+      res.cookies.delete(SESSION_COOKIE_NAME);
+      return res;
+    }
+
+    const now = Date.now();
+    const lastActive = new Date(dbSession.lastActiveAt).getTime();
+    if (now - lastActive > INACTIVITY_TIMEOUT_MS) {
+      await revokeSession(dbSession.id);
+      const res = NextResponse.json(
+        {
+          success: false,
+          authenticated: false,
+          sessionRevoked: true,
+          error: "Session expired due to inactivity",
         },
         { status: 401 }
       );
@@ -69,8 +91,6 @@ export async function GET(request: Request) {
       return res;
     }
 
-    const now = Date.now();
-    const lastActive = new Date(dbSession.lastActiveAt).getTime();
     if (now - lastActive > 5 * 60 * 1000) {
       prisma.session
         .update({

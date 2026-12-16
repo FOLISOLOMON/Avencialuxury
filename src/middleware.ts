@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifySessionToken } from "@/lib/auth/token";
+import { sanitizeReturnUrl } from "@/lib/auth/redirect";
+import { isStorefrontPublicPath } from "@/lib/storefront/routes";
 
 // Paths that do not require authentication
 const PUBLIC_PATHS = [
@@ -18,19 +20,23 @@ const PUBLIC_PATHS = [
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // 1. Allow static assets, Next.js internal files, logos
+  // 1. Allow static assets, Next.js internal files, logos (never bypass /api/)
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/logo/") ||
     pathname.startsWith("/icons/") ||
-    pathname.includes(".")
+    (!pathname.startsWith("/api/") &&
+      /\.(?:png|jpe?g|webp|gif|svg|ico|css|js|mjs|map|woff2?|ttf|eot|json|txt|xml|webmanifest)$/i.test(
+        pathname
+      ))
   ) {
     return NextResponse.next();
   }
 
-  // 2. Allow public auth APIs & exact automation cron endpoint only
+  // 2. Allow public auth APIs, public storefront APIs & exact automation cron endpoint only
   if (
     pathname.startsWith("/api/auth/") ||
+    pathname.startsWith("/api/storefront/") ||
     pathname === "/api/team/accept-invite" ||
     pathname === "/api/automation/cron"
   ) {
@@ -41,7 +47,8 @@ export async function middleware(request: NextRequest) {
   if (
     PUBLIC_PATHS.includes(pathname) ||
     pathname.startsWith("/invite/") ||
-    pathname.startsWith("/reset-password/")
+    pathname.startsWith("/reset-password/") ||
+    isStorefrontPublicPath(pathname)
   ) {
     const token = request.cookies.get("avencia_session")?.value;
     const isSessionInvalidated =
@@ -64,21 +71,9 @@ export async function middleware(request: NextRequest) {
       if (payload) {
         if (pathname === "/login" || pathname === "/setup") {
           const returnUrl = request.nextUrl.searchParams.get("returnUrl");
-          let destination = payload.role === "WORKER" ? "/mobile" : "/";
-          if (
-            returnUrl &&
-            !returnUrl.startsWith("/api") &&
-            returnUrl !== "/login" &&
-            !returnUrl.startsWith("/login?")
-          ) {
-            if (
-              payload.role !== "WORKER" ||
-              returnUrl.startsWith("/mobile") ||
-              returnUrl === "/quick-price"
-            ) {
-              destination = returnUrl;
-            }
-          }
+          const safeReturnUrl = sanitizeReturnUrl(returnUrl, { role: payload.role });
+          const destination =
+            safeReturnUrl || (payload.role === "WORKER" ? "/mobile" : "/");
           return NextResponse.redirect(new URL(destination, request.url));
         }
       }

@@ -49,8 +49,10 @@ export async function getAuditLogs(businessId: string, options?: {
   const limit = Math.min(100, Math.max(1, options?.limit || 50));
   const offset = Math.max(0, options?.offset || 0);
 
-  const where: any = { businessId };
-  if (options?.action) where.action = options.action;
+  const where: any = {
+    businessId,
+    action: options?.action ? options.action : { not: "RATE_LIMIT_HIT" },
+  };
   if (options?.entityType) where.entityType = options.entityType;
 
   const [logs, total] = await Promise.all([

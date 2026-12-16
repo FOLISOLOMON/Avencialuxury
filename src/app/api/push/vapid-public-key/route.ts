@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/auth/session";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const { errorResponse } = await requireAuth(req);
+  const { errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
   if (errorResponse) return errorResponse;
 
   const publicKey = getPublicVapidKey();

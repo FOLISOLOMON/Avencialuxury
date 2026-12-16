@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSale, stripIdempotencyMarker } from "@/lib/services/sales";
+import { sanitizeSaleForWorker } from "@/lib/services/sale-sanitizer";
 import { getSalesReport } from "@/lib/services/reports";
 import { prisma, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { serializePlainObject } from "@/lib/utils";
@@ -144,10 +145,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: `Product not found or inactive for item ${index + 1}` }, { status: 400 });
       }
 
-      const qty = parseInt(item.quantity, 10);
-      if (isNaN(qty) || qty <= 0) {
+      const rawQty = Number(item.quantity);
+      if (!Number.isInteger(rawQty) || rawQty <= 0) {
         return NextResponse.json({ success: false, error: `Item ${index + 1} quantity must be a positive integer (> 0)` }, { status: 400 });
       }
+      const qty = rawQty;
 
       let unitPrice = parseFloat(item.unitPrice);
       const configuredSellingPrice = product.sellingPrice.toNumber();
@@ -212,12 +214,23 @@ export async function POST(request: Request) {
 
     let splitPayments: any[] | undefined = undefined;
     if (Array.isArray(body.payments) && body.payments.length > 0) {
-      splitPayments = body.payments.map((p: any) => ({
-        paymentMethod: p.paymentMethod || "CASH",
-        amount: parseFloat(p.amount) || 0,
-        paymentRef: p.paymentRef ? String(p.paymentRef).trim() : null,
-        notes: p.notes ? String(p.notes).trim() : null,
-      }));
+      splitPayments = [];
+      for (let i = 0; i < body.payments.length; i++) {
+        const p = body.payments[i];
+        const amt = Number(p?.amount);
+        if (!Number.isFinite(amt) || amt <= 0) {
+          return NextResponse.json(
+            { success: false, error: `Payment tender #${i + 1} must have a positive amount (> 0)` },
+            { status: 400 }
+          );
+        }
+        splitPayments.push({
+          paymentMethod: p.paymentMethod || "CASH",
+          amount: amt,
+          paymentRef: p.paymentRef ? String(p.paymentRef).trim() : null,
+          notes: p.notes ? String(p.notes).trim() : null,
+        });
+      }
     }
 
     const sale = await createSale({
@@ -235,7 +248,8 @@ export async function POST(request: Request) {
       items,
     });
 
-    return NextResponse.json({ success: true, data: serializePlainObject(sale) });
+    const responseSale = auth!.user.role === "WORKER" ? sanitizeSaleForWorker(sale) : sale;
+    return NextResponse.json({ success: true, data: serializePlainObject(responseSale) });
   } catch (error: any) {
     console.error("POST /api/sales error:", error);
     return NextResponse.json({ success: false, error: error.message || "Failed to record sale" }, { status: 400 });

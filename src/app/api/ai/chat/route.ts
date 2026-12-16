@@ -76,7 +76,7 @@ export async function POST(request: Request) {
     const validMessages: Array<{ role: "user" | "assistant" | "system"; content: string }> = [];
     for (const m of body.messages) {
       if (m && typeof m === "object" && typeof m.content === "string") {
-        const role = m.role === "assistant" || m.role === "system" ? m.role : "user";
+        const role = m.role === "assistant" ? "assistant" : "user";
         // Trim and enforce max 2,000 characters per message
         const content = m.content.trim().slice(0, 2000);
         if (content.length > 0) {

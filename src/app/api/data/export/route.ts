@@ -5,8 +5,12 @@ import { logAudit } from "@/lib/services/audit";
 
 function escapeCSV(val: any): string {
   if (val === null || val === undefined) return '""';
-  const str = String(val).replace(/"/g, '""');
-  return `"${str}"`;
+  let str = String(val);
+  // Neutralize CSV/spreadsheet formula injection (=, +, -, @, tab, CR) unless plain numeric
+  if (/^[\t\r ]*[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str.trim())) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
 }
 
 export async function GET(request: Request) {
@@ -131,6 +135,8 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="${filename}"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store, must-revalidate",
       },
     });
   } catch (error: any) {

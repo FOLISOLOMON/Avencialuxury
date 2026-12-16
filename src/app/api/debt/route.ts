@@ -20,6 +20,12 @@ export async function GET(request: Request) {
     const view = searchParams.get("view");
 
     if (view === "summary") {
+      if (auth!.user.role !== "OWNER") {
+        return NextResponse.json(
+          { success: false, error: "Forbidden: Access requires OWNER privileges." },
+          { status: 403 }
+        );
+      }
       const summary = await getDebtDashboardSummary(auth!.businessId);
       return NextResponse.json({ success: true, data: serializePlainObject(summary) });
     }
@@ -106,7 +112,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const { auth, errorResponse } = await requireAuth(request);
+    const { auth, errorResponse } = await requireAuth(request, { allowedRoles: ["OWNER"] });
     if (errorResponse) return errorResponse;
 
     const body = await request.json();

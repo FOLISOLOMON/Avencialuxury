@@ -170,6 +170,9 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
       },
     });
     if (existingPayment) {
+      if (existingPayment.businessId !== businessId) {
+        throw new Error("Idempotency key conflict across business boundaries.");
+      }
       return {
         debtPayment: existingPayment,
         allocationBreakdown: Array.isArray(existingPayment.allocationBreakdown)
@@ -195,11 +198,9 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
   const result = await prisma.$transaction(
     async (tx) => {
       if (cleanIdempotencyKey) {
-        try {
+        if (typeof (tx as any).$queryRaw === "function") {
           const lockKey = `debt_idemp:${businessId}:${cleanIdempotencyKey}`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-        } catch {
-          // Ignore advisory lock if running on mock adapter
+          await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))::text`;
         }
 
         const existingInTx = await tx.debtPayment.findUnique({
@@ -210,6 +211,9 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
           },
         });
         if (existingInTx) {
+          if (existingInTx.businessId !== businessId) {
+            throw new Error("Idempotency key conflict across business boundaries.");
+          }
           return {
             debtPayment: existingInTx,
             allocationBreakdown: Array.isArray(existingInTx.allocationBreakdown)
@@ -219,6 +223,12 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
             isIdempotentReplay: true,
           };
         }
+      }
+
+      // Customer-scoped advisory lock serializes concurrent debt payments against the same customer
+      if (typeof (tx as any).$queryRaw === "function") {
+        const custLockKey = `debt_customer:${businessId}:${customerId}`;
+        await (tx as any).$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${custLockKey}))::text`;
       }
       // Re-fetch all unpaid/partial sales inside the transaction
       const unpaidSales = await tx.sale.findMany({

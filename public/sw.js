@@ -1,4 +1,4 @@
-const CACHE_NAME = "avencia-mobile-v7";
+const CACHE_NAME = "avencia-mobile-v8";
 const SHELL_ASSETS = [
   "/quick-price",
   "/mobile",
@@ -68,8 +68,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Bypass service worker for public digital contact page and vCard download
-  if (url.pathname === "/connect" || url.pathname.startsWith("/connect/")) {
+  // Bypass service worker for public digital contact page, vCard download, and public luxury storefront
+  if (
+    url.pathname === "/connect" ||
+    url.pathname.startsWith("/connect/") ||
+    [
+      "/store",
+      "/shop",
+      "/collections",
+      "/fragrance-finder",
+      "/cart",
+      "/checkout",
+      "/order-confirmation",
+      "/order-status",
+      "/contact",
+      "/account",
+      "/api/storefront",
+    ].some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
+  ) {
     return;
   }
 

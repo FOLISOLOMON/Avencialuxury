@@ -36,10 +36,6 @@ function verifyCronAuth(req: NextRequest): boolean {
     if (token && safeCompareSecret(token, cronSecret)) return true;
   }
 
-  const { searchParams } = new URL(req.url);
-  const querySecret = searchParams.get("secret")?.trim();
-  if (querySecret && safeCompareSecret(querySecret, cronSecret)) return true;
-
   return false;
 }
 

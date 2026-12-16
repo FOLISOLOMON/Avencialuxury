@@ -2,14 +2,17 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { isPublicClientPath } from "@/lib/storefront/routes";
 
 export function ServiceWorkerRegister() {
   const pathname = usePathname();
-  const isPublicConnectRoute =
-    pathname === "/connect" || Boolean(pathname?.startsWith("/connect/"));
+  const isPublicRoute =
+    pathname === "/connect" ||
+    Boolean(pathname?.startsWith("/connect/")) ||
+    isPublicClientPath(pathname);
 
   useEffect(() => {
-    if (isPublicConnectRoute) return;
+    if (isPublicRoute) return;
 
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker
@@ -24,7 +27,7 @@ export function ServiceWorkerRegister() {
           console.warn("[Avencia SW] Service Worker registration failed:", err);
         });
     }
-  }, [isPublicConnectRoute]);
+  }, [isPublicRoute]);
 
   return null;
 }

@@ -432,8 +432,7 @@ export async function executeAITool(
             // PII minimization: Phone numbers redacted for external AI safety
             phone: c.phone ? `${c.phone.slice(0, 3)}****${c.phone.slice(-3)}` : "None",
             outstandingBalance: c.totalOutstandingDebt,
-            totalOrders: c.totalOrders,
-            totalSpend: c.totalSpend,
+            ...(isOwner ? { totalOrders: c.totalOrders, totalSpend: c.totalSpend } : {}),
             lastPurchaseDate: c.lastPurchaseDate ? new Date(c.lastPurchaseDate).toISOString().split("T")[0] : "N/A",
           }));
 
@@ -467,6 +466,10 @@ export async function executeAITool(
         const match = customers[0];
         const fullCustomer = await getCustomerById(match.id, businessId);
 
+        const visibleSales = (fullCustomer?.sales || [])
+          .filter((s: any) => isOwner || s.creatorId === authUser.id)
+          .slice(0, 5);
+
         return {
           toolName,
           success: true,
@@ -475,12 +478,16 @@ export async function executeAITool(
             id: match.id,
             name: match.name,
             phone: match.phone ? `${match.phone.slice(0, 3)}****${match.phone.slice(-3)}` : "None",
-            totalOrders: match.totalOrders,
-            totalSpend: match.totalSpend,
             outstandingBalance: match.totalOutstandingDebt,
             lastPurchaseDate: match.lastPurchaseDate ? match.lastPurchaseDate.toISOString().split("T")[0] : null,
-            ...(isOwner ? { totalProfitGenerated: match.totalProfit } : {}),
-            recentSales: fullCustomer?.sales.slice(0, 5).map((s) => ({
+            ...(isOwner
+              ? {
+                  totalOrders: match.totalOrders,
+                  totalSpend: match.totalSpend,
+                  totalProfitGenerated: match.totalProfit,
+                }
+              : {}),
+            recentSales: visibleSales.map((s: any) => ({
               saleId: s.id,
               date: s.saleDate.toISOString().split("T")[0],
               totalAmount: s.totalAmount.toNumber(),
@@ -501,9 +508,8 @@ export async function executeAITool(
           name: p.name,
           sku: p.sku,
           unitsSold: p.unitsSold,
-          revenue: p.revenue,
           currentStock: p.currentStock,
-          ...(isOwner ? { profit: p.profit, marginPct: p.margin } : {}),
+          ...(isOwner ? { revenue: p.revenue, profit: p.profit, marginPct: p.margin } : {}),
         }));
 
         return {

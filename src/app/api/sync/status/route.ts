@@ -21,6 +21,7 @@ export async function GET(request: Request) {
       lastBatch,
       lastTeamUser,
       lastInvitation,
+      lastOnlineOrder,
     ] = await Promise.all([
       prisma.product.findFirst({
         where: { businessId },
@@ -64,6 +65,13 @@ export async function GET(request: Request) {
         orderBy: { createdAt: "desc" },
         select: { createdAt: true },
       }),
+      prisma.onlineOrder
+        .findFirst({
+          where: { businessId },
+          orderBy: { updatedAt: "desc" },
+          select: { updatedAt: true },
+        })
+        .catch(() => null),
     ]);
 
     const versions = {
@@ -77,6 +85,9 @@ export async function GET(request: Request) {
         lastTeamUser?.updatedAt ? new Date(lastTeamUser.updatedAt).getTime() : 0,
         lastInvitation?.createdAt ? new Date(lastInvitation.createdAt).getTime() : 0
       ),
+      "online-orders": lastOnlineOrder?.updatedAt
+        ? new Date(lastOnlineOrder.updatedAt).getTime()
+        : 0,
       timestamp: Date.now(),
     };
 

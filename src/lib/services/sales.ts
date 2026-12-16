@@ -203,6 +203,26 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         }
       }
 
+      if (input.customerId) {
+        if (typeof tx.customer?.findFirst === "function") {
+          const validCustomer = await tx.customer.findFirst({
+            where: { id: input.customerId, businessId: input.businessId },
+            select: { id: true },
+          });
+          if (!validCustomer) {
+            throw new Error("Customer not found in this business");
+          }
+        } else if (typeof tx.customer?.findMany === "function") {
+          const customers = await tx.customer.findMany({
+            where: { businessId: input.businessId },
+            select: { id: true },
+          });
+          if (!customers.some((c: any) => c.id === input.customerId)) {
+            throw new Error("Customer not found in this business");
+          }
+        }
+      }
+
       const saleItemAllocations: Array<{
         productId: string;
         batchId: string;
@@ -223,14 +243,19 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
       }> = [];
       const inventoryTxns: Array<{ productId: string; batchId: string; quantity: number }> = [];
 
+      // Track running in-transaction remaining quantities & pesewa costs per BatchItem
+      // so duplicate productId lines in the same sale cannot allocate from stale DB snapshots.
+      const remainingQtyByBatchItemId = new Map<string, number>();
+      const remainingCostByBatchItemId = new Map<string, bigint>();
+
       let grandTotalRevenue = 0;
       let grandTotalCost = 0;
 
       for (const item of input.items) {
-        if (item.quantity <= 0) {
-          throw new Error("Sale item quantity must be greater than zero");
+        if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+          throw new Error("Sale item quantity must be a positive integer greater than zero");
         }
-        if (item.unitPrice < 0) {
+        if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
           throw new Error("Unit price cannot be negative");
         }
 
@@ -258,13 +283,20 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
           },
         });
 
-        const fifoBatches: AvailableBatchStock[] = activeBatchItems.map((bi: any) => ({
-          batchId: bi.batchId,
-          batchReference: bi.batch.reference,
-          unitCost: bi.unitCost.toNumber(),
-          quantityRemaining: bi.quantityRemaining,
-          purchaseDate: bi.batch.purchaseDate,
-        }));
+        const fifoBatches: AvailableBatchStock[] = activeBatchItems
+          .map((bi: any) => {
+            const effectiveQty = remainingQtyByBatchItemId.has(bi.id)
+              ? remainingQtyByBatchItemId.get(bi.id)!
+              : bi.quantityRemaining;
+            return {
+              batchId: bi.batchId,
+              batchReference: bi.batch.reference,
+              unitCost: bi.unitCost.toNumber(),
+              quantityRemaining: effectiveQty,
+              purchaseDate: bi.batch.purchaseDate,
+            };
+          })
+          .filter((b: AvailableBatchStock) => b.quantityRemaining > 0);
 
         const fifoResult = allocateStockFIFO(fifoBatches, item.quantity);
 
@@ -282,6 +314,9 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         for (const alloc of fifoResult.allocations) {
           const matchingBatchItem = activeBatchItems.find((bi: any) => bi.batchId === alloc.batchId);
           if (matchingBatchItem) {
+            const currentQtyRemaining = remainingQtyByBatchItemId.has(matchingBatchItem.id)
+              ? remainingQtyByBatchItemId.get(matchingBatchItem.id)!
+              : matchingBatchItem.quantityRemaining;
             const revenue = Math.round(alloc.quantity * item.unitPrice * 100) / 100;
 
             let costPesewas: bigint | null = null;
@@ -293,16 +328,28 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
               matchingBatchItem.remainingCostPesewas !== null &&
               matchingBatchItem.remainingCostPesewas !== undefined
             ) {
+              const currentCostRemaining = remainingCostByBatchItemId.has(matchingBatchItem.id)
+                ? remainingCostByBatchItemId.get(matchingBatchItem.id)!
+                : BigInt(matchingBatchItem.remainingCostPesewas);
               const pesewaResult = consumeBatchItemCostPesewas({
-                quantityRemaining: matchingBatchItem.quantityRemaining,
-                remainingCostPesewas: BigInt(matchingBatchItem.remainingCostPesewas),
+                quantityRemaining: currentQtyRemaining,
+                remainingCostPesewas: currentCostRemaining,
                 deductQuantity: alloc.quantity,
               });
               costPesewas = pesewaResult.consumedCostPesewas;
               cost = Number(formatPesewasToDecimalString(costPesewas));
+              remainingCostByBatchItemId.set(
+                matchingBatchItem.id,
+                currentCostRemaining - pesewaResult.consumedCostPesewas
+              );
             } else {
               cost = Math.round(alloc.quantity * alloc.unitCost * 100) / 100;
             }
+
+            remainingQtyByBatchItemId.set(
+              matchingBatchItem.id,
+              currentQtyRemaining - alloc.quantity
+            );
 
             const profit = Math.round((revenue - cost) * 100) / 100;
 
@@ -337,7 +384,11 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         }
       }
 
-      const discount = Math.round((input.discount || 0) * 100) / 100;
+      const rawDiscount = input.discount ?? 0;
+      if (typeof rawDiscount !== "number" || !Number.isFinite(rawDiscount) || rawDiscount < 0) {
+        throw new Error("Discount must be a valid non-negative number");
+      }
+      const discount = Math.round(rawDiscount * 100) / 100;
       const subtotal = Math.round(grandTotalRevenue * 100) / 100;
 
       if (discount > subtotal) {
@@ -348,10 +399,41 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
       const totalCost = Math.round(grandTotalCost * 100) / 100;
       const grossProfit = Math.round((totalAmount - totalCost) * 100) / 100;
 
+      // Validate split-tender payments BEFORE creating Sale
+      let splitTotal: number | null = null;
+      if (input.payments && input.payments.length > 0) {
+        let sum = 0;
+        for (let i = 0; i < input.payments.length; i++) {
+          const p = input.payments[i];
+          const amt = Math.round(Number(p.amount) * 100) / 100;
+          if (!Number.isFinite(amt) || amt <= 0) {
+            throw new Error(`Split payment tender #${i + 1} must have a positive amount.`);
+          }
+          sum = Math.round((sum + amt) * 100) / 100;
+        }
+        if (sum > totalAmount) {
+          throw new Error(
+            `Split payment total (GH₵${sum.toFixed(2)}) cannot exceed sale total amount (GH₵${totalAmount.toFixed(2)}).`
+          );
+        }
+        if (input.amountPaid !== undefined && input.amountPaid !== null) {
+          const cleanReqPaid = Math.round(input.amountPaid * 100) / 100;
+          if (Math.abs(sum - cleanReqPaid) > 0.01) {
+            throw new Error(
+              `Split payments total (GH₵${sum.toFixed(2)}) must match amountPaid (GH₵${cleanReqPaid.toFixed(2)}).`
+            );
+          }
+        }
+        splitTotal = sum;
+      }
+
       // Calculate Payment Status & Balance Due
-      const amountPaid = input.amountPaid !== undefined && input.amountPaid !== null
-        ? Math.min(totalAmount, Math.max(0, Math.round(input.amountPaid * 100) / 100))
-        : totalAmount;
+      const amountPaid =
+        splitTotal !== null
+          ? splitTotal
+          : input.amountPaid !== undefined && input.amountPaid !== null
+          ? Math.min(totalAmount, Math.max(0, Math.round(input.amountPaid * 100) / 100))
+          : totalAmount;
 
       const balanceDue = Math.max(0, Math.round((totalAmount - amountPaid) * 100) / 100);
 
@@ -539,7 +621,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
 
       return { sale, isIdempotentReplay: false };
     },
-    { maxWait: 10000, timeout: 20000 }
+    { maxWait: 15000, timeout: 45000 }
   );
 
   const createdSale = txOutcome.sale;
@@ -710,7 +792,23 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
       const lockBatchItemIds = sortDeterministicIds(resolvedBatchItems.map((bi: any) => bi.id));
       await acquireInventoryLocks(tx, { batchItemIds: lockBatchItemIds });
 
-      // Re-verify Sale status inside transaction after acquiring locks
+      // Re-verify Sale status & active debt payments inside transaction after acquiring locks
+      if (sale.customerId && typeof tx.$queryRaw === "function") {
+        const custLockKey = `debt_customer:${sale.businessId}:${sale.customerId}`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${custLockKey}))::text`;
+      }
+      const hasActiveDebtsInTx = await hasActiveDebtPaymentsForSale(
+        tx,
+        sale.businessId,
+        sale.id,
+        sale.customerId
+      );
+      if (hasActiveDebtsInTx) {
+        throw new Error(
+          `Cannot void Sale #${sale.id.slice(-6)} because customer debt payment(s) have been collected against it. Reverse the associated debt payment(s) first to preserve cash and customer balance integrity.`
+        );
+      }
+
       const lockedSale = await tx.sale.findUniqueOrThrow({
         where: { id: saleId },
       });

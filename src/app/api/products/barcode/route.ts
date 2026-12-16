@@ -20,6 +20,8 @@ interface CachedBarcodeData {
 
 const barcodeCache = new Map<string, CachedBarcodeData>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_BARCODE_CACHE_ENTRIES = 1000;
+const SAFE_BARCODE_REGEX = /^[A-Za-z0-9\-_]{3,64}$/;
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 3500): Promise<Response> {
   const controller = new AbortController();
@@ -51,7 +53,7 @@ function inferGender(text: string): string | null {
 }
 
 async function fetchExternalBarcodeData(barcode: string) {
-  const cleanCode = barcode.trim();
+  const cleanCode = encodeURIComponent(barcode.trim());
 
   // 1. Open Beauty Facts (Cosmetics, Fragrances, Perfumes)
   try {
@@ -202,6 +204,12 @@ export async function GET(request: Request) {
     }
 
     const cleanBarcode = barcode.trim();
+    if (!SAFE_BARCODE_REGEX.test(cleanBarcode)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid barcode format. Only alphanumeric characters, hyphens, and underscores (3-64 chars) are allowed." },
+        { status: 400 }
+      );
+    }
 
     // 1. Check local Avencia database first
     const localProduct = await getProductByBarcode(cleanBarcode, auth!.businessId);
@@ -256,7 +264,11 @@ export async function GET(request: Request) {
     // 3. Query external Internet barcode registries
     const externalProduct = await fetchExternalBarcodeData(cleanBarcode);
     if (externalProduct) {
-      // Store in memory cache
+      // Store in bounded memory cache
+      if (barcodeCache.size >= MAX_BARCODE_CACHE_ENTRIES) {
+        const oldestKey = barcodeCache.keys().next().value;
+        if (oldestKey) barcodeCache.delete(oldestKey);
+      }
       barcodeCache.set(cleanBarcode, { data: externalProduct, timestamp: Date.now() });
       console.log(`[BARCODE] Product found: true (Online: ${externalProduct.name})`);
 

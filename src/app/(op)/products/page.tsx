@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import { formatCurrency, generateProductSku } from "@/lib/utils";
 import { normalizeBarcode } from "@/lib/barcode/decoder";
+import { ProductImageUploader } from "@/components/products/ProductImageUploader";
+import { getOptimizedProductImageUrl } from "@/lib/media/cloudinary-core";
 import {
   Button,
   IconButton,
@@ -98,12 +100,16 @@ export default function ProductsPage() {
   const [fragranceNotesCsv, setFragranceNotesCsv] = useState("");
   const [occasionTagsCsv, setOccasionTagsCsv] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [addUploading, setAddUploading] = useState(false);
+  const addTempUploadsRef = useRef<string[]>([]);
   const [activeBatches, setActiveBatches] = useState<Array<{ id: string; reference: string }>>([]);
   const [selectedBatchId, setSelectedBatchId] = useState("");
 
   // Edit Product Sheet
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editUploading, setEditUploading] = useState(false);
+  const editTempUploadsRef = useRef<string[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
 
   // Edit Form Fields
@@ -204,7 +210,33 @@ export default function ProductsPage() {
     };
   }, [search]);
 
+  const cleanupOrphanUploads = (urls: string[], keepUrl?: string | null) => {
+    const unique = Array.from(new Set(urls.filter((u) => u && u !== keepUrl)));
+    for (const url of unique) {
+      fetch("/api/products/image-cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: url }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+  };
+
+  const closeAddModal = () => {
+    cleanupOrphanUploads(addTempUploadsRef.current);
+    addTempUploadsRef.current = [];
+    setIsAddOpen(false);
+  };
+
+  const closeEditModal = () => {
+    cleanupOrphanUploads(editTempUploadsRef.current, editingProduct?.imageUrl || null);
+    editTempUploadsRef.current = [];
+    setEditingProduct(null);
+  };
+
   const openAddModal = () => {
+    addTempUploadsRef.current = [];
+    setAddUploading(false);
     setAddError(null);
     setLookupInfo(null);
     setSelectedBatchId("");
@@ -247,6 +279,8 @@ export default function ProductsPage() {
     setEditFragranceNotesCsv(Array.isArray(p.fragranceNotes) ? p.fragranceNotes.join(", ") : "");
     setEditOccasionTagsCsv(Array.isArray(p.occasionTags) ? p.occasionTags.join(", ") : "");
     setEditImageUrl(p.imageUrl || "");
+    editTempUploadsRef.current = [];
+    setEditUploading(false);
     setEditError(null);
   };
 
@@ -336,6 +370,8 @@ export default function ProductsPage() {
 
       const json = await res.json();
       if (json.success) {
+        cleanupOrphanUploads(addTempUploadsRef.current, imageUrl.trim() || null);
+        addTempUploadsRef.current = [];
         setIsAddOpen(false);
         if (typeof window !== "undefined") {
           window.dispatchEvent(new CustomEvent("avencia:sync:products"));
@@ -406,6 +442,10 @@ export default function ProductsPage() {
         setEditError(json.error || "Failed to update product");
         return;
       }
+
+      // Clean up any intermediate temporary uploads made during this edit session that were not chosen
+      cleanupOrphanUploads(editTempUploadsRef.current, editImageUrl.trim() || null);
+      editTempUploadsRef.current = [];
 
       const stockDelta = parsedTargetStock - currentStock;
       if (stockDelta !== 0) {
@@ -669,9 +709,22 @@ export default function ProductsPage() {
                       className="hover:bg-secondary/40 transition-colors group"
                     >
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-foreground">{p.name}</div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
-                          {p.sku ? `SKU: ${p.sku}` : p.barcode ? `Barcode: ${p.barcode}` : "—"}
+                        <div className="flex items-center gap-3">
+                          {p.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={getOptimizedProductImageUrl(p.imageUrl, "thumb") || p.imageUrl}
+                              alt={p.name}
+                              loading="lazy"
+                              className="w-9 h-9 rounded-lg object-cover border border-border shrink-0 bg-secondary"
+                            />
+                          )}
+                          <div>
+                            <div className="font-semibold text-foreground">{p.name}</div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              {p.sku ? `SKU: ${p.sku}` : p.barcode ? `Barcode: ${p.barcode}` : "—"}
+                            </div>
+                          </div>
                         </div>
                       </td>
 
@@ -827,7 +880,7 @@ export default function ProductsPage() {
       {/* ADD PRODUCT SHEET */}
       <Sheet
         isOpen={isAddOpen}
-        onClose={() => setIsAddOpen(false)}
+        onClose={closeAddModal}
         title="Add New Perfume"
         description="Add a new SKU to Avencia's product catalog"
       >
@@ -1031,11 +1084,12 @@ export default function ProductsPage() {
             />
           </div>
 
-          <Input
-            label="Product Image URL (Optional)"
+          <ProductImageUploader
             value={imageUrl}
-            onChange={(e) => setImageUrl(e.target.value)}
-            placeholder="https://..."
+            onChange={setImageUrl}
+            productHint={name}
+            onUploadingChange={setAddUploading}
+            onTempUploadedUrl={(u) => addTempUploadsRef.current.push(u)}
           />
 
           <Textarea
@@ -1051,7 +1105,7 @@ export default function ProductsPage() {
               variant="outline"
               size="md"
               className="flex-1"
-              onClick={() => setIsAddOpen(false)}
+              onClick={closeAddModal}
             >
               Cancel
             </Button>
@@ -1061,6 +1115,7 @@ export default function ProductsPage() {
               size="md"
               className="flex-1"
               isLoading={addSubmitting}
+              disabled={addUploading}
             >
               Save Product
             </Button>
@@ -1071,7 +1126,7 @@ export default function ProductsPage() {
       {/* EDIT PRODUCT SHEET */}
       <Sheet
         isOpen={!!editingProduct}
-        onClose={() => setEditingProduct(null)}
+        onClose={closeEditModal}
         title="Edit Product"
         description={editingProduct?.name}
       >
@@ -1210,11 +1265,12 @@ export default function ProductsPage() {
             />
           </div>
 
-          <Input
-            label="Product Image URL (Optional)"
+          <ProductImageUploader
             value={editImageUrl}
-            onChange={(e) => setEditImageUrl(e.target.value)}
-            placeholder="https://..."
+            onChange={setEditImageUrl}
+            productHint={editName}
+            onUploadingChange={setEditUploading}
+            onTempUploadedUrl={(u) => editTempUploadsRef.current.push(u)}
           />
 
           <Textarea
@@ -1229,7 +1285,7 @@ export default function ProductsPage() {
               variant="outline"
               size="md"
               className="flex-1"
-              onClick={() => setEditingProduct(null)}
+              onClick={closeEditModal}
             >
               Cancel
             </Button>
@@ -1249,6 +1305,7 @@ export default function ProductsPage() {
               size="md"
               className="flex-1"
               isLoading={editSubmitting}
+              disabled={editUploading}
             >
               Update Product
             </Button>

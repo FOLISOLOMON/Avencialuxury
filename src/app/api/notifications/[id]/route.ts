@@ -7,7 +7,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { auth, errorResponse } = await requireAuth(req);
+    const { auth, errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
     if (errorResponse) return errorResponse;
 
     const { id } = await params;

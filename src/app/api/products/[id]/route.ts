@@ -3,6 +3,11 @@ import { updateProduct, getProductById } from "@/lib/services/products";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
+import { validateCloudinaryProductImageUrl } from "@/lib/media/cloudinary-core";
+import {
+  deleteCloudinaryAssetIfUnreferenced,
+  getConfiguredCloudinaryCloudName,
+} from "@/lib/media/cloudinary";
 
 export async function GET(
   req: NextRequest,
@@ -106,6 +111,26 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: "Product not found" }, { status: 404 });
     }
 
+    let validatedImageUrl: string | null | undefined = undefined;
+    if (body.imageUrl !== undefined) {
+      if (body.imageUrl === null || String(body.imageUrl).trim() === "") {
+        validatedImageUrl = null;
+      } else {
+        const imgCheck = validateCloudinaryProductImageUrl(
+          String(body.imageUrl).trim(),
+          getConfiguredCloudinaryCloudName(),
+          { requireCloudName: true }
+        );
+        if (!imgCheck.valid || !imgCheck.normalizedUrl) {
+          return NextResponse.json(
+            { success: false, error: imgCheck.reason || "Invalid product image URL." },
+            { status: 400 }
+          );
+        }
+        validatedImageUrl = imgCheck.normalizedUrl;
+      }
+    }
+
     const updated = await updateProduct({
       id,
       businessId: auth!.businessId,
@@ -140,17 +165,23 @@ export async function PATCH(
             ? body.occasionTags.map(String)
             : []
           : undefined,
-      imageUrl:
-        body.imageUrl !== undefined
-          ? body.imageUrl
-            ? String(body.imageUrl).trim()
-            : null
-          : undefined,
+      imageUrl: validatedImageUrl,
       sellingPrice,
       defaultCostPrice,
       lowStockThreshold,
       isActive: body.isActive !== undefined ? Boolean(body.isActive) : undefined,
     });
+
+    // Safely clean up the previous Cloudinary asset ONLY after the product update succeeded
+    if (
+      validatedImageUrl !== undefined &&
+      existingProduct.imageUrl &&
+      existingProduct.imageUrl !== validatedImageUrl
+    ) {
+      deleteCloudinaryAssetIfUnreferenced(existingProduct.imageUrl).catch((cleanupErr) => {
+        console.warn("[ProductImageCleanup] Non-blocking cleanup warning:", cleanupErr);
+      });
+    }
 
     await logAudit({
       businessId: auth!.businessId,

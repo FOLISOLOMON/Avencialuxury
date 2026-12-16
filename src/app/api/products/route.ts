@@ -8,6 +8,8 @@ import {
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
 import { logAudit } from "@/lib/services/audit";
+import { validateCloudinaryProductImageUrl } from "@/lib/media/cloudinary-core";
+import { getConfiguredCloudinaryCloudName } from "@/lib/media/cloudinary";
 
 export async function GET(request: Request) {
   try {
@@ -159,6 +161,22 @@ export async function POST(request: Request) {
       initialStock = parsedStock;
     }
 
+    let validatedImageUrl: string | undefined = undefined;
+    if (body.imageUrl !== undefined && body.imageUrl !== null && String(body.imageUrl).trim() !== "") {
+      const imgCheck = validateCloudinaryProductImageUrl(
+        String(body.imageUrl).trim(),
+        getConfiguredCloudinaryCloudName(),
+        { requireCloudName: true }
+      );
+      if (!imgCheck.valid || !imgCheck.normalizedUrl) {
+        return NextResponse.json(
+          { success: false, error: imgCheck.reason || "Invalid product image URL." },
+          { status: 400 }
+        );
+      }
+      validatedImageUrl = imgCheck.normalizedUrl;
+    }
+
     const product = await createProduct({
       businessId: auth!.businessId,
       name: body.name.trim(),
@@ -172,7 +190,7 @@ export async function POST(request: Request) {
       fragranceNotes: Array.isArray(body.fragranceNotes) ? body.fragranceNotes.map(String) : undefined,
       concentration: body.concentration ? String(body.concentration).trim() : undefined,
       occasionTags: Array.isArray(body.occasionTags) ? body.occasionTags.map(String) : undefined,
-      imageUrl: body.imageUrl ? String(body.imageUrl).trim() : undefined,
+      imageUrl: validatedImageUrl,
       sellingPrice,
       defaultCostPrice,
       lowStockThreshold,

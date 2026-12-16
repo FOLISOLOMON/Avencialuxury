@@ -19,6 +19,7 @@ import {
   writeStoredQuickPriceScope,
 } from "@/lib/quick-price/cache";
 import { QuickPriceOverlay } from "./QuickPriceOverlay";
+import { isPublicClientPath } from "@/lib/storefront/routes";
 
 const PUBLIC_PREFIXES = [
   "/login",
@@ -50,9 +51,7 @@ const QuickPriceContext = createContext<QuickPriceContextValue | undefined>(unde
 
 export function QuickPriceProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isPublicRoute =
-    !pathname ||
-    PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+  const isPublicRoute = isPublicClientPath(pathname);
 
   const [isOpen, setIsOpen] = useState(false);
   const [products, setProducts] = useState<QuickPriceProduct[]>([]);

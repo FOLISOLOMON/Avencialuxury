@@ -3,9 +3,24 @@ import { prisma } from "@/lib/db/prisma";
 import { hashToken } from "@/lib/auth/token";
 import { acceptWorkerInvitation } from "@/lib/services/team";
 import { createDatabaseSession, SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECONDS } from "@/lib/auth/session";
+import { checkDistributedRateLimit, getClientIpAddress } from "@/lib/storefront/rate-limit";
 
 export async function GET(request: Request) {
   try {
+    const ip = getClientIpAddress(request);
+    const rl = await checkDistributedRateLimit(`invite_get_ip:${ip}`, {
+      maxRequests: 20,
+      windowMs: 15 * 60_000,
+      sharedStore: "db",
+      ipAddress: ip,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many invitation lookup attempts. Please wait before trying again." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const token = searchParams.get("token");
 
@@ -55,6 +70,20 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIpAddress(request);
+    const rl = await checkDistributedRateLimit(`invite_post_ip:${ip}`, {
+      maxRequests: 10,
+      windowMs: 15 * 60_000,
+      sharedStore: "db",
+      ipAddress: ip,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many invitation acceptance attempts. Please wait before trying again." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
+    }
+
     const body = await request.json();
     const { token, password } = body || {};
 
@@ -93,11 +122,12 @@ export async function POST(request: Request) {
     });
 
     const isProduction = process.env.NODE_ENV === "production";
+    const isHttps = request.url.startsWith("https://") || request.headers.get("x-forwarded-proto") === "https";
     response.cookies.set({
       name: SESSION_COOKIE_NAME,
       value: sessionToken,
       httpOnly: true,
-      secure: isProduction,
+      secure: isProduction && isHttps,
       sameSite: "lax",
       maxAge: SESSION_MAX_AGE_SECONDS,
       path: "/",

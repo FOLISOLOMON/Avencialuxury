@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { ShieldAlert, LogOut, Loader2 } from "lucide-react";
 import { clearAllOfflineData } from "@/lib/mobile/db";
 import { clearQuickPriceCache } from "@/lib/quick-price/cache";
+import { isPublicClientPath } from "@/lib/storefront/routes";
 
 const PUBLIC_PREFIXES = [
   "/login",
@@ -30,8 +31,7 @@ export function SessionMonitor() {
   const isEjectingRef = useRef(false);
   const heartbeatTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  const isPublicRoute =
-    !pathname || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  const isPublicRoute = isPublicClientPath(pathname);
 
   const triggerEjection = async (reason: "deactivated" | "revoked" | "unauthorized") => {
     if (isEjectingRef.current) return;

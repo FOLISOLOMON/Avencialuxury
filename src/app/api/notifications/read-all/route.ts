@@ -4,7 +4,7 @@ import { requireAuth } from "@/lib/auth/session";
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { auth, errorResponse } = await requireAuth(req);
+    const { auth, errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
     if (errorResponse) return errorResponse;
 
     const count = await markAllNotificationsAsRead(auth!.businessId);

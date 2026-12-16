@@ -390,10 +390,20 @@ describe("Stage 4 — Operational Financial Record Correction & Collections Inte
 
   it("4.4 Executive reports page filters both sales and expenses on CUSTOM date range", () => {
     const reportsPage = readRepoFile("src/app/(op)/reports/page.tsx");
-    const matches = reportsPage.match(/if \(dateRange === "CUSTOM" && customStart && customEnd\)/g);
     assert.ok(
-      matches && matches.length >= 2,
-      "Both filteredSales and filteredExpenses must handle dateRange === CUSTOM"
+      reportsPage.includes("function getDateWindow(") &&
+        reportsPage.includes('if (range === "CUSTOM" && customStart && customEnd)'),
+      "getDateWindow() must compute custom start/end bounds for range === CUSTOM"
+    );
+    assert.ok(
+      reportsPage.includes("getDateWindow(dateRange, customStart, customEnd)"),
+      "windowRange must compute the active window via getDateWindow(dateRange, customStart, customEnd)"
+    );
+    assert.ok(
+      reportsPage.includes("const windowSalesAll") &&
+        reportsPage.includes("const windowExpensesAll") &&
+        (reportsPage.match(/d >= windowRange\.start && d <= windowRange\.end/g)?.length ?? 0) >= 2,
+      "Both windowSalesAll and windowExpensesAll must filter against windowRange.start and windowRange.end"
     );
   });
 });

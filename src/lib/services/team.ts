@@ -333,11 +333,19 @@ export async function acceptWorkerInvitation(params: {
   const passwordHash = await hashPassword(params.password);
 
   const user = await prisma.$transaction(async (tx) => {
-    // 1. Mark invitation as used
-    await tx.workerInvitation.update({
-      where: { id: invitation.id },
+    // 1. Atomically claim invitation so concurrent replays cannot reuse it
+    const claimed = await tx.workerInvitation.updateMany({
+      where: {
+        id: invitation.id,
+        usedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
       data: { usedAt: new Date() },
     });
+    if (claimed.count !== 1) {
+      throw new Error("This invitation has already been used, revoked, or expired.");
+    }
 
     // 2. Create or update user strictly with role: WORKER
     const existing = await tx.user.findUnique({ where: { email: invitation.email } });

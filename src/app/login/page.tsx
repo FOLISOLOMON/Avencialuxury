@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { sanitizeReturnUrl } from "@/lib/auth/redirect";
 
 function LoginHeroBackdrop() {
   return (
@@ -149,16 +150,12 @@ function LoginForm() {
       const user = data.user || data.data?.user;
       const role = user?.role;
 
+      const safeReturnUrl = sanitizeReturnUrl(returnUrl, { role });
       let destination = "/";
       if (role === "WORKER") {
-        destination = "/mobile";
-      } else if (
-        returnUrl &&
-        !returnUrl.startsWith("/api") &&
-        returnUrl !== "/login" &&
-        !returnUrl.startsWith("/login?")
-      ) {
-        destination = returnUrl;
+        destination = safeReturnUrl || "/mobile";
+      } else if (safeReturnUrl) {
+        destination = safeReturnUrl;
       } else if (isMobile) {
         destination = "/mobile";
       } else {

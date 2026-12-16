@@ -24,6 +24,7 @@ import {
   BookOpen,
   HeartHandshake,
   Tag,
+  Globe,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -52,6 +53,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "Operations",
     items: [
       { name: "Sales & POS", href: "/sales", icon: ShoppingBag },
+      { name: "Online Orders", href: "/online-orders", icon: Globe },
       { name: "Products", href: "/products", icon: Package },
       { name: "Quick Price", href: "/quick-price", icon: Tag, badge: "Ctrl+K" },
       { name: "Batches", href: "/batches", icon: Layers },
@@ -92,6 +94,7 @@ export function DesktopSidebar() {
   const { resolvedTheme, setTheme } = useTheme();
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
   const [pendingStockMatches, setPendingStockMatches] = React.useState(0);
+  const [pendingOnlineOrders, setPendingOnlineOrders] = React.useState(0);
 
   React.useEffect(() => {
     const fetchPending = async () => {
@@ -116,18 +119,33 @@ export function DesktopSidebar() {
         // ignore
       }
     };
+    const fetchPendingOnlineOrders = async () => {
+      try {
+        const res = await fetch("/api/online-orders?status=AWAITING_REVIEW");
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data)) {
+          setPendingOnlineOrders(json.data.length);
+        }
+      } catch (e) {
+        // ignore
+      }
+    };
     fetchPending();
     fetchPendingMatches();
+    fetchPendingOnlineOrders();
 
     const handleSync = () => fetchPending();
     const handleCiSync = () => fetchPendingMatches();
+    const handleOnlineOrderSync = () => fetchPendingOnlineOrders();
     window.addEventListener("avencia:sync:cancellations", handleSync);
     window.addEventListener("avencia:sync:sales", handleSync);
     window.addEventListener("avencia:sync:customer-intelligence", handleCiSync);
+    window.addEventListener("avencia:sync:online-orders", handleOnlineOrderSync);
     return () => {
       window.removeEventListener("avencia:sync:cancellations", handleSync);
       window.removeEventListener("avencia:sync:sales", handleSync);
       window.removeEventListener("avencia:sync:customer-intelligence", handleCiSync);
+      window.removeEventListener("avencia:sync:online-orders", handleOnlineOrderSync);
     };
   }, []);
 
@@ -175,6 +193,7 @@ export function DesktopSidebar() {
                 const isActive = pathname === item.href;
                 const Icon = item.icon;
                 const isSales = item.href === "/sales";
+                const isOnlineOrders = item.href === "/online-orders";
                 const isCustomerIntel = item.href === "/customer-intelligence";
 
                 return (
@@ -201,6 +220,10 @@ export function DesktopSidebar() {
                     {isSales && pendingCancellations > 0 ? (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-warning text-warning-foreground animate-pulse">
                         {pendingCancellations}
+                      </span>
+                    ) : isOnlineOrders && pendingOnlineOrders > 0 ? (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500 text-white">
+                        {pendingOnlineOrders}
                       </span>
                     ) : isCustomerIntel && pendingStockMatches > 0 ? (
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">

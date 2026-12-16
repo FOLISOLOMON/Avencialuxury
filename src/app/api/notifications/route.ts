@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : 20;
     const cursor = searchParams.get("cursor") || undefined;
 
-    const { auth, errorResponse } = await requireAuth(req);
+    const { auth, errorResponse } = await requireAuth(req, { allowedRoles: ["OWNER"] });
     if (errorResponse) return errorResponse;
     const businessId = auth!.businessId;
 

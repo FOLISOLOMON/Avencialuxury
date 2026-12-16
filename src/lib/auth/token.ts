@@ -146,11 +146,29 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
 
     if (!isValid) return null;
 
+    const header = JSON.parse(base64UrlToUtf8(encodedHeader));
+    if (!header || header.alg !== "HS256") {
+      return null;
+    }
+
     const payload: SessionPayload = JSON.parse(base64UrlToUtf8(encodedPayload));
+    if ((payload as any).scope && (payload as any).scope !== "staff") {
+      return null; // Reject non-staff tokens (e.g. storefront customer tokens)
+    }
+    if (
+      typeof payload.userId !== "string" ||
+      !payload.userId.trim() ||
+      typeof payload.sessionId !== "string" ||
+      !payload.sessionId.trim() ||
+      typeof payload.role !== "string" ||
+      !payload.role.trim()
+    ) {
+      return null;
+    }
     const now = Math.floor(Date.now() / 1000);
 
-    if (payload.exp && payload.exp < now) {
-      return null; // Expired
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= now) {
+      return null; // Missing, invalid, or expired
     }
 
     return payload;

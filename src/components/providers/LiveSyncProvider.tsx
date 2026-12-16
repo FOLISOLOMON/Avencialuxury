@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { syncManager } from "@/lib/mobile/sync";
+import { isPublicClientPath } from "@/lib/storefront/routes";
 
 const PUBLIC_PREFIXES = [
   "/login",
@@ -18,11 +19,7 @@ export function LiveSyncProvider() {
   const lastVersionsRef = useRef<Record<string, number>>({});
   const isCheckingRef = useRef(false);
 
-  const isPublicRoute =
-    !pathname ||
-    PUBLIC_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-    );
+  const isPublicRoute = isPublicClientPath(pathname);
 
   useEffect(() => {
     if (typeof window === "undefined" || isPublicRoute) return;

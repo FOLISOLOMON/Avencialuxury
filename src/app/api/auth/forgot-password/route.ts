@@ -3,10 +3,25 @@ import { prisma, DEFAULT_BUSINESS_ID } from "@/lib/db/prisma";
 import { hashToken } from "@/lib/auth/token";
 import { logAudit } from "@/lib/services/audit";
 import { sendPasswordResetEmail } from "@/lib/services/email";
+import { checkDistributedRateLimit, getClientIpAddress } from "@/lib/storefront/rate-limit";
 import crypto from "crypto";
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIpAddress(request);
+    const ipRl = await checkDistributedRateLimit(`staff_forgot_ip:${ip}`, {
+      maxRequests: 5,
+      windowMs: 15 * 60_000,
+      sharedStore: "db",
+      ipAddress: ip,
+    });
+    if (!ipRl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many password reset requests. Please wait before trying again." },
+        { status: 429, headers: { "Retry-After": String(ipRl.retryAfterSeconds) } }
+      );
+    }
+
     const body = await request.json();
     const { email } = body || {};
 
@@ -18,6 +33,18 @@ export async function POST(request: Request) {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const emailRl = await checkDistributedRateLimit(`staff_forgot_email:${normalizedEmail}`, {
+      maxRequests: 3,
+      windowMs: 15 * 60_000,
+      sharedStore: "db",
+      ipAddress: ip,
+    });
+    if (!emailRl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many password reset requests. Please wait before trying again." },
+        { status: 429, headers: { "Retry-After": String(emailRl.retryAfterSeconds) } }
+      );
+    }
 
     // Do NOT reveal whether account exists (timing attack & email enumeration protection)
     const user = await prisma.user.findUnique({

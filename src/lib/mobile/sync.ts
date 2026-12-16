@@ -15,6 +15,7 @@ import {
 } from "./db";
 import { SyncStatus, MobileProduct, MobileCustomer } from "./types";
 import { reconcilePendingCustomers } from "./sync-customer-reconcile";
+import { isPublicClientPath } from "@/lib/storefront/routes";
 
 type SyncListener = (status: {
   state: SyncStatus;
@@ -44,16 +45,22 @@ class MobileSyncManager {
 
     window.addEventListener("online", () => {
       this.updateOnlineState();
-      this.syncNow("Connection restored");
+      if (!isPublicClientPath(window.location.pathname)) {
+        this.syncNow("Connection restored");
+      }
     });
 
     window.addEventListener("offline", () => {
       this.updateOnlineState();
     });
 
-    // Background sync heartbeat every 60 seconds if online
+    // Background sync heartbeat every 60 seconds if online (skip public/storefront routes)
     this.syncTimer = setInterval(() => {
-      if (navigator.onLine && !this.isSyncing) {
+      if (
+        navigator.onLine &&
+        !this.isSyncing &&
+        !isPublicClientPath(window.location.pathname)
+      ) {
         this.syncNow("Periodic sync");
       }
     }, 60000);
@@ -108,6 +115,9 @@ class MobileSyncManager {
   }
 
   public async syncNow(triggerSource = "manual"): Promise<{ success: boolean; error?: string }> {
+    if (typeof window !== "undefined" && isPublicClientPath(window.location.pathname)) {
+      return { success: true };
+    }
     if (typeof window === "undefined" || !navigator.onLine) {
       this.notify("Cannot sync while offline");
       return { success: false, error: "Offline" };
@@ -274,6 +284,9 @@ class MobileSyncManager {
   }
 
   public async refreshCacheFromServer(): Promise<void> {
+    if (typeof window !== "undefined" && isPublicClientPath(window.location.pathname)) {
+      return;
+    }
     if (!navigator.onLine) return;
 
     try {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
 import { editSale } from "@/lib/services/sales";
+import { sanitizeSaleForWorker } from "@/lib/services/sale-sanitizer";
 import { serializePlainObject } from "@/lib/utils";
 
 export async function PATCH(
@@ -27,9 +28,12 @@ export async function PATCH(
       customerId,
     });
 
+    const responseSale =
+      auth!.user.role === "WORKER" ? sanitizeSaleForWorker(updatedSale) : updatedSale;
+
     return NextResponse.json({
       success: true,
-      data: serializePlainObject(updatedSale),
+      data: serializePlainObject(responseSale),
       message: "Sale updated successfully.",
     });
   } catch (error: any) {

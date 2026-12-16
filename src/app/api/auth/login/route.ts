@@ -158,13 +158,6 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!user.isActive) {
-      return NextResponse.json(
-        { success: false, error: "Your account has been deactivated. Please contact the owner." },
-        { status: 403 }
-      );
-    }
-
     const passwordValid = await verifyPassword(password, user.passwordHash);
     if (!passwordValid) {
       recordMemoryFailure(`email:${normalizedEmail}`);
@@ -184,6 +177,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, error: "Invalid email or password" },
         { status: 401 }
+      );
+    }
+
+    if (!user.isActive) {
+      return NextResponse.json(
+        { success: false, error: "Your account has been deactivated. Please contact the owner." },
+        { status: 403 }
       );
     }
 
@@ -228,9 +228,7 @@ export async function POST(request: Request) {
           role: user.role,
           businessId: effectiveBusinessId,
         },
-        token,
       },
-      token,
     });
 
     // Set secure HTTP-only cookie

@@ -42,7 +42,7 @@ export async function createCustomerAction(input: CreateCustomerInput): Promise<
 
 export async function updateCustomerAction(input: UpdateCustomerInput): Promise<ActionResponse> {
   try {
-    const auth = await requireServerActionAuth();
+    const auth = await requireServerActionAuth({ allowedRoles: ["OWNER"] });
     const validatedData = updateCustomerSchema.parse({
       ...input,
       businessId: auth.businessId,
@@ -63,6 +63,18 @@ export async function getCustomersAction(businessId?: string, search?: string): 
   try {
     const auth = await requireServerActionAuth();
     const customers = await getCustomers(auth.businessId, search);
+    if (auth.user.role === "WORKER") {
+      const sanitized = customers.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        phone: c.phone,
+        email: c.email,
+        notes: c.notes,
+        totalDebt: c.totalDebt,
+        activeCreditOrdersCount: c.activeCreditOrdersCount,
+      }));
+      return { success: true, data: sanitized };
+    }
     return { success: true, data: customers };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customers" };
@@ -77,6 +89,19 @@ export async function getCustomerByIdAction(
     const auth = await requireServerActionAuth();
     if (!customerId) throw new Error("Customer ID is required");
     const customer = await getCustomerById(customerId, auth.businessId);
+    if (auth.user.role === "WORKER" && customer) {
+      return {
+        success: true,
+        data: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          notes: customer.notes,
+          isActive: customer.isActive,
+        },
+      };
+    }
     return { success: true, data: customer };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to fetch customer" };
