@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { MessageCircle, Search } from "lucide-react";
 import type { PublicOrderSummary } from "@/lib/storefront/types";
 import { formatCurrency } from "@/lib/utils";
@@ -19,12 +20,79 @@ const STATUS_LABELS: Record<string, string> = {
   REJECTED: "Unavailable / Declined",
 };
 
+const TIMELINE_STAGES = [
+  { key: "REQUESTED", label: "Requested" },
+  { key: "CONFIRMED", label: "Confirmed" },
+  { key: "PAYMENT", label: "Payment" },
+  { key: "PREPARING", label: "Preparing" },
+  { key: "READY", label: "Ready" },
+  { key: "COMPLETED", label: "Completed" },
+] as const;
+
+function getTimelineStageIndex(status: string): number {
+  switch (status) {
+    case "AWAITING_REVIEW":
+      return 0;
+    case "CONFIRMED":
+      return 1;
+    case "AWAITING_PAYMENT":
+    case "PARTIALLY_PAID":
+    case "PAID":
+      return 2;
+    case "PROCESSING":
+      return 3;
+    case "READY_FOR_DELIVERY":
+      return 4;
+    case "COMPLETED":
+      return 5;
+    default:
+      return -1;
+  }
+}
+
 export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) {
   const [orderReference, setOrderReference] = useState(initialRef);
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<PublicOrderSummary | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = resultRef.current;
+    if (!el || !order) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { y: 20, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.65, ease: "power3.out", clearProps: "transform" }
+      );
+      const stages = el.querySelectorAll("[data-timeline-stage]");
+      if (stages.length > 0) {
+        gsap.fromTo(
+          stages,
+          { y: 10, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.45,
+            stagger: 0.06,
+            delay: 0.15,
+            ease: "power3.out",
+            clearProps: "transform",
+          }
+        );
+      }
+    }, resultRef);
+
+    return () => ctx.revert();
+  }, [order]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,44 +117,58 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
     }
   };
 
+  const stageIdx = order ? getTimelineStageIndex(order.status) : -1;
+  const isTerminalNegative =
+    order?.status === "CANCELLED" || order?.status === "REJECTED";
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <form
         onSubmit={handleLookup}
-        className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-8 space-y-4"
+        className="border border-black/15 bg-[#F4F4F4] p-6 sm:p-8 space-y-5"
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+            <label
+              htmlFor="status-order-ref"
+              className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+            >
               Order Reference
             </label>
             <input
+              id="status-order-ref"
+              name="orderReference"
               type="text"
               required
               value={orderReference}
               onChange={(e) => setOrderReference(e.target.value)}
               placeholder="e.g. AV-ORD-20261216-A1B2"
-              className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] uppercase"
+              className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black uppercase sf-mono focus:outline-none focus:border-black"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+            <label
+              htmlFor="status-phone"
+              className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+            >
               Phone Number Used at Checkout
             </label>
             <input
+              id="status-phone"
+              name="phone"
               type="tel"
               required
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="e.g. 055 123 4567"
-              className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B]"
+              className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
             />
           </div>
         </div>
 
         {error && (
-          <div className="rounded-xl border border-[#8A1C1C]/30 bg-[#8A1C1C]/10 px-4 py-3 text-xs text-[#8A1C1C]">
+          <div className="border-l-2 border-black bg-white px-4 py-3 text-xs text-black">
             {error}
           </div>
         )}
@@ -94,7 +176,7 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
         <button
           type="submit"
           disabled={loading}
-          className="h-11 px-7 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-60 text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center gap-2 transition-colors"
+          className="h-11 px-7 bg-black text-white hover:bg-neutral-800 disabled:opacity-60 sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center gap-2 transition-colors"
         >
           <Search className="w-3.5 h-3.5" />
           <span>{loading ? "Checking..." : "Check Order Request"}</span>
@@ -102,70 +184,105 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
       </form>
 
       {order && (
-        <div className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#451E2D]/12 pb-5">
+        <div
+          ref={resultRef}
+          className="border border-black bg-white p-6 sm:p-8 space-y-7"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-black/15 pb-5">
             <div>
-              <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-                Reference
+              <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-500">
+                Order Reference
               </span>
-              <h2
-                className="text-3xl text-[#451E2D]"
-                style={{ fontFamily: "var(--font-cormorant), serif" }}
-              >
+              <h2 className="sf-mono text-2xl sm:text-3xl font-semibold text-black mt-0.5">
                 {order.orderReference}
               </h2>
-              <p className="text-xs text-[#451E2D]/65 mt-0.5">
+              <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500 mt-1">
                 Submitted {new Date(order.createdAt).toLocaleString()}
               </p>
             </div>
 
-            <span className="inline-flex items-center px-4 py-1.5 rounded-full bg-[#451E2D] text-[#F3EBDD] text-xs uppercase tracking-[0.14em]">
+            <span className="inline-flex items-center px-4 py-2 bg-black text-white sf-mono text-[10px] uppercase tracking-[0.18em] self-start sm:self-auto">
               {STATUS_LABELS[order.status] || order.status}
             </span>
           </div>
 
+          {/* Architectural Monochrome Timeline Rail */}
+          {!isTerminalNegative && stageIdx >= 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 border border-black/12 bg-[#F4F4F4] p-4">
+              {TIMELINE_STAGES.map((stage, idx) => {
+                const isDone = idx <= stageIdx;
+                const isCurrent = idx === stageIdx;
+                return (
+                  <div
+                    key={stage.key}
+                    data-timeline-stage
+                    className={`p-2.5 border ${
+                      isCurrent
+                        ? "bg-black text-white border-black"
+                        : isDone
+                        ? "bg-white text-black border-black/30"
+                        : "bg-transparent text-neutral-400 border-black/10"
+                    }`}
+                  >
+                    <div className="sf-mono text-[9px] uppercase tracking-[0.18em] opacity-70">
+                      0{idx + 1}
+                    </div>
+                    <div className="sf-mono text-[10px] uppercase tracking-[0.14em] font-medium mt-0.5">
+                      {stage.label}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {order.rejectionReason && (
-            <div className="rounded-xl border border-[#8A1C1C]/25 bg-[#8A1C1C]/10 px-4 py-3 text-xs text-[#8A1C1C]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
               <strong>Note from Avencia:</strong> {order.rejectionReason}
             </div>
           )}
 
           {order.cancelReason && (
-            <div className="rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] px-4 py-3 text-xs text-[#451E2D]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
               <strong>Cancellation Note:</strong> {order.cancelReason}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-[#451E2D]/80">
-            <div>
-              <span className="uppercase tracking-[0.16em] text-[10px] text-[#451E2D]/55 block">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+            <div className="border border-black/12 p-4">
+              <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 block">
                 Recipient
               </span>
-              <span className="font-medium text-sm text-[#451E2D]">
+              <span className="font-medium text-sm text-black mt-1 block">
                 {order.customerName} · {order.customerPhone}
               </span>
             </div>
-            <div>
-              <span className="uppercase tracking-[0.16em] text-[10px] text-[#451E2D]/55 block">
+            <div className="border border-black/12 p-4">
+              <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 block">
                 Delivery Location
               </span>
-              <span className="font-medium text-sm text-[#451E2D]">
+              <span className="font-medium text-sm text-black mt-1 block">
                 {order.deliveryLocation}
               </span>
             </div>
           </div>
 
-          <div className="divide-y divide-[#451E2D]/10 border-y border-[#451E2D]/12">
+          <div className="divide-y divide-black/12 border-y border-black/15">
             {order.items.map((item) => (
-              <div key={item.id} className="py-3 flex justify-between text-sm">
+              <div
+                key={item.id}
+                className="py-3.5 flex justify-between items-baseline text-sm gap-3"
+              >
                 <div>
-                  <span className="font-medium text-[#451E2D]">{item.productName}</span>
-                  <span className="text-xs text-[#451E2D]/65 ml-2">
+                  <span className="font-medium text-black">
+                    {item.productName}
+                  </span>
+                  <span className="sf-mono text-xs text-neutral-500 ml-2">
                     × {item.quantity}
                     {item.productSize ? ` (${item.productSize})` : ""}
                   </span>
                 </div>
-                <span className="font-semibold text-[#451E2D]">
+                <span className="sf-mono font-medium text-black">
                   {formatCurrency(item.lineTotal, order.currency)}
                 </span>
               </div>
@@ -173,11 +290,11 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="text-sm">
-              <span className="uppercase tracking-[0.16em] text-[11px] text-[#451E2D]/65 mr-2">
-                Order Subtotal:
+            <div>
+              <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 mr-3">
+                Order Subtotal
               </span>
-              <strong className="text-lg text-[#451E2D]">
+              <strong className="sf-mono text-xl text-black">
                 {formatCurrency(order.subtotal, order.currency)}
               </strong>
             </div>
@@ -192,7 +309,7 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
               })}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-[#451E2D]/30 text-xs uppercase tracking-[0.16em] text-[#451E2D] hover:bg-[#451E2D] hover:text-[#F3EBDD] transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 border border-black sf-mono text-[10px] uppercase tracking-[0.18em] text-black hover:bg-black hover:text-white transition-colors"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               <span>Ask About This Order on WhatsApp</span>

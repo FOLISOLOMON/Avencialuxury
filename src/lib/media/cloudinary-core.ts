@@ -1,5 +1,7 @@
 export const CLOUDINARY_PRODUCT_FOLDER = "avencia/products";
+export const CLOUDINARY_MARKETING_FOLDER = "avencia/marketing";
 export const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_CAMPAIGN_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
   "image/png",
@@ -8,6 +10,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
 export type StorefrontImageVariant = "card" | "detail" | "thumb";
+export type CampaignImageVariant = "thumb" | "preview" | "mobile" | "desktop";
 
 export interface ParsedCloudinaryCredentials {
   cloudName: string;
@@ -43,6 +46,13 @@ const VARIANT_TRANSFORMS: Record<StorefrontImageVariant, string> = {
   thumb: "f_auto,q_auto,c_limit,w_240",
   card: "f_auto,q_auto,c_limit,w_640",
   detail: "f_auto,q_auto,c_limit,w_1200",
+};
+
+const CAMPAIGN_VARIANT_TRANSFORMS: Record<CampaignImageVariant, string> = {
+  thumb: "f_auto,q_auto,c_limit,w_320",
+  preview: "f_auto,q_auto,c_limit,w_800",
+  mobile: "f_auto,q_auto,c_limit,w_900",
+  desktop: "f_auto,q_auto,c_limit,w_1600",
 };
 
 export function isAllowedImageMimeType(mime: string): mime is AllowedImageMimeType {
@@ -112,6 +122,23 @@ export function buildProductImagePublicId(productHint?: string | null): string {
     .join("")
     .slice(0, 8);
   return `${slug || "perfume"}-${ts}-${rand}`;
+}
+
+/**
+ * Builds a collision-resistant public_id slug within avencia/marketing.
+ */
+export function buildMarketingImagePublicId(campaignHint?: string | null): string {
+  const slug = String(campaignHint || "campaign")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36);
+  const ts = Date.now().toString(36);
+  const randomBytes = crypto.getRandomValues(new Uint8Array(6));
+  const rand = Array.from(randomBytes, (b) => b.toString(36).padStart(2, "0"))
+    .join("")
+    .slice(0, 8);
+  return `${slug || "campaign"}-${ts}-${rand}`;
 }
 
 /**
@@ -326,6 +353,204 @@ export function getOptimizedProductImageUrl(
     parts.length > 0 &&
     !parts[0].match(/^v\d+$/) &&
     !remainder.startsWith(`${CLOUDINARY_PRODUCT_FOLDER}/`) &&
+    (parts[0].includes(",") || parts[0].startsWith("f_") || parts[0].startsWith("w_"))
+      ? parts.slice(1)
+      : parts;
+
+  return `${parsed.origin}${prefix}${transform}/${cleanedParts.join("/")}`;
+}
+
+function validateCloudinaryFolderImageUrl(
+  rawUrl: string,
+  expectedFolder: string,
+  expectedCloudName?: string | null,
+  options?: ValidateCloudinaryUrlOptions
+): { valid: boolean; normalizedUrl: string | null; publicId: string | null; reason?: string } {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) {
+    return { valid: false, normalizedUrl: null, publicId: null, reason: "Image URL is empty." };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, normalizedUrl: null, publicId: null, reason: "Malformed image URL." };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Campaign image URL must use HTTPS.",
+    };
+  }
+
+  if (parsed.username || parsed.password || parsed.port) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Cloudinary image URLs must not include credentials or custom ports.",
+    };
+  }
+
+  if (parsed.hostname.toLowerCase() !== "res.cloudinary.com") {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Campaign artwork must be hosted on Cloudinary (res.cloudinary.com).",
+    };
+  }
+
+  if (parsed.search || parsed.hash) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Cloudinary image URLs must not contain query strings or fragments.",
+    };
+  }
+
+  const trimmedExpectedCloud = expectedCloudName?.trim() || "";
+  if (options?.requireCloudName && !trimmedExpectedCloud) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Cloudinary account is not configured on the server.",
+    };
+  }
+
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  if (segments.length < 5 || segments[1] !== "image" || segments[2] !== "upload") {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Invalid Cloudinary image upload path.",
+    };
+  }
+
+  const cloudName = segments[0];
+  if (trimmedExpectedCloud && cloudName !== trimmedExpectedCloud) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Image URL does not belong to Avencia's configured Cloudinary account.",
+    };
+  }
+
+  let tail = segments.slice(3);
+  if (
+    options?.allowTransformSegment &&
+    tail.length > 0 &&
+    !tail[0].match(/^v\d+$/) &&
+    (tail[0].includes(",") || tail[0].startsWith("f_") || tail[0].startsWith("w_"))
+  ) {
+    tail = tail.slice(1);
+  }
+
+  if (tail.length > 0 && /^v\d+$/.test(tail[0])) {
+    tail = tail.slice(1);
+  }
+
+  const expectedFolderParts = expectedFolder.split("/");
+  if (
+    tail.length !== expectedFolderParts.length + 1 ||
+    tail[0] !== expectedFolderParts[0] ||
+    tail[1] !== expectedFolderParts[1]
+  ) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: `Image URL must reside directly inside ${expectedFolder}.`,
+    };
+  }
+
+  const fileName = tail[2];
+  if (!SAFE_CLOUDINARY_FILENAME_REGEX.test(fileName)) {
+    return {
+      valid: false,
+      normalizedUrl: null,
+      publicId: null,
+      reason: "Invalid Cloudinary image filename or extension.",
+    };
+  }
+
+  const publicId = `${expectedFolder}/${fileName.replace(/\.[a-zA-Z0-9]+$/, "")}`;
+
+  return {
+    valid: true,
+    normalizedUrl: `https://res.cloudinary.com${parsed.pathname}`,
+    publicId,
+  };
+}
+
+/**
+ * Validates that a campaign image URL is a trusted HTTPS Cloudinary delivery URL
+ * pointing to the expected cloud name and `avencia/marketing/<filename>` asset.
+ */
+export function validateCloudinaryMarketingImageUrl(
+  rawUrl: string,
+  expectedCloudName?: string | null,
+  options?: ValidateCloudinaryUrlOptions
+): { valid: boolean; normalizedUrl: string | null; publicId: string | null; reason?: string } {
+  return validateCloudinaryFolderImageUrl(
+    rawUrl,
+    CLOUDINARY_MARKETING_FOLDER,
+    expectedCloudName,
+    options
+  );
+}
+
+export function extractCloudinaryMarketingPublicId(
+  imageUrl: string | null | undefined,
+  expectedCloudName?: string | null
+): string | null {
+  if (!imageUrl) return null;
+  const check = validateCloudinaryMarketingImageUrl(imageUrl, expectedCloudName, {
+    allowTransformSegment: true,
+  });
+  return check.valid ? check.publicId : null;
+}
+
+/**
+ * Injects deterministic Cloudinary optimization transforms (f_auto, q_auto, responsive width)
+ * for Marketing Studio campaign artwork without duplicating transform segments.
+ */
+export function getOptimizedMarketingImageUrl(
+  rawUrl: string | null | undefined,
+  variant: CampaignImageVariant = "desktop"
+): string | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+
+  const check = validateCloudinaryMarketingImageUrl(trimmed, null, {
+    allowTransformSegment: true,
+  });
+  if (!check.valid) {
+    return null;
+  }
+
+  const parsed = new URL(trimmed);
+  const uploadMarker = "/image/upload/";
+  const idx = parsed.pathname.indexOf(uploadMarker);
+  if (idx === -1) return trimmed;
+
+  const prefix = parsed.pathname.slice(0, idx + uploadMarker.length);
+  const remainder = parsed.pathname.slice(idx + uploadMarker.length);
+  const transform = CAMPAIGN_VARIANT_TRANSFORMS[variant];
+
+  const parts = remainder.split("/");
+  const cleanedParts =
+    parts.length > 0 &&
+    !parts[0].match(/^v\d+$/) &&
+    !remainder.startsWith(`${CLOUDINARY_MARKETING_FOLDER}/`) &&
     (parts[0].includes(",") || parts[0].startsWith("f_") || parts[0].startsWith("w_"))
       ? parts.slice(1)
       : parts;

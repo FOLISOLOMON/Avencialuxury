@@ -1,78 +1,195 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ShoppingBag } from "lucide-react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ArrowUpRight, Check, Plus, ShoppingBag } from "lucide-react";
 import type { PublicStorefrontProduct } from "@/lib/storefront/types";
 import { formatCurrency } from "@/lib/utils";
 import { ProductImage } from "./ProductImage";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 
-export function ProductCard({ product }: { product: PublicStorefrontProduct }) {
+if (typeof window !== "undefined") {
+  gsap.registerPlugin(ScrollTrigger);
+}
+
+export function ProductCard({
+  product,
+  indexLabel,
+}: {
+  product: PublicStorefrontProduct;
+  indexLabel?: string;
+}) {
   const { addItem } = useStorefrontCart();
+  const [justAdded, setJustAdded] = useState(false);
+  const curtainRef = useRef<HTMLDivElement | null>(null);
   const isOut = product.availableQuantity <= 0;
 
-  return (
-    <article className="group flex flex-col bg-[#FAF6EE] rounded-2xl border border-[#451E2D]/10 overflow-hidden transition-all duration-300 hover:border-[#451E2D]/28 hover:shadow-[0_18px_40px_-20px_rgba(69,30,45,0.28)]">
-      <Link href={`/shop/${product.slug}`} className="block relative">
-        <ProductImage
-          src={product.imageUrl}
-          alt={product.name}
-          sizeLabel={product.size}
-          variant="card"
-        />
+  useEffect(() => {
+    const el = curtainRef.current;
+    if (!el) return;
 
-        {/* Subtle availability pill */}
-        <div className="absolute top-3 left-3">
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { clipPath: "inset(100% 0% 0% 0%)", scale: 1.1 },
+        {
+          clipPath: "inset(0% 0% 0% 0%)",
+          scale: 1,
+          duration: 0.9,
+          ease: "power3.out",
+          clearProps: "clipPath,transform",
+          scrollTrigger: {
+            trigger: el,
+            start: "top 92%",
+            once: true,
+          },
+        }
+      );
+    }, curtainRef);
+
+    return () => ctx.revert();
+  }, []);
+
+  const handleQuickAdd = () => {
+    if (isOut) return;
+    addItem(product, 1);
+    setJustAdded(true);
+    window.setTimeout(() => setJustAdded(false), 1100);
+  };
+
+  return (
+    <article
+      data-stagger-item
+      className="group flex flex-col bg-white border-b border-black/15 pb-4"
+    >
+      <div className="relative overflow-hidden sf-card-sheen">
+        <div
+          ref={curtainRef}
+          data-curtain-img
+          className="will-change-transform"
+        >
+          <Link
+            href={`/shop/${product.slug}`}
+            data-cursor="INSPECT"
+            className="block relative"
+          >
+            <ProductImage
+              src={product.imageUrl}
+              alt={product.name}
+              sizeLabel={product.size}
+              variant="card"
+            />
+          </Link>
+        </div>
+
+        {/* Top-left Monochrome Availability Tag */}
+        <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
           {product.availabilityStatus === "LOW_STOCK" ? (
-            <span className="inline-block px-2.5 py-1 rounded-full bg-[#451E2D]/90 text-[#F3EBDD] text-[10px] uppercase tracking-[0.16em]">
-              Limited · {product.availableQuantity} left
+            <span className="inline-block px-2.5 py-1 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.2em]">
+              Limited · {product.availableQuantity} Left
             </span>
           ) : product.availabilityStatus === "OUT_OF_STOCK" ? (
-            <span className="inline-block px-2.5 py-1 rounded-full bg-[#2A111B]/80 text-[#F3EBDD] text-[10px] uppercase tracking-[0.16em]">
-              Currently Unavailable
+            <span className="inline-block px-2.5 py-1 bg-white/95 text-black border border-black/25 sf-mono text-[9px] uppercase tracking-[0.2em]">
+              Unavailable
             </span>
           ) : null}
         </div>
-      </Link>
 
-      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-        <div className="space-y-1.5">
-          {(product.fragranceFamily || product.category) && (
-            <p className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
+        {/* Top-right Catalogue Index */}
+        {indexLabel && (
+          <div className="pointer-events-none absolute top-3 right-3 bg-white/90 text-black px-2 py-0.5 border border-black/15 sf-mono text-[9px] uppercase tracking-[0.2em]">
+            {indexLabel}
+          </div>
+        )}
+
+        {/* Desktop Hover Action Curtain */}
+        <div className="hidden lg:flex items-center justify-between gap-2 absolute inset-x-0 bottom-0 bg-black text-white translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out border-t border-white/15">
+          <button
+            type="button"
+            disabled={isOut}
+            data-cursor="ADD"
+            onClick={handleQuickAdd}
+            className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 sf-mono text-[10px] uppercase tracking-[0.2em] hover:bg-neutral-900 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            {justAdded ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>Added ✓</span>
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>{isOut ? "Sold Out" : "Add to Bag"}</span>
+              </>
+            )}
+          </button>
+          <Link
+            href={`/shop/${product.slug}`}
+            data-cursor="INSPECT"
+            aria-label={`Inspect ${product.name}`}
+            className="h-11 px-3.5 border-l border-white/20 inline-flex items-center justify-center hover:bg-white hover:text-black transition-colors"
+          >
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Typography & Pricing Below Image */}
+      <div className="pt-4 flex-1 flex flex-col justify-between gap-3">
+        <div className="space-y-1">
+          {(product.fragranceFamily || product.concentration || product.category) && (
+            <p className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
               {[product.fragranceFamily, product.concentration || product.category]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
           )}
+
           <Link href={`/shop/${product.slug}`} className="block">
-            <h3
-              className="text-xl font-medium text-[#451E2D] leading-snug group-hover:underline underline-offset-4"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
+            <h3 className="sf-serif text-2xl font-normal text-black leading-[1.12] group-hover:opacity-65 transition-opacity">
               {product.name}
             </h3>
           </Link>
-          {product.brand || product.size ? (
-            <p className="text-xs text-[#451E2D]/65">
-              {[product.brand, product.size].filter(Boolean).join(" · ")}
-            </p>
-          ) : null}
         </div>
 
-        <div className="pt-2 border-t border-[#451E2D]/10 flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-[#451E2D]">
-            {formatCurrency(product.sellingPrice, product.currency)}
+        <div className="flex items-end justify-between gap-3 pt-1">
+          <div className="space-y-0.5">
+            {(product.brand || product.size) && (
+              <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+                {[product.brand, product.size].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            <div className="sf-mono text-sm font-medium text-black">
+              {formatCurrency(product.sellingPrice, product.currency)}
+            </div>
           </div>
 
+          {/* Always-accessible quick add on mobile/tablet */}
           <button
             type="button"
             disabled={isOut}
-            onClick={() => addItem(product, 1)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-40 disabled:cursor-not-allowed text-[11px] uppercase tracking-[0.14em] transition-colors"
+            onClick={handleQuickAdd}
+            aria-label={isOut ? `${product.name} sold out` : `Add ${product.name} to bag`}
+            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 border border-black bg-black text-white disabled:opacity-35 disabled:cursor-not-allowed sf-mono text-[10px] uppercase tracking-[0.16em]"
           >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>{isOut ? "Sold Out" : "Add"}</span>
+            {justAdded ? (
+              <>
+                <Check className="w-3 h-3" />
+                <span>Added</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-3 h-3" />
+                <span>{isOut ? "Out" : "Add"}</span>
+              </>
+            )}
           </button>
         </div>
       </div>

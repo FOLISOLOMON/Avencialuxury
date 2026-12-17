@@ -25,6 +25,7 @@ import {
   HeartHandshake,
   Tag,
   Globe,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { name: "Sales & POS", href: "/sales", icon: ShoppingBag },
       { name: "Online Orders", href: "/online-orders", icon: Globe },
+      { name: "Marketing", href: "/marketing", icon: Megaphone },
       { name: "Products", href: "/products", icon: Package },
       { name: "Quick Price", href: "/quick-price", icon: Tag, badge: "Ctrl+K" },
       { name: "Batches", href: "/batches", icon: Layers },

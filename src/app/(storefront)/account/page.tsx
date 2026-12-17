@@ -1,25 +1,24 @@
 import React from "react";
 import { AccountClient } from "@/components/storefront/AccountClient";
+import { ScrollReveal } from "@/components/storefront/motion/ScrollReveal";
 
 export const metadata = {
   title: "Customer Account",
-  description: "Optional Avencia Luxury customer account for viewing order requests, purchase history, and scent preferences.",
+  description:
+    "Optional Avencia Luxury customer account for viewing order requests, purchase history, and scent preferences.",
 };
 
 export default function AccountPage() {
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <div className="space-y-2 border-b border-[#451E2D]/12 pb-6">
-        <span className="text-[10px] uppercase tracking-[0.24em] text-[#451E2D]/60">
+    <div className="bg-white text-black max-w-[1440px] mx-auto px-4 sm:px-8 py-10 sm:py-16 space-y-10">
+      <ScrollReveal className="space-y-2 border-b border-black pb-6">
+        <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500 block">
           Personal Profile
         </span>
-        <h1
-          className="text-4xl sm:text-5xl text-[#451E2D]"
-          style={{ fontFamily: "var(--font-cormorant), serif" }}
-        >
+        <h1 className="sf-serif text-5xl sm:text-6xl font-normal text-black leading-[0.95]">
           Your Avencia Account
         </h1>
-      </div>
+      </ScrollReveal>
 
       <AccountClient />
     </div>

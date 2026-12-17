@@ -1,28 +1,26 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond, Montserrat } from "next/font/google";
+import { Cormorant_Garamond } from "next/font/google";
 import React from "react";
+import "./storefront.css";
 import { StorefrontCartProvider } from "@/components/storefront/StorefrontCartProvider";
+import { StorefrontMotionProvider } from "@/components/storefront/motion/StorefrontMotionProvider";
 import { StorefrontHeader } from "@/components/storefront/StorefrontHeader";
 import { StorefrontFooter } from "@/components/storefront/StorefrontFooter";
 import { CartDrawer } from "@/components/storefront/CartDrawer";
+import { getCachedPublicMarketingForRequest } from "@/lib/marketing/service";
+
+export const dynamic = "force-dynamic";
 
 const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["300", "400", "500", "600", "700"],
   style: ["normal", "italic"],
   variable: "--font-cormorant",
   display: "swap",
 });
 
-const montserrat = Montserrat({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  variable: "--font-montserrat",
-  display: "swap",
-});
-
 export const viewport: Viewport = {
-  themeColor: "#451E2D",
+  themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -45,22 +43,28 @@ export const metadata: Metadata = {
   },
 };
 
-export default function StorefrontLayout({
+export default async function StorefrontLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const marketing = await getCachedPublicMarketingForRequest().catch(() => ({
+    announcement: null,
+    homepageBanner: null,
+  }));
+
   return (
     <StorefrontCartProvider>
-      <div
-        className={`${cormorant.variable} ${montserrat.variable} min-h-screen flex flex-col bg-[#F3EBDD] text-[#2A111B] antialiased selection:bg-[#451E2D] selection:text-[#F3EBDD]`}
-        style={{ fontFamily: "var(--font-montserrat), sans-serif" }}
-      >
-        <StorefrontHeader />
-        <main className="flex-1">{children}</main>
-        <StorefrontFooter />
-        <CartDrawer />
-      </div>
+      <StorefrontMotionProvider>
+        <div
+          className={`${cormorant.variable} sf-root sf-sans min-h-screen flex flex-col bg-white text-black antialiased selection:bg-black selection:text-white`}
+        >
+          <StorefrontHeader announcement={marketing.announcement} />
+          <main className="flex-1">{children}</main>
+          <StorefrontFooter />
+          <CartDrawer />
+        </div>
+      </StorefrontMotionProvider>
     </StorefrontCartProvider>
   );
 }

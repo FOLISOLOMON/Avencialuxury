@@ -1,12 +1,16 @@
 import React from "react";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
 import { ShopCatalogClient } from "@/components/storefront/ShopCatalogClient";
+import { SplitHeading } from "@/components/storefront/motion/SplitHeading";
+import { DrawHairline } from "@/components/storefront/motion/DrawHairline";
+import { AnimatedCounter } from "@/components/storefront/motion/AnimatedCounter";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Shop Fragrances",
-  description: "Browse available authentic perfumes from Avencia Luxury with live pricing and stock status.",
+  description:
+    "Browse available authentic perfumes from Avencia Luxury with live pricing and stock status.",
 };
 
 export default async function ShopPage({
@@ -18,20 +22,32 @@ export default async function ShopPage({
   const catalog = await getStorefrontCatalog({ page: 1, pageSize: 60 });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      <div className="space-y-2 border-b border-[#451E2D]/12 pb-6">
-        <span className="text-[10px] uppercase tracking-[0.24em] text-[#451E2D]/60">
-          Avencia Boutique
-        </span>
-        <h1
-          className="text-4xl sm:text-5xl text-[#451E2D]"
-          style={{ fontFamily: "var(--font-cormorant), serif" }}
-        >
-          Fragrance Catalogue
-        </h1>
-        <p className="text-sm text-[#451E2D]/70 max-w-2xl">
-          Every perfume shown below reflects live Avencia inventory and current retail pricing.
-        </p>
+    <div className="bg-white text-black">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 pt-10 sm:pt-14 pb-8 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <div className="space-y-2">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500 block">
+              Avencia Boutique Archive
+            </span>
+            <SplitHeading
+              text="Fragrance Catalogue"
+              as="h1"
+              immediate
+              className="sf-serif text-5xl sm:text-6xl font-normal text-black leading-[0.95]"
+            />
+            <p className="text-sm text-neutral-600 max-w-xl pt-1">
+              Every bottle presented below reflects live Avencia inventory and current
+              boutique retail pricing.
+            </p>
+          </div>
+
+          <div className="sf-mono text-[11px] uppercase tracking-[0.22em] border border-black px-3.5 py-2 self-start md:self-auto">
+            <AnimatedCounter value={catalog.allInStockCount} /> Live{" "}
+            {catalog.allInStockCount === 1 ? "Bottle" : "Bottles"}
+          </div>
+        </div>
+
+        <DrawHairline />
       </div>
 
       <ShopCatalogClient

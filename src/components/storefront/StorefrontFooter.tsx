@@ -1,57 +1,99 @@
 import React from "react";
 import Link from "next/link";
-import { MessageCircle, Phone } from "lucide-react";
+import { ArrowUpRight, MessageCircle, Phone } from "lucide-react";
 import { AVENCIA_CONNECT_CONFIG } from "@/lib/connect/config";
 import {
   buildGeneralConciergeWhatsAppUrl,
   getAllStorefrontPhoneLines,
 } from "@/lib/storefront/whatsapp";
+import { FooterWatermark } from "./FooterWatermark";
+
+const STANDARD_PILLARS = [
+  {
+    code: "01",
+    title: "Authentic Sourcing",
+    detail: "Curated original bottles verified prior to dispatch.",
+  },
+  {
+    code: "02",
+    title: "Live Boutique Stock",
+    detail: "Real-time availability synchronized directly from Avencia inventory.",
+  },
+  {
+    code: "03",
+    title: "Personal Confirmation",
+    detail: "Zero blind online payment — we confirm stock & delivery personally first.",
+  },
+];
 
 export function StorefrontFooter() {
   const lines = getAllStorefrontPhoneLines();
   const whatsappGeneral = buildGeneralConciergeWhatsAppUrl();
 
   return (
-    <footer className="bg-[#451E2D] text-[#F3EBDD] border-t border-[#F3EBDD]/10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
+    <footer className="bg-black text-white border-t border-white/15">
+      {/* Top 3-Column Avencia Standard Strip */}
+      <div className="border-b border-white/15">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/15">
+          {STANDARD_PILLARS.map((pillar) => (
+            <div key={pillar.code} className="py-6 md:px-8 first:md:pl-0 last:md:pr-0 space-y-1.5">
+              <div className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
+                {pillar.code} / Protocol
+              </div>
+              <div className="sf-serif text-xl text-white tracking-wide">
+                {pillar.title}
+              </div>
+              <p className="text-xs text-neutral-400 leading-relaxed">
+                {pillar.detail}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Main 12-Column Directory */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-14 sm:py-16">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 lg:gap-12">
           {/* Brand Column */}
-          <div className="md:col-span-5 space-y-4">
+          <div className="md:col-span-5 space-y-5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/logo/avencia-lockup-light.png"
-              alt="Avencia"
-              className="h-8 w-auto object-contain"
+              src="/logo/avencia-lockup-dark.png"
+              alt="Avencia Luxury"
+              className="h-9 w-auto object-contain brightness-0 invert"
             />
-            <p
-              className="text-xl italic text-[#F3EBDD]/90"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
+            <p className="sf-serif text-2xl italic text-white/90">
               {AVENCIA_CONNECT_CONFIG.tagline}
             </p>
-            <p className="text-xs leading-relaxed text-[#F3EBDD]/70 max-w-sm">
-              Curated luxury fragrances presented with personal service. Submit an online order
-              request directly through the boutique, or reach our fragrance concierge on WhatsApp.
+            <p className="text-xs leading-relaxed text-neutral-400 max-w-sm">
+              Haute parfumerie presented with bespoke Accra concierge service. Submit an
+              order request through the archive or consult directly via WhatsApp.
             </p>
-            <div className="pt-2">
+            <div className="pt-1">
               <a
                 href={whatsappGeneral}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-[#F3EBDD]/30 bg-[#F3EBDD]/10 hover:bg-[#F3EBDD] hover:text-[#451E2D] text-xs uppercase tracking-[0.16em] transition-colors"
+                className="inline-flex items-center gap-2.5 px-5 py-3 border border-white/30 bg-white text-black hover:bg-neutral-200 sf-mono text-[11px] uppercase tracking-[0.2em] font-medium transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>WhatsApp Concierge</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>
 
-          {/* Explore Links */}
-          <div className="md:col-span-3 space-y-3">
-            <h3 className="text-[11px] uppercase tracking-[0.22em] text-[#F3EBDD]/55 font-medium">
-              Boutique
+          {/* Boutique Index */}
+          <div className="md:col-span-3 space-y-4">
+            <h3 className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500">
+              Boutique Index
             </h3>
-            <ul className="space-y-2 text-xs text-[#F3EBDD]/85">
+            <ul className="space-y-2.5 sf-mono text-xs uppercase tracking-[0.14em] text-neutral-300">
+              <li>
+                <Link href="/store" className="hover:text-white transition-colors">
+                  Maison Home
+                </Link>
+              </li>
               <li>
                 <Link href="/shop" className="hover:text-white transition-colors">
                   All Fragrances
@@ -69,7 +111,7 @@ export function StorefrontFooter() {
               </li>
               <li>
                 <Link href="/order-status" className="hover:text-white transition-colors">
-                  Track an Order Request
+                  Track Order Request
                 </Link>
               </li>
               <li>
@@ -80,26 +122,26 @@ export function StorefrontFooter() {
             </ul>
           </div>
 
-          {/* Direct Contact */}
-          <div className="md:col-span-4 space-y-3">
-            <h3 className="text-[11px] uppercase tracking-[0.22em] text-[#F3EBDD]/55 font-medium">
+          {/* Direct Concierge */}
+          <div className="md:col-span-4 space-y-4">
+            <h3 className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500">
               Direct Concierge
             </h3>
-            <div className="space-y-2.5">
+            <div className="divide-y divide-white/15 border border-white/15 bg-[#0A0A0A]">
               {lines.map((line) => (
                 <div
                   key={line.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[#F3EBDD]/15 bg-[#361622]/60 px-3.5 py-2.5"
+                  className="flex items-center justify-between gap-3 px-4 py-3"
                 >
                   <div>
-                    <div className="text-[10px] uppercase tracking-[0.18em] text-[#F3EBDD]/55">
+                    <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
                       {line.label}
                     </div>
                     <a
                       href={line.telHref}
-                      className="text-xs font-medium text-[#F3EBDD] hover:underline flex items-center gap-1.5 mt-0.5"
+                      className="sf-mono text-xs text-white hover:underline inline-flex items-center gap-1.5 mt-1"
                     >
-                      <Phone className="w-3 h-3 opacity-70" />
+                      <Phone className="w-3 h-3 text-neutral-400" />
                       <span>{line.localNumber}</span>
                     </a>
                   </div>
@@ -107,36 +149,42 @@ export function StorefrontFooter() {
                     href={line.whatsAppHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[10px] uppercase tracking-[0.16em] px-2.5 py-1 rounded-full border border-[#F3EBDD]/25 hover:bg-[#F3EBDD] hover:text-[#451E2D] transition-colors"
+                    className="sf-mono text-[10px] uppercase tracking-[0.18em] px-3 py-1.5 border border-white/25 text-white hover:bg-white hover:text-black transition-colors"
                   >
                     WhatsApp
                   </a>
                 </div>
               ))}
             </div>
+
             <Link
               href="/connect"
-              className="inline-block text-[11px] uppercase tracking-[0.18em] text-[#F3EBDD]/70 hover:text-[#F3EBDD] underline underline-offset-4 pt-1"
+              className="inline-flex items-center gap-1.5 sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400 hover:text-white underline underline-offset-4 pt-1"
             >
-              Save Digital Contact Card
+              <span>Save Digital Contact Card</span>
+              <ArrowUpRight className="w-3 h-3" />
             </Link>
           </div>
         </div>
 
-        <div className="mt-12 pt-6 border-t border-[#F3EBDD]/12 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#F3EBDD]/55">
-          <div className="flex items-center gap-2">
+        {/* Legal / Protocol Bar */}
+        <div className="mt-14 pt-6 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-3 sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
+          <div className="flex items-center gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/logo/avencia-mark-light.png"
+              src="/logo/avencia-mark-dark.png"
               alt=""
               aria-hidden="true"
-              className="w-3.5 h-auto opacity-75"
+              className="w-3.5 h-auto brightness-0 invert opacity-75"
             />
-            <span>Avencia Luxury Fragrances</span>
+            <span>Avencia Luxury Fragrances · Accra</span>
           </div>
-          <div>Order requests are confirmed personally by Avencia before payment.</div>
+          <div>Order requests verified personally prior to payment</div>
         </div>
       </div>
+
+      {/* Monumental Full-Bleed Watermark */}
+      <FooterWatermark />
     </footer>
   );
 }

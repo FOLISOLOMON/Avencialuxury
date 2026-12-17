@@ -1,4 +1,6 @@
 /** @type {import('next').NextConfig} */
+const isDev = process.env.NODE_ENV !== "production";
+
 const nextConfig = {
   images: {
     remotePatterns: [
@@ -10,13 +12,21 @@ const nextConfig = {
     ],
   },
   async headers() {
+    const scriptSrc = isDev
+      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+      : "script-src 'self' 'unsafe-inline'";
+
+    const connectSrc = isDev
+      ? "connect-src 'self' ws: wss: https://api.cloudinary.com https://res.cloudinary.com"
+      : "connect-src 'self' https://api.cloudinary.com https://res.cloudinary.com";
+
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      scriptSrc,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://res.cloudinary.com",
       "font-src 'self' data: https://fonts.gstatic.com",
-      "connect-src 'self' https://api.cloudinary.com https://res.cloudinary.com",
+      connectSrc,
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",

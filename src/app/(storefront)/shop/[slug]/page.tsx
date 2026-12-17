@@ -1,6 +1,9 @@
 import React from "react";
 import { notFound } from "next/navigation";
-import { getStorefrontProductBySlugOrId } from "@/lib/storefront/catalog";
+import {
+  getStorefrontCatalog,
+  getStorefrontProductBySlugOrId,
+} from "@/lib/storefront/catalog";
 import { ProductDetailClient } from "@/components/storefront/ProductDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -27,14 +30,35 @@ export default async function ProductDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = await getStorefrontProductBySlugOrId(slug);
+  const [product, catalog] = await Promise.all([
+    getStorefrontProductBySlugOrId(slug),
+    getStorefrontCatalog({ page: 1, pageSize: 24, sort: "featured" }),
+  ]);
+
   if (!product) {
     notFound();
   }
 
+  const others = catalog.products.filter((p) => p.id !== product.id);
+  const matchedFamilyOrCategory = others.filter(
+    (p) =>
+      (product.fragranceFamily &&
+        p.fragranceFamily?.toLowerCase() === product.fragranceFamily.toLowerCase()) ||
+      (product.category &&
+        p.category?.toLowerCase() === product.category.toLowerCase())
+  );
+  const relatedProducts = Array.from(
+    new Map(
+      [...matchedFamilyOrCategory, ...others].map((item) => [item.id, item])
+    ).values()
+  ).slice(0, 3);
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
-      <ProductDetailClient product={product} />
+    <div className="bg-white text-black">
+      <ProductDetailClient
+        product={product}
+        relatedProducts={relatedProducts}
+      />
     </div>
   );
 }

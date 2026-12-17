@@ -1,16 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
-import { MessageCircle, Sparkles, ArrowRight } from "lucide-react";
-import {
-  FRAGRANCE_FINDER_VIBES,
-} from "@/lib/storefront/catalog-core";
+import React, { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
+import { FRAGRANCE_FINDER_VIBES } from "@/lib/storefront/catalog-core";
 import type {
   FragranceRecommendation,
   StorefrontCatalogFacets,
 } from "@/lib/storefront/types";
 import { buildFinderWhatsAppUrl } from "@/lib/storefront/whatsapp";
 import { ProductCard } from "./ProductCard";
+import { StaggerGrid } from "./motion/StaggerGrid";
+import { ScentMistCanvas } from "./motion/ScentMistCanvas";
+import { SplitHeading } from "./motion/SplitHeading";
+import { DrawHairline } from "./motion/DrawHairline";
 
 interface FragranceFinderClientProps {
   facets: StorefrontCatalogFacets;
@@ -33,17 +36,76 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
   const [budgetMax, setBudgetMax] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [recommendations, setRecommendations] = useState<FragranceRecommendation[] | null>(
-    null
-  );
+  const [recommendations, setRecommendations] = useState<
+    FragranceRecommendation[] | null
+  >(null);
 
-  const toggleItem = (list: string[], value: string, setter: (next: string[]) => void) => {
+  const resultsRef = useRef<HTMLElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleItem = (
+    list: string[],
+    value: string,
+    setter: (next: string[]) => void
+  ) => {
     if (list.includes(value)) {
       setter(list.filter((i) => i !== value));
     } else {
       setter([...list, value]);
     }
   };
+
+  const activeSteps = {
+    s1: selectedVibes.length > 0,
+    s2: selectedOccasions.length > 0,
+    s3: Boolean(
+      fragranceFamily || concentration || intendedFor !== "anyone" || budgetMax
+    ),
+    s4: recommendations !== null,
+  };
+
+  const completedCount =
+    (activeSteps.s1 ? 1 : 0) +
+    (activeSteps.s2 ? 1 : 0) +
+    (activeSteps.s3 ? 1 : 0) +
+    (activeSteps.s4 ? 1 : 0);
+  const progressFraction = Math.max(0.12, completedCount / 4);
+
+  useEffect(() => {
+    const bar = progressBarRef.current;
+    if (!bar) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) {
+      bar.style.transform = `scaleX(${progressFraction})`;
+      return;
+    }
+
+    gsap.to(bar, {
+      scaleX: progressFraction,
+      duration: 0.6,
+      ease: "power3.out",
+      overwrite: true,
+    });
+  }, [progressFraction]);
+
+  useEffect(() => {
+    if (recommendations !== null && resultsRef.current) {
+      resultsRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      const prefersReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      if (!prefersReduced) {
+        gsap.fromTo(
+          resultsRef.current,
+          { opacity: 0.4, y: 20 },
+          { opacity: 1, y: 0, duration: 0.65, ease: "power3.out" }
+        );
+      }
+    }
+  }, [recommendations]);
 
   const handleFind = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +123,9 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
           concentration: concentration || null,
           intendedFor,
           budgetMax:
-            parsedBudget !== null && Number.isFinite(parsedBudget) && parsedBudget > 0
+            parsedBudget !== null &&
+            Number.isFinite(parsedBudget) &&
+            parsedBudget > 0
               ? parsedBudget
               : null,
         }),
@@ -85,224 +149,383 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
     topMatchName: recommendations?.[0]?.product.name || null,
   });
 
-  return (
-    <div className="space-y-12">
-      <form
-        onSubmit={handleFind}
-        className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-10 space-y-8"
-      >
-        {/* Step 1: Scent Profiles */}
-        <div className="space-y-3">
-          <div>
-            <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-              01 · Scent Character
-            </span>
-            <h2
-              className="text-2xl sm:text-3xl text-[#451E2D]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
-              Which atmosphere speaks to you?
-            </h2>
-          </div>
+  const briefParts = [
+    selectedVibes.length > 0
+      ? `${selectedVibes.length} character${selectedVibes.length === 1 ? "" : "s"}`
+      : null,
+    selectedOccasions.length > 0
+      ? `${selectedOccasions.length} occasion${selectedOccasions.length === 1 ? "" : "s"}`
+      : null,
+    fragranceFamily || null,
+    budgetMax ? `Max GH₵${budgetMax}` : null,
+  ].filter(Boolean);
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {FRAGRANCE_FINDER_VIBES.map((vibe) => {
-              const active = selectedVibes.includes(vibe.id);
-              return (
-                <button
-                  key={vibe.id}
-                  type="button"
-                  onClick={() => toggleItem(selectedVibes, vibe.id, setSelectedVibes)}
-                  className={`text-left p-4 rounded-2xl border transition-all ${
-                    active
-                      ? "bg-[#451E2D] text-[#F3EBDD] border-[#451E2D]"
-                      : "bg-[#F3EBDD] text-[#451E2D] border-[#451E2D]/15 hover:border-[#451E2D]/40"
+  return (
+    <div>
+      {/* Obsidian Atelier Masthead */}
+      <section className="relative overflow-hidden bg-black text-white border-b border-white/15">
+        <div aria-hidden="true" className="absolute inset-0 sf-grain" />
+        <ScentMistCanvas density={18} className="absolute inset-0 z-[1]" />
+
+        <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-8 py-14 sm:py-20 space-y-8">
+          <div className="flex flex-wrap items-center gap-4 sf-mono text-[10px] uppercase tracking-[0.22em]">
+            {[
+              { code: "01", label: "Atmosphere", done: activeSteps.s1 },
+              { code: "02", label: "Occasion", done: activeSteps.s2 },
+              { code: "03", label: "Calibration", done: activeSteps.s3 },
+              { code: "04", label: "Curation", done: activeSteps.s4 },
+            ].map((step, i) => (
+              <React.Fragment key={step.code}>
+                <span
+                  className={`inline-flex items-center gap-2 transition-colors duration-300 ${
+                    step.done ? "text-white" : "text-neutral-500"
                   }`}
                 >
-                  <div className="text-sm font-medium">{vibe.label}</div>
-                  <div
-                    className={`text-xs mt-1 leading-relaxed ${
-                      active ? "text-[#F3EBDD]/75" : "text-[#451E2D]/65"
+                  <span
+                    className={`w-5 h-5 border inline-flex items-center justify-center text-[9px] transition-colors duration-300 ${
+                      step.done
+                        ? "bg-white text-black border-white"
+                        : "border-white/25 text-neutral-400"
                     }`}
                   >
-                    {vibe.subtitle}
-                  </div>
-                </button>
-              );
-            })}
+                    {step.code}
+                  </span>
+                  <span>{step.label}</span>
+                </span>
+                {i < 3 && (
+                  <span aria-hidden="true" className="hidden sm:inline text-neutral-700">
+                    —
+                  </span>
+                )}
+              </React.Fragment>
+            ))}
           </div>
-        </div>
 
-        {/* Step 2: Occasion */}
-        <div className="space-y-3">
-          <div>
-            <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-              02 · Occasion
+          <div className="space-y-3">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-400 block">
+              Olfactory Consultation
             </span>
-            <h2
-              className="text-2xl text-[#451E2D]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
-              Where will this fragrance be worn?
-            </h2>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {OCCASION_OPTIONS.map((occ) => {
-              const active = selectedOccasions.includes(occ);
-              return (
-                <button
-                  key={occ}
-                  type="button"
-                  onClick={() => toggleItem(selectedOccasions, occ, setSelectedOccasions)}
-                  className={`px-4 py-2 rounded-full text-xs uppercase tracking-[0.14em] border transition-colors ${
-                    active
-                      ? "bg-[#451E2D] text-[#F3EBDD] border-[#451E2D]"
-                      : "bg-[#F3EBDD] text-[#451E2D] border-[#451E2D]/20 hover:border-[#451E2D]"
-                  }`}
-                >
-                  {occ}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 3: Optional Specifics */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1.5">
-              Intended For
-            </label>
-            <select
-              value={intendedFor}
-              onChange={(e) => setIntendedFor(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-            >
-              <option value="anyone">Anyone / Open</option>
-              <option value="women">Women</option>
-              <option value="men">Men</option>
-              <option value="unisex">Unisex</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1.5">
-              Fragrance Family
-            </label>
-            <select
-              value={fragranceFamily}
-              onChange={(e) => setFragranceFamily(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-            >
-              <option value="">Any Recorded Family</option>
-              {facets.fragranceFamilies.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1.5">
-              Concentration
-            </label>
-            <select
-              value={concentration}
-              onChange={(e) => setConcentration(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-            >
-              <option value="">Any Concentration</option>
-              {facets.concentrations.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1.5">
-              Target Budget (GH₵)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step="10"
-              value={budgetMax}
-              onChange={(e) => setBudgetMax(e.target.value)}
-              placeholder={facets.maxPrice > 0 ? `e.g. ${Math.round(facets.maxPrice)}` : "Any budget"}
-              className="w-full h-11 px-3.5 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
+            <SplitHeading
+              text="Fragrance Finder"
+              as="h1"
+              immediate
+              className="sf-serif text-5xl sm:text-7xl font-normal text-white leading-[0.95]"
             />
+            <p className="text-sm text-neutral-400 max-w-2xl leading-relaxed">
+              Share the mood, occasion, and parameters you have in mind. We score
+              your preferences transparently against real in-stock Avencia inventory.
+            </p>
           </div>
         </div>
 
-        {error && (
-          <div className="rounded-xl border border-[#8A1C1C]/30 bg-[#8A1C1C]/10 px-4 py-3 text-xs text-[#8A1C1C]">
-            {error}
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-          <p className="text-xs text-[#451E2D]/65">
-            Recommendations are matched transparently from real, in-stock Avencia inventory.
-          </p>
-          <button
-            type="submit"
-            disabled={loading}
-            className="h-12 px-8 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-60 text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>{loading ? "Curating Matches..." : "Reveal Recommendations"}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+        {/* Live Animated Monochrome Progress Bar */}
+        <div className="relative z-10 h-[2px] w-full bg-white/10">
+          <div
+            ref={progressBarRef}
+            className="h-full w-full bg-white origin-left will-change-transform"
+            style={{ transform: "scaleX(0.12)" }}
+          />
         </div>
-      </form>
+      </section>
 
-      {recommendations !== null && (
-        <section className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-                Curated Selection
-              </span>
-              <h2
-                className="text-3xl text-[#451E2D]"
-                style={{ fontFamily: "var(--font-cormorant), serif" }}
-              >
-                {recommendations.length > 0
-                  ? "Fragrances Matched to Your Preferences"
-                  : "No available perfumes matched right now"}
-              </h2>
+      {/* Consultation Form */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 sm:py-16 space-y-16">
+        <form onSubmit={handleFind} className="space-y-12">
+          {/* Step 1: Scent Character Matrix */}
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <div>
+                <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                  01 / Scent Character
+                </span>
+                <SplitHeading
+                  text="Which atmosphere speaks to you?"
+                  as="h2"
+                  className="sf-serif text-3xl sm:text-4xl text-black mt-1"
+                />
+              </div>
+              <DrawHairline />
             </div>
-            <a
-              href={whatsappConsultHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-[#451E2D]/30 text-xs uppercase tracking-[0.16em] text-[#451E2D] hover:bg-[#451E2D] hover:text-[#F3EBDD] transition-colors"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span>Ask Concierge on WhatsApp</span>
-            </a>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-black/15 border border-black/15">
+              {FRAGRANCE_FINDER_VIBES.map((vibe) => {
+                const active = selectedVibes.includes(vibe.id);
+                return (
+                  <button
+                    key={vibe.id}
+                    type="button"
+                    onClick={() =>
+                      toggleItem(selectedVibes, vibe.id, setSelectedVibes)
+                    }
+                    className={`text-left p-6 transition-all duration-200 active:scale-[0.985] relative flex flex-col justify-between gap-4 ${
+                      active
+                        ? "bg-black text-white"
+                        : "bg-white text-black hover:bg-[#F4F4F4]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="sf-serif text-2xl leading-tight">
+                        {vibe.label}
+                      </span>
+                      <span
+                        className={`w-5 h-5 border flex items-center justify-center shrink-0 transition-colors ${
+                          active
+                            ? "border-white bg-white text-black"
+                            : "border-black/25 text-transparent"
+                        }`}
+                      >
+                        <Check className="w-3 h-3" />
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs leading-relaxed ${
+                        active ? "text-neutral-300" : "text-neutral-500"
+                      }`}
+                    >
+                      {vibe.subtitle}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {recommendations.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {recommendations.map((rec) => (
-                <div key={rec.product.id} className="space-y-2.5">
-                  <ProductCard product={rec.product} />
-                  {rec.reasons.length > 0 && (
-                    <div className="rounded-xl border border-[#451E2D]/12 bg-[#FAF6EE] px-4 py-2.5 text-[11px] text-[#451E2D]/80">
-                      <span className="font-semibold text-[#451E2D]">Why it matches:</span>{" "}
-                      {rec.reasons.join(" · ")}
-                    </div>
-                  )}
-                </div>
-              ))}
+          {/* Step 2: Occasion */}
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <div>
+                <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                  02 / Occasion
+                </span>
+                <SplitHeading
+                  text="Where will this fragrance be worn?"
+                  as="h2"
+                  className="sf-serif text-3xl sm:text-4xl text-black mt-1"
+                />
+              </div>
+              <DrawHairline />
+            </div>
+
+            <div className="flex flex-wrap gap-2.5">
+              {OCCASION_OPTIONS.map((occ) => {
+                const active = selectedOccasions.includes(occ);
+                return (
+                  <button
+                    key={occ}
+                    type="button"
+                    onClick={() =>
+                      toggleItem(selectedOccasions, occ, setSelectedOccasions)
+                    }
+                    className={`px-5 py-3 border sf-mono text-[11px] uppercase tracking-[0.18em] transition-all active:scale-[0.97] ${
+                      active
+                        ? "bg-black text-white border-black"
+                        : "bg-white text-black border-black/20 hover:border-black"
+                    }`}
+                  >
+                    {occ}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Step 3: Calibration */}
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <div>
+                <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                  03 / Calibration
+                </span>
+                <SplitHeading
+                  text="Optional Parameters"
+                  as="h2"
+                  className="sf-serif text-3xl sm:text-4xl text-black mt-1"
+                />
+              </div>
+              <DrawHairline />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label
+                  htmlFor="finder-intended-for"
+                  className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
+                >
+                  Intended For
+                </label>
+                <select
+                  id="finder-intended-for"
+                  name="intendedFor"
+                  value={intendedFor}
+                  onChange={(e) => setIntendedFor(e.target.value)}
+                  className="w-full h-11 px-3.5 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
+                >
+                  <option value="anyone">Anyone / Open</option>
+                  <option value="women">Women</option>
+                  <option value="men">Men</option>
+                  <option value="unisex">Unisex</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="finder-family"
+                  className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
+                >
+                  Fragrance Family
+                </label>
+                <select
+                  id="finder-family"
+                  name="fragranceFamily"
+                  value={fragranceFamily}
+                  onChange={(e) => setFragranceFamily(e.target.value)}
+                  className="w-full h-11 px-3.5 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
+                >
+                  <option value="">Any Recorded Family</option>
+                  {facets.fragranceFamilies.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="finder-concentration"
+                  className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
+                >
+                  Concentration
+                </label>
+                <select
+                  id="finder-concentration"
+                  name="concentration"
+                  value={concentration}
+                  onChange={(e) => setConcentration(e.target.value)}
+                  className="w-full h-11 px-3.5 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
+                >
+                  <option value="">Any Concentration</option>
+                  {facets.concentrations.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="finder-budget-max"
+                  className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
+                >
+                  Target Budget (GH₵)
+                </label>
+                <input
+                  id="finder-budget-max"
+                  name="budgetMax"
+                  type="number"
+                  min={0}
+                  step="10"
+                  value={budgetMax}
+                  onChange={(e) => setBudgetMax(e.target.value)}
+                  placeholder={
+                    facets.maxPrice > 0
+                      ? `e.g. ${Math.round(facets.maxPrice)}`
+                      : "Any budget"
+                  }
+                  className="w-full h-11 px-3.5 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
+              {error}
             </div>
           )}
-        </section>
-      )}
+
+          {/* Live Scent Brief Bar */}
+          <div className="bg-black text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-1">
+              <div className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-400">
+                Live Scent Brief
+              </div>
+              <div className="text-sm text-white">
+                {briefParts.length > 0
+                  ? briefParts.join(" · ")
+                  : "Open brief — matching across all authentic in-stock fragrances"}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              data-cursor="EXPLORE"
+              className="sf-btn-ink sf-btn-ink-neutral h-12 px-8 bg-white text-black hover:text-white disabled:opacity-60 sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center justify-center gap-2.5 shrink-0 transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                {loading ? "Curating Matches..." : "Reveal Curated Matches"}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </form>
+
+        {/* Results Dossier */}
+        {recommendations !== null && (
+          <section ref={resultsRef} className="border-t border-black pt-14 space-y-10">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                  04 / Curated Match Dossier
+                </span>
+                <h2 className="sf-serif text-4xl sm:text-5xl text-black">
+                  {recommendations.length > 0
+                    ? "Matched to Your Profile"
+                    : "No available perfumes matched right now"}
+                </h2>
+              </div>
+
+              <a
+                href={whatsappConsultHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sf-btn-ink sf-btn-ink-dark inline-flex items-center gap-2 px-5 py-3 border border-black text-black sf-mono text-[10px] uppercase tracking-[0.2em] transition-colors self-start sm:self-auto"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Ask Concierge on WhatsApp</span>
+              </a>
+            </div>
+
+            {recommendations.length > 0 && (
+              <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+                {recommendations.map((rec, idx) => (
+                  <div
+                    key={rec.product.id}
+                    data-stagger-item
+                    className="flex flex-col justify-between gap-3"
+                  >
+                    <ProductCard
+                      product={rec.product}
+                      indexLabel={`MATCH 0${idx + 1}`}
+                    />
+                    {rec.reasons.length > 0 && (
+                      <div className="bg-[#0A0A0A] text-white px-4 py-3 text-[11px] leading-relaxed border border-black">
+                        <span className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-400 block mb-1">
+                          Why It Matches
+                        </span>
+                        <span>{rec.reasons.join(" · ")}</span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </StaggerGrid>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }
