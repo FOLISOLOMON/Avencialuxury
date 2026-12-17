@@ -138,6 +138,8 @@ model User {
   collectedSalePayments SalePayment[]           @relation("SalePaymentCollector")
   createdRefunds       SaleRefund[]             @relation("SaleRefundCreator")
   customerCreditEntries CustomerCreditEntry[]   @relation("CustomerCreditCreator")
+  createdMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignCreator")
+  updatedMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignUpdater")
 
   @@index([businessId])
   @@index([role])
@@ -210,6 +212,7 @@ model Business {
   customerMatchContactLogs        CustomerMatchContactLog[]
   onlineOrders                    OnlineOrder[]
   storefrontCustomerAccounts      StorefrontCustomerAccount[]
+  marketingCampaigns              MarketingCampaign[]
 }
 
 
@@ -2198,6 +2201,76 @@ model OnlineOrderItem {
   @@index([orderId])
   @@index([productId])
 }
+
+// ==========================================
+// AVENCIA MARKETING STUDIO
+// ==========================================
+
+enum MarketingCampaignType {
+  SEASONAL_PROMOTION
+  DISCOUNT_PROMOTION
+  NEW_ARRIVALS
+  FEATURED_COLLECTION
+  PRODUCT_SPOTLIGHT
+  SPECIAL_OFFER
+  GENERAL_ANNOUNCEMENT
+}
+
+enum MarketingCampaignStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  EXPIRED
+  ARCHIVED
+}
+
+enum MarketingDestinationType {
+  SHOP_ALL
+  PRODUCT
+  COLLECTION
+  INTERNAL_PAGE
+  NONE
+}
+
+enum MarketingPlacement {
+  HOMEPAGE_BANNER
+  ANNOUNCEMENT_BAR
+}
+
+model MarketingCampaign {
+  id               String                   @id @default(cuid())
+  businessId       String
+  business         Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name             String
+  type             MarketingCampaignType    @default(SEASONAL_PROMOTION)
+  headline         String?
+  message          String?
+  announcementText String?
+  imageUrl         String?
+  buttonText       String?
+  destinationType  MarketingDestinationType @default(SHOP_ALL)
+  destinationValue String?
+  placements       MarketingPlacement[]     @default([])
+  priority         Int                      @default(50)
+  status           MarketingCampaignStatus  @default(DRAFT)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  publishedAt      DateTime?
+  ctaClicks        Int                      @default(0)
+  lastClickedAt    DateTime?
+  createdById      String?
+  createdBy        User?                    @relation("MarketingCampaignCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById      String?
+  updatedBy        User?                    @relation("MarketingCampaignUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  @@index([businessId, status, priority])
+  @@index([businessId, status, startsAt, endsAt])
+  @@index([businessId, updatedAt])
+}
+
 
 
 

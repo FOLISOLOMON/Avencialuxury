@@ -13,6 +13,8 @@ import { useQuickPrice } from "@/components/quick-price/QuickPriceProvider";
 const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   "/": { title: "Dashboard", subtitle: "Operations & financial summary" },
   "/sales": { title: "Sales & POS", subtitle: "Transactions, point of sale & receipts" },
+  "/online-orders": { title: "Online Orders", subtitle: "Storefront requests & sale conversion" },
+  "/marketing": { title: "Avencia Marketing Studio", subtitle: "Storefront promotions, announcements & priority control" },
   "/products": { title: "Products", subtitle: "Fragrance catalog, inventory & pricing" },
   "/customers": { title: "Customers & Debt", subtitle: "Client ledgers, receivables & history" },
   "/batches": { title: "Batches & Supply", subtitle: "Inventory shipments & cost allocations" },
@@ -35,6 +37,8 @@ const QUICK_ROUTES = [
   { label: "Quick Price", href: "/quick-price" },
   { label: "Dashboard", href: "/" },
   { label: "Sales & POS", href: "/sales" },
+  { label: "Online Orders", href: "/online-orders" },
+  { label: "Marketing Studio", href: "/marketing" },
   { label: "Products", href: "/products" },
   { label: "Customers", href: "/customers" },
   { label: "Batches", href: "/batches" },
