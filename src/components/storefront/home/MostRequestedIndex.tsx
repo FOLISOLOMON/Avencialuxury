@@ -86,7 +86,7 @@ export function MostRequestedIndex({
   if (newArrivals.length === 0 && bestSellers.length === 0) return null;
 
   return (
-    <section className="bg-white text-black max-w-[1440px] mx-auto px-4 sm:px-8 py-20 sm:py-28 space-y-24">
+    <section className="bg-white text-black max-w-[1440px] mx-auto px-4 sm:px-8 py-14 sm:py-24 space-y-16 sm:space-y-24">
       {/* New Arrivals 3-Column Strip */}
       {newArrivals.length > 0 && (
         <div className="space-y-10">

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import gsap from "gsap";
-import { Menu, Search, ShoppingBag, User, X, ArrowUpRight } from "lucide-react";
+import { Search, ShoppingBag, User, X, ArrowUpRight } from "lucide-react";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { MarketingAnnouncementBar } from "./MarketingAnnouncementBar";
 import type { PublicAnnouncementDto } from "@/lib/marketing/marketing-core";
@@ -199,40 +199,23 @@ export function StorefrontHeader({
         <header
           className={`relative transition-colors duration-300 border-b ${
             overDarkHero
-              ? "bg-black/25 backdrop-blur-sm text-white border-white/15"
+              ? "bg-transparent border-transparent md:bg-black/25 md:backdrop-blur-sm text-white md:border-white/15"
               : "bg-white/95 backdrop-blur-md text-black border-black/12"
           }`}
         >
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 sm:h-20 grid grid-cols-3 items-center">
-          {/* Left Zone: Mobile Trigger / Desktop Discovery Links */}
-          <div className="flex items-center justify-start gap-6">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileMenuOpen}
-              className="lg:hidden inline-flex items-center gap-2 sf-mono text-[11px] uppercase tracking-[0.2em] min-h-[44px] min-w-[44px] px-1 -ml-1"
-            >
-              {mobileMenuOpen ? (
-                <X className="w-4 h-4" />
-              ) : (
-                <Menu className="w-4 h-4" />
-              )}
-              <span className="hidden sm:inline">
-                {mobileMenuOpen ? "Close" : "Menu"}
-              </span>
-            </button>
-
+        <div className="max-w-[1440px] mx-auto px-5 sm:px-8 h-16 sm:h-20 flex items-center justify-between lg:grid lg:grid-cols-3">
+          {/* Desktop Left Discovery Links */}
+          <div className="hidden lg:flex lg:order-1 items-center justify-start gap-6">
             <nav
               aria-label="Primary storefront links"
-              className="hidden lg:flex items-center gap-7"
+              className="flex items-center gap-7"
             >
               {LEFT_LINKS.map(renderDesktopLink)}
             </nav>
           </div>
 
-          {/* Center Zone: Pure Monochrome Brand Lockup */}
-          <div className="flex items-center justify-center">
+          {/* Left on Mobile / Center on Desktop: Pure Monochrome Brand Lockup */}
+          <div className="order-1 lg:order-2 flex items-center justify-start lg:justify-center">
             <Link
               href="/store"
               data-cursor="EXPLORE"
@@ -250,8 +233,8 @@ export function StorefrontHeader({
             </Link>
           </div>
 
-          {/* Right Zone: Utility Links, Search, Account, Bag */}
-          <div className="flex items-center justify-end gap-3 sm:gap-5">
+          {/* Right Zone: Utility Links, Search, Account, Bag & Mobile Menu */}
+          <div className="order-2 lg:order-3 flex items-center justify-end gap-0.5 sm:gap-5">
             <nav
               aria-label="Secondary storefront links"
               className="hidden lg:flex items-center gap-7 mr-1"
@@ -262,17 +245,17 @@ export function StorefrontHeader({
             <Link
               href="/shop"
               aria-label="Search fragrances"
-              className={`hidden sm:inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
+              className={`inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
                 overDarkHero ? "text-white" : "text-black"
               }`}
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
             </Link>
 
             <Link
               href="/account"
               aria-label="Customer account"
-              className={`inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
+              className={`hidden sm:inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
                 overDarkHero ? "text-white" : "text-black"
               }`}
             >
@@ -284,20 +267,43 @@ export function StorefrontHeader({
               onClick={openDrawer}
               data-cursor="VIEW"
               aria-label={`Open shopping bag (${totalItems} items)`}
-              className={`inline-flex items-center gap-2 border px-2.5 sm:px-3 py-1.5 sf-mono text-[11px] uppercase tracking-[0.18em] transition-colors ${
+              className={`relative inline-flex items-center justify-center sm:gap-2 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:border sm:px-3 sm:py-1.5 sf-mono text-[11px] uppercase tracking-[0.18em] transition-colors ${
                 overDarkHero
-                  ? "border-white/35 bg-white/10 text-white hover:bg-white hover:text-black"
-                  : "border-black bg-black text-white hover:bg-neutral-800"
+                  ? "text-white sm:border-white/35 sm:bg-white/10 sm:hover:bg-white sm:hover:text-black"
+                  : "text-black sm:border-black sm:bg-black sm:text-white sm:hover:bg-neutral-800"
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
+              <ShoppingBag className="w-[18px] h-[18px] sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Bag</span>
               <span
                 ref={bagBadgeRef}
-                className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-medium bg-white text-black will-change-transform"
+                className={`inline-flex items-center justify-center rounded-full sm:rounded-none absolute top-1.5 right-1 sm:static min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 text-[9px] sm:text-[10px] font-medium will-change-transform ${
+                  overDarkHero
+                    ? "bg-white text-black"
+                    : "bg-black text-white sm:bg-white sm:text-black"
+                }`}
               >
                 {totalItems}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              className={`lg:hidden inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-1.5 transition-opacity hover:opacity-70 ${
+                overDarkHero ? "text-white" : "text-black"
+              }`}
+            >
+              {mobileMenuOpen ? (
+                <X className="w-5 h-5" />
+              ) : (
+                <span className="flex flex-col items-end gap-[5px]" aria-hidden="true">
+                  <span className="block w-5 h-[1.5px] bg-current" />
+                  <span className="block w-3.5 h-[1.5px] bg-current" />
+                </span>
+              )}
             </button>
           </div>
         </div>

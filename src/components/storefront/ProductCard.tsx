@@ -166,33 +166,34 @@ export function ProductCard({
       {/* Typography & Pricing Below Image */}
       <div className="pt-4 flex-1 flex flex-col justify-between gap-3">
         <div className="space-y-1.5">
-          {(genderLabel || product.fragranceFamily || product.concentration || product.category || product.longevity) && (
-            <div className="flex flex-wrap items-center gap-1.5">
+          {(genderLabel || product.fragranceFamily || product.concentration || product.category) && (
+            <div className="flex items-center gap-2 min-w-0">
               {genderLabel && (
-                <span className="inline-block px-2 py-0.5 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.18em]">
+                <span className="shrink-0 inline-block px-2 py-0.5 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.18em]">
                   {genderLabel}
                 </span>
               )}
               {(product.fragranceFamily || product.concentration || product.category) && (
-                <span className="sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-600">
+                <span className="truncate sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-600">
                   {[product.fragranceFamily, product.concentration || product.category]
                     .filter(Boolean)
                     .join(" · ")}
-                </span>
-              )}
-              {product.longevity && (
-                <span className="inline-block px-2 py-0.5 border border-black/15 bg-[#F4F4F4] text-neutral-700 sf-mono text-[9px] uppercase tracking-[0.14em]">
-                  {product.longevity}
                 </span>
               )}
             </div>
           )}
 
           <Link href={`/shop/${product.slug}`} className="block">
-            <h3 className="sf-serif text-2xl font-normal text-black leading-[1.12] group-hover:opacity-65 transition-opacity">
+            <h3 className="sf-serif text-xl sm:text-2xl font-normal text-black leading-[1.15] group-hover:opacity-65 transition-opacity">
               {product.name}
             </h3>
           </Link>
+
+          {product.longevity && (
+            <div className="sf-mono text-[9px] uppercase tracking-[0.16em] text-neutral-500">
+              Wear · {product.longevity}
+            </div>
+          )}
 
           {summaryText && (
             <p className="text-xs text-neutral-600 leading-relaxed line-clamp-2">

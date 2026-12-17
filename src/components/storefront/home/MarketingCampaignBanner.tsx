@@ -37,10 +37,10 @@ export function MarketingCampaignBanner({
       data-campaign-banner={banner.id}
       className="bg-white text-black border-b border-black/15"
     >
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10 sm:py-14">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 sm:py-14">
         <div className="grid grid-cols-1 lg:grid-cols-12 border border-black/15 bg-white overflow-hidden">
           {/* Editorial Copy Column */}
-          <div className="lg:col-span-6 bg-black text-white p-7 sm:p-11 lg:p-14 flex flex-col justify-between gap-8">
+          <div className="lg:col-span-6 bg-black text-white p-6 sm:p-11 lg:p-14 flex flex-col justify-between gap-6 sm:gap-8">
             <div className="space-y-4">
               <div className="flex items-center gap-3">
                 <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-white border border-white/25 bg-white/10 px-3 py-1">

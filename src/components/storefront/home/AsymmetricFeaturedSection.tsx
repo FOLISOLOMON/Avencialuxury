@@ -71,7 +71,7 @@ export function AsymmetricFeaturedSection({
   return (
     <section
       ref={sectionRef}
-      className="bg-white text-black max-w-[1440px] mx-auto px-4 sm:px-8 py-20 sm:py-28 space-y-14"
+      className="bg-white text-black max-w-[1440px] mx-auto px-4 sm:px-8 py-14 sm:py-24 space-y-10 sm:space-y-14"
     >
       {/* Editorial Header */}
       <div className="space-y-5">
