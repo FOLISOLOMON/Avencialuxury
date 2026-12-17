@@ -53,7 +53,7 @@ export function CampaignPreview({
             Storefront Live Presentation Preview
           </span>
           <span className="text-[11px] text-muted-foreground">
-            Simulated customer view in Avencia Burgundy, Ivory &amp; Obsidian
+            Simulated customer view in Avencia Monochrome Obsidian &amp; Alabaster
           </span>
         </div>
 
@@ -97,11 +97,11 @@ export function CampaignPreview({
         >
           {/* Announcement Bar Preview */}
           {hasAnnouncement && (
-            <div className="bg-[#451E2D] text-[#F3EBDD] px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3 border-b border-[#F3EBDD]/15">
+            <div className="bg-black text-white px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3 border-b border-white/15">
               <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center">
                 <span className="text-[11px] sm:text-xs font-medium leading-snug">
                   {announcementText?.trim() ||
-                    "Your announcement notice will appear here in crisp ivory over burgundy."}
+                    "Your announcement notice will appear here in crisp white over black."}
                 </span>
                 {hasCta && (
                   <span className="text-[10px] uppercase tracking-[0.18em] underline underline-offset-4 font-semibold shrink-0">
@@ -111,7 +111,7 @@ export function CampaignPreview({
               </div>
               <span
                 aria-hidden="true"
-                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#F3EBDD]/80 shrink-0"
+                className="w-6 h-6 rounded-full inline-flex items-center justify-center text-white/75 shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </span>
@@ -135,17 +135,17 @@ export function CampaignPreview({
           {hasBanner ? (
             <div className="p-3 sm:p-5 bg-white">
               <div
-                className={`border border-[#451E2D]/20 bg-[#F3EBDD]/45 overflow-hidden grid ${
+                className={`border border-black/15 bg-white overflow-hidden grid ${
                   device === "mobile" ? "grid-cols-1" : "grid-cols-12"
                 }`}
               >
                 <div
                   className={`${
                     device === "mobile" ? "" : "col-span-6"
-                  } p-5 sm:p-7 flex flex-col justify-between gap-4 bg-[#120A0E] text-[#F3EBDD]`}
+                  } p-5 sm:p-7 flex flex-col justify-between gap-4 bg-black text-white`}
                 >
                   <div className="space-y-2.5">
-                    <span className="inline-block text-[9px] uppercase tracking-[0.26em] text-[#F3EBDD]/75 border border-[#F3EBDD]/25 px-2.5 py-1">
+                    <span className="inline-block text-[9px] uppercase tracking-[0.26em] text-white border border-white/25 bg-white/10 px-2.5 py-1">
                       {typeLabel}
                     </span>
                     <h4
@@ -156,7 +156,7 @@ export function CampaignPreview({
                       {headline?.trim() || "Signature Fragrance Showcase Headline"}
                     </h4>
                     {(message?.trim() || !headline?.trim()) && (
-                      <p className="text-xs text-[#F3EBDD]/80 leading-relaxed line-clamp-3">
+                      <p className="text-xs text-neutral-300 leading-relaxed line-clamp-3">
                         {message?.trim() ||
                           "Supporting editorial copy invites clients to discover curated perfumes currently available in Accra."}
                       </p>
@@ -165,7 +165,7 @@ export function CampaignPreview({
 
                   {hasCta && (
                     <div>
-                      <span className="inline-flex items-center gap-2 bg-[#F3EBDD] text-[#451E2D] px-4 py-2 text-[10px] uppercase tracking-[0.2em] font-semibold">
+                      <span className="inline-flex items-center gap-2 bg-white text-black px-4 py-2 text-[10px] uppercase tracking-[0.2em] font-semibold">
                         <span>{buttonText?.trim() || "Explore Collection"}</span>
                         <ArrowRight className="w-3 h-3" />
                       </span>
@@ -176,7 +176,7 @@ export function CampaignPreview({
                 <div
                   className={`${
                     device === "mobile" ? "h-44" : "col-span-6 min-h-[220px]"
-                  } bg-[#451E2D]/10 relative flex items-center justify-center overflow-hidden`}
+                  } bg-neutral-950 relative flex items-center justify-center overflow-hidden`}
                 >
                   {optimizedImage ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -186,7 +186,7 @@ export function CampaignPreview({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full bg-[#451E2D] text-[#F3EBDD] flex flex-col items-center justify-center p-6 text-center gap-2">
+                    <div className="w-full h-full bg-neutral-950 text-white flex flex-col items-center justify-center p-6 text-center gap-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src="/logo/avencia-mark-light.png"
@@ -194,7 +194,7 @@ export function CampaignPreview({
                         aria-hidden="true"
                         className="w-8 h-auto opacity-90"
                       />
-                      <span className="text-[10px] uppercase tracking-[0.26em] text-[#F3EBDD]/80">
+                      <span className="text-[10px] uppercase tracking-[0.26em] text-neutral-400">
                         A Scent Worth Remembering.
                       </span>
                     </div>

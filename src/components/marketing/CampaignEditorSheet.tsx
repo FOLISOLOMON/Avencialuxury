@@ -307,7 +307,7 @@ export function CampaignEditorSheet({
       footer={
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#451E2D] dark:text-[#F3EBDD] shrink-0" />
+            <ShieldCheck className="w-3.5 h-3.5 text-foreground shrink-0" />
             <span>Display-only: never alters POS prices, inventory, or accounting ledgers.</span>
           </div>
 
@@ -330,7 +330,7 @@ export function CampaignEditorSheet({
                   isLoading={savingMode === "keep"}
                   disabled={Boolean(savingMode) || isUploading}
                   onClick={() => handleSubmit("keep")}
-                  className="bg-[#451E2D] hover:bg-[#341521] text-[#F3EBDD]"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
                 >
                   <Save className="w-3.5 h-3.5 mr-1.5" />
                   Save Changes ({editingCampaign.status})
@@ -357,7 +357,6 @@ export function CampaignEditorSheet({
                     isLoading={savingMode === "schedule"}
                     disabled={Boolean(savingMode) || isUploading}
                     onClick={() => handleSubmit("schedule")}
-                    className="border-[#451E2D]/35 text-[#451E2D] dark:text-[#F3EBDD]"
                   >
                     <CalendarClock className="w-3.5 h-3.5 mr-1.5" />
                     Schedule
@@ -399,7 +398,6 @@ export function CampaignEditorSheet({
                   isLoading={savingMode === "schedule"}
                   disabled={Boolean(savingMode) || isUploading}
                   onClick={() => handleSubmit("schedule")}
-                  className="border-[#451E2D]/35 text-[#451E2D] dark:text-[#F3EBDD]"
                 >
                   <CalendarClock className="w-3.5 h-3.5 mr-1.5" />
                   Schedule
@@ -410,7 +408,7 @@ export function CampaignEditorSheet({
                   isLoading={savingMode === "publish"}
                   disabled={Boolean(savingMode) || isUploading}
                   onClick={() => handleSubmit("publish")}
-                  className="bg-[#451E2D] hover:bg-[#341521] text-[#F3EBDD]"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
                 >
                   <Send className="w-3.5 h-3.5 mr-1.5" />
                   Publish Now
@@ -484,7 +482,7 @@ export function CampaignEditorSheet({
                   key={tpl.label}
                   type="button"
                   onClick={() => applyNoticePreset(tpl)}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-secondary/70 hover:border-[#451E2D]/40 transition-colors"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-secondary/70 hover:border-foreground/40 transition-colors"
                 >
                   {tpl.label}
                 </button>
@@ -585,7 +583,7 @@ export function CampaignEditorSheet({
                     onClick={() => togglePlacement("HOMEPAGE_BANNER")}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       hasBanner
-                        ? "border-[#451E2D] bg-[#451E2D]/8 dark:bg-[#451E2D]/25"
+                        ? "border-primary bg-primary/5"
                         : "border-border bg-background hover:border-foreground/30"
                     }`}
                   >
@@ -596,7 +594,7 @@ export function CampaignEditorSheet({
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                           hasBanner
-                            ? "bg-[#451E2D] text-[#F3EBDD]"
+                            ? "bg-primary text-primary-foreground"
                             : "bg-secondary text-muted-foreground"
                         }`}
                       >
@@ -613,7 +611,7 @@ export function CampaignEditorSheet({
                     onClick={() => togglePlacement("ANNOUNCEMENT_BAR")}
                     className={`p-3 rounded-xl border text-left transition-colors ${
                       hasAnnouncement
-                        ? "border-[#451E2D] bg-[#451E2D]/8 dark:bg-[#451E2D]/25"
+                        ? "border-primary bg-primary/5"
                         : "border-border bg-background hover:border-foreground/30"
                     }`}
                   >
@@ -624,7 +622,7 @@ export function CampaignEditorSheet({
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                           hasAnnouncement
-                            ? "bg-[#451E2D] text-[#F3EBDD]"
+                            ? "bg-primary text-primary-foreground"
                             : "bg-secondary text-muted-foreground"
                         }`}
                       >
@@ -632,7 +630,7 @@ export function CampaignEditorSheet({
                       </span>
                     </div>
                     <p className="text-[11px] text-muted-foreground mt-1">
-                      Slim Burgundy &amp; Ivory notice ribbon above storefront navigation.
+                      Slim monochrome black &amp; white notice ribbon above storefront navigation.
                     </p>
                   </button>
                 </div>
@@ -892,7 +890,7 @@ export function CampaignEditorSheet({
                         onClick={() => setPriority(preset.value)}
                         className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${
                           priority === preset.value
-                            ? "bg-[#451E2D] text-[#F3EBDD] border-[#451E2D]"
+                            ? "bg-primary text-primary-foreground border-primary"
                             : "bg-secondary/70 text-muted-foreground border-border hover:text-foreground"
                         }`}
                       >

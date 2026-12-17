@@ -38,15 +38,15 @@ export function MarketingCampaignBanner({
       className="bg-white text-black border-b border-black/15"
     >
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10 sm:py-14">
-        <div className="grid grid-cols-1 lg:grid-cols-12 border border-[#451E2D]/20 bg-[#F3EBDD]/35 overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-12 border border-black/15 bg-white overflow-hidden">
           {/* Editorial Copy Column */}
-          <div className="lg:col-span-6 bg-[#140A0E] text-[#F3EBDD] p-7 sm:p-11 lg:p-14 flex flex-col justify-between gap-8">
+          <div className="lg:col-span-6 bg-black text-white p-7 sm:p-11 lg:p-14 flex flex-col justify-between gap-8">
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-[#F3EBDD] border border-[#F3EBDD]/25 bg-[#451E2D] px-3 py-1">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-white border border-white/25 bg-white/10 px-3 py-1">
                   {typeLabel}
                 </span>
-                <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-[#F3EBDD]/60">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
                   Maison Selection
                 </span>
               </div>
@@ -56,7 +56,7 @@ export function MarketingCampaignBanner({
               </h2>
 
               {banner.message && (
-                <p className="text-xs sm:text-sm text-[#F3EBDD]/80 leading-relaxed max-w-xl">
+                <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xl">
                   {banner.message}
                 </p>
               )}
@@ -68,7 +68,7 @@ export function MarketingCampaignBanner({
                   href={banner.ctaHref}
                   data-cursor="EXPLORE"
                   onClick={() => trackMarketingCtaClick(banner.id)}
-                  className="sf-btn-ink sf-btn-ink-neutral h-12 px-7 bg-[#F3EBDD] text-[#451E2D] hover:text-white sf-mono text-[11px] uppercase tracking-[0.2em] font-semibold inline-flex items-center justify-center gap-2.5 transition-colors motion-reduce:transition-none"
+                  className="sf-btn-ink sf-btn-ink-neutral h-12 px-7 bg-white text-black hover:text-white sf-mono text-[11px] uppercase tracking-[0.2em] font-semibold inline-flex items-center justify-center gap-2.5 transition-colors motion-reduce:transition-none"
                 >
                   <span>{banner.buttonText || "Explore Collection"}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -78,7 +78,7 @@ export function MarketingCampaignBanner({
           </div>
 
           {/* Responsive Artwork / Editorial Fallback Column */}
-          <div className="lg:col-span-6 relative min-h-[250px] sm:min-h-[340px] lg:min-h-[420px] bg-[#451E2D] flex items-center justify-center overflow-hidden">
+          <div className="lg:col-span-6 relative min-h-[250px] sm:min-h-[340px] lg:min-h-[420px] bg-neutral-950 flex items-center justify-center overflow-hidden">
             {showArtwork ? (
               <picture className="w-full h-full block">
                 {mobileSrc && (
@@ -95,7 +95,7 @@ export function MarketingCampaignBanner({
                 />
               </picture>
             ) : (
-              <div className="w-full h-full p-10 flex flex-col items-center justify-center text-center gap-4 bg-[#451E2D] text-[#F3EBDD]">
+              <div className="w-full h-full p-10 flex flex-col items-center justify-center text-center gap-4 bg-neutral-950 text-white">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/logo/avencia-mark-light.png"
@@ -107,7 +107,7 @@ export function MarketingCampaignBanner({
                   <p className="sf-serif italic text-2xl sm:text-3xl text-white">
                     A Scent Worth Remembering.
                   </p>
-                  <p className="sf-mono text-[10px] uppercase tracking-[0.26em] text-[#F3EBDD]/75">
+                  <p className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-400">
                     Avencia Luxury · Accra
                   </p>
                 </div>

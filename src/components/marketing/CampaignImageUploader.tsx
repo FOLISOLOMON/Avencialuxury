@@ -252,8 +252,8 @@ export function CampaignImageUploader({
         className="hidden"
       />
 
-      <div className="rounded-2xl border border-[#451E2D]/20 bg-[#F3EBDD]/45 dark:bg-[#1A1317] p-3.5 flex flex-col sm:flex-row items-center gap-4">
-        <div className="w-full sm:w-44 h-28 shrink-0 rounded-xl overflow-hidden border border-[#451E2D]/20 bg-[#F3EBDD] flex items-center justify-center relative">
+      <div className="rounded-2xl border border-border bg-secondary/40 dark:bg-secondary/30 p-3.5 flex flex-col sm:flex-row items-center gap-4">
+        <div className="w-full sm:w-44 h-28 shrink-0 rounded-xl overflow-hidden border border-border bg-secondary flex items-center justify-center relative">
           {displaySrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -268,16 +268,23 @@ export function CampaignImageUploader({
                 src="/logo/avencia-mark-dark.png"
                 alt=""
                 aria-hidden="true"
-                className="w-4 h-auto opacity-75 mb-1"
+                className="w-4 h-auto opacity-75 mb-1 block dark:hidden"
               />
-              <span className="text-[9px] uppercase tracking-[0.18em] text-[#451E2D]/75">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo/avencia-mark-light.png"
+                alt=""
+                aria-hidden="true"
+                className="w-4 h-auto opacity-75 mb-1 hidden dark:block"
+              />
+              <span className="text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
                 Editorial Fallback
               </span>
             </div>
           )}
 
           {uploading && (
-            <div className="absolute inset-0 bg-[#451E2D]/80 flex flex-col items-center justify-center text-[#F3EBDD] gap-1">
+            <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center text-white gap-1">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span className="text-[10px] font-semibold">{progress}%</span>
             </div>
@@ -291,9 +298,9 @@ export function CampaignImageUploader({
           </p>
 
           {uploading && (
-            <div className="w-full h-1.5 rounded-full bg-[#451E2D]/15 overflow-hidden">
+            <div className="w-full h-1.5 rounded-full bg-foreground/15 overflow-hidden">
               <div
-                className="h-full bg-[#451E2D] transition-all duration-200"
+                className="h-full bg-primary transition-all duration-200"
                 style={{ width: `${progress}%` }}
               />
             </div>
@@ -314,7 +321,7 @@ export function CampaignImageUploader({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-9 px-4 rounded-xl bg-[#451E2D] text-[#F3EBDD] hover:bg-[#341521] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  className="h-9 px-4 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                 >
                   {value ? (
                     <>

@@ -299,7 +299,7 @@ export default function MarketingStudioPage() {
               onClick={
                 activeTab === "announcements" ? openCreateAnnouncement : openCreatePromotion
               }
-              className="h-9 px-4 rounded-xl bg-[#451E2D] hover:bg-[#341521] text-[#F3EBDD] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              className="h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>
@@ -312,11 +312,11 @@ export default function MarketingStudioPage() {
 
       {/* Live Storefront Priority Overview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        <div className="rounded-2xl border border-[#451E2D]/25 bg-[#F3EBDD]/40 dark:bg-[#1A1317] p-4 flex items-start justify-between gap-3">
+        <div className="rounded-2xl border border-border bg-card p-4 flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#451E2D] dark:text-[#F3EBDD]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
                 Live Homepage Banner (#1 Priority)
               </span>
             </div>
@@ -341,7 +341,7 @@ export default function MarketingStudioPage() {
                 );
                 if (winner) setPreviewCampaign(winner);
               }}
-              className="h-8 px-3 rounded-xl border border-[#451E2D]/25 bg-card text-[11px] font-semibold text-foreground hover:bg-secondary inline-flex items-center gap-1.5 shrink-0"
+              className="h-8 px-3 rounded-xl border border-border bg-secondary text-[11px] font-semibold text-foreground hover:bg-secondary/80 inline-flex items-center gap-1.5 shrink-0"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>Preview</span>
@@ -349,18 +349,18 @@ export default function MarketingStudioPage() {
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#451E2D]/25 bg-[#451E2D] text-[#F3EBDD] p-4 flex items-start justify-between gap-3">
+        <div className="rounded-2xl border border-border bg-black text-white dark:bg-zinc-950 p-4 flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
-              <BellRing className="w-3.5 h-3.5 text-[#F3EBDD]/85 shrink-0" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#F3EBDD]/85">
+              <BellRing className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
                 Live Announcement Bar (#1 Priority)
               </span>
             </div>
             <div className="text-sm font-bold text-white truncate">
               {liveSummary?.announcementWinnerName || "No active announcement notice"}
             </div>
-            <div className="text-[11px] text-[#F3EBDD]/80">
+            <div className="text-[11px] text-zinc-400">
               {liveSummary?.announcementWinnerId
                 ? `${liveSummary.announcementFallbackCount} fallback ${
                     liveSummary.announcementFallbackCount === 1 ? "notice" : "notices"
@@ -378,7 +378,7 @@ export default function MarketingStudioPage() {
                 );
                 if (winner) setPreviewCampaign(winner);
               }}
-              className="h-8 px-3 rounded-xl bg-[#F3EBDD] text-[#451E2D] hover:bg-white text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0"
+              className="h-8 px-3 rounded-xl bg-white text-black hover:bg-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>Preview</span>
@@ -599,7 +599,7 @@ export default function MarketingStudioPage() {
                 <button
                   type="button"
                   onClick={openCreateAnnouncement}
-                  className="h-10 px-4 rounded-xl border border-[#451E2D]/30 bg-[#451E2D]/10 text-[#451E2D] dark:text-[#F3EBDD] text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#451E2D]/15"
+                  className="h-10 px-4 rounded-xl border border-border bg-secondary text-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-secondary/80"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Quick Notice (No Artwork Needed)</span>
@@ -658,7 +658,7 @@ export default function MarketingStudioPage() {
                       ? openCreateAnnouncement
                       : openCreatePromotion
                   }
-                  className="h-9 px-4 rounded-xl bg-[#451E2D] text-[#F3EBDD] text-xs font-semibold inline-flex items-center gap-1.5"
+                  className="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-primary/90"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>
@@ -683,7 +683,7 @@ export default function MarketingStudioPage() {
                     key={campaign.id}
                     className={`rounded-2xl border bg-card p-4 transition-all ${
                       campaign.isLiveHomepageWinner || campaign.isLiveAnnouncementWinner
-                        ? "border-[#451E2D]/50 ring-1 ring-[#451E2D]/20"
+                        ? "border-primary/50 ring-1 ring-primary/20"
                         : "border-border"
                     }`}
                   >
@@ -691,7 +691,7 @@ export default function MarketingStudioPage() {
                       {/* Left: Optional Artwork + Campaign Metadata */}
                       <div className="flex items-start gap-3.5 min-w-0 flex-1">
                         {campaign.placements.includes("HOMEPAGE_BANNER") && (
-                          <div className="w-20 h-20 rounded-xl overflow-hidden border border-border bg-[#F3EBDD]/60 dark:bg-[#1A1317] shrink-0 flex items-center justify-center">
+                          <div className="w-20 h-20 rounded-xl overflow-hidden border border-border bg-secondary shrink-0 flex items-center justify-center">
                             {thumbSrc ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -700,7 +700,7 @@ export default function MarketingStudioPage() {
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <span className="text-[9px] font-semibold uppercase tracking-wider text-[#451E2D]/70 text-center px-1">
+                              <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground text-center px-1">
                                 Editorial
                               </span>
                             )}
@@ -722,7 +722,7 @@ export default function MarketingStudioPage() {
                             </span>
 
                             {campaign.isLiveHomepageWinner && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#451E2D] text-[#F3EBDD]">
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-primary-foreground">
                                 #1 LIVE ON HOMEPAGE
                               </span>
                             )}
@@ -831,7 +831,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(campaign, "publish")}
-                              className="h-8 px-3 rounded-lg bg-[#451E2D] text-[#F3EBDD] hover:bg-[#341521] text-[11px] font-semibold inline-flex items-center gap-1"
+                              className="h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[11px] font-semibold inline-flex items-center gap-1"
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>Publish Now</span>

@@ -589,8 +589,8 @@ describe("Avencia Marketing Studio — Comprehensive Verification Suite", () => 
       assert.match(storefrontLayout, /getCachedPublicMarketingForRequest/);
       assert.match(storefrontLayout, /export const dynamic = "force-dynamic"/);
       assert.match(storePage, /MarketingCampaignBanner/);
-      assert.match(annComp, /#451E2D/);
-      assert.match(annComp, /#F3EBDD/);
+      assert.match(annComp, /bg-black/);
+      assert.match(annComp, /text-white/);
       assert.match(bannerComp, /motion-reduce:/);
       assert.equal(bannerComp.includes("dangerouslySetInnerHTML"), false);
       assert.equal(annComp.includes("dangerouslySetInnerHTML"), false);
