@@ -584,7 +584,7 @@ function MobileSellContent() {
                   <span
                     className={`text-[10px] px-1.5 py-0.2 rounded font-semibold ${
                       p.stockLevel <= 0
-                        ? "bg-red-500/10 text-red-400"
+                        ? "bg-destructive/10 text-destructive"
                         : p.stockLevel <= (p.lowStockAlert || 5)
                         ? "bg-warning/10 text-warning"
                         : "bg-success/10 text-success"
@@ -634,32 +634,34 @@ function MobileSellContent() {
                 </div>
 
                 {/* Quantity Controls */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    aria-label={`Decrease ${item.product.name} quantity`}
                     onClick={() => updateQuantity(item.product.id, -1)}
-                    className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center text-foreground active:scale-90"
+                    className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center text-foreground active:scale-90"
                   >
-                    <Minus className="w-3.5 h-3.5" />
+                    <Minus className="w-4 h-4" />
                   </button>
 
-                  <span className="text-xs font-semibold w-4 text-center">{item.quantity}</span>
+                  <span className="text-xs font-semibold w-5 text-center tabular-nums">{item.quantity}</span>
 
                   <button
                     type="button"
+                    aria-label={`Increase ${item.product.name} quantity`}
                     onClick={() => updateQuantity(item.product.id, 1)}
-                    className="w-7 h-7 rounded-lg bg-primary/20 text-primary flex items-center justify-center active:scale-90"
+                    className="w-10 h-10 rounded-lg bg-primary/20 text-primary flex items-center justify-center active:scale-90"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => removeFromCart(item.product.id)}
-                    className="w-6 h-6 ml-1 text-muted-foreground hover:text-destructive flex items-center justify-center"
-                    aria-label="Remove item"
+                    className="w-9 h-10 ml-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 flex items-center justify-center"
+                    aria-label={`Remove ${item.product.name}`}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -681,7 +683,7 @@ function MobileSellContent() {
               Sales Discount (GH₵)
             </span>
             {discountVal > 0 && (
-              <span className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
                 -GH₵{discountVal.toFixed(2)} off
               </span>
             )}

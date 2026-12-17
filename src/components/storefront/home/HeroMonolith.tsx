@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -28,6 +28,8 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const hudRefs = useRef<Array<HTMLElement | null>>([]);
 
+  const [playCurtain, setPlayCurtain] = useState(false);
+
   useEffect(() => {
     const hero = heroRef.current;
     if (!hero) return;
@@ -40,7 +42,9 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
     let introDelay = 0;
     try {
       if (sessionStorage.getItem("avencia_intro_seen_v1") !== "1") {
-        introDelay = 0.48;
+        sessionStorage.setItem("avencia_intro_seen_v1", "1");
+        introDelay = 0.52;
+        setPlayCurtain(true);
       }
     } catch {
       // ignore sessionStorage access errors
@@ -226,11 +230,14 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
 
   return (
     <>
-      <HeroIntroCurtain />
+      <HeroIntroCurtain
+        active={playCurtain}
+        onComplete={() => setPlayCurtain(false)}
+      />
 
       <section
         ref={heroRef}
-        className="relative min-h-[100svh] w-full bg-black text-white overflow-hidden flex flex-col justify-between pt-20 sm:pt-24 pb-6 sm:pb-8 border-b border-white/15"
+        className="relative min-h-[100svh] w-full bg-black text-white overflow-hidden flex flex-col justify-between pt-[calc(var(--sf-header-height,80px)+1rem)] pb-6 sm:pb-8 border-b border-white/15"
       >
         {/* Architectural Background Layers */}
         <div
@@ -258,7 +265,7 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
 
           <div className="relative flex flex-col items-center justify-center">
             {/* Upper Monumental Display Line */}
-            <div className="w-full overflow-hidden relative z-10 md:mb-[-4.5vw] pointer-events-none">
+            <div aria-hidden="true" className="w-full overflow-hidden relative z-10 md:mb-[-4.5vw] pointer-events-none">
               <span
                 ref={topLineRef}
                 data-sf-hero-anim
@@ -300,14 +307,14 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
                   </div>
                 </div>
 
-                <span className="mt-2 sf-mono text-[9px] sm:text-[10px] uppercase tracking-[0.3em] text-neutral-400">
+                <span className="mt-2 sf-mono text-[10px] uppercase tracking-[0.3em] text-neutral-400">
                   Maison Avencia · Signature Flacon
                 </span>
               </div>
             </div>
 
             {/* Lower Monumental Italic Display Line */}
-            <div className="w-full overflow-hidden relative z-20 md:mt-[-4.8vw] pointer-events-none">
+            <div aria-hidden="true" className="w-full overflow-hidden relative z-20 md:mt-[-4.8vw] pointer-events-none">
               <span
                 ref={bottomLineRef}
                 data-sf-hero-anim

@@ -41,6 +41,7 @@ export function CampaignImageUploader({
   const [localPreview, setLocalPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const revokeLocalPreview = () => {
     if (localObjectUrlRef.current) {
@@ -78,9 +79,7 @@ export function CampaignImageUploader({
     setError("Upload cancelled. Previous artwork (if any) was preserved.");
   };
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+  const processFile = async (file: File | undefined | null) => {
     if (!file) return;
 
     setError(null);
@@ -248,11 +247,36 @@ export function CampaignImageUploader({
         ref={fileInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        onChange={handleFileSelected}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          void processFile(file);
+        }}
         className="hidden"
       />
 
-      <div className="rounded-2xl border border-border bg-secondary/40 dark:bg-secondary/30 p-3.5 flex flex-col sm:flex-row items-center gap-4">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!uploading) setIsDragging(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          if (uploading) return;
+          const file = e.dataTransfer.files?.[0];
+          void processFile(file);
+        }}
+        className={`rounded-2xl border p-3.5 flex flex-col sm:flex-row items-center gap-4 transition-colors ${
+          isDragging
+            ? "border-primary border-dashed bg-primary/5"
+            : "border-border bg-secondary/40 dark:bg-secondary/30"
+        }`}
+      >
         <div className="w-full sm:w-44 h-28 shrink-0 rounded-xl overflow-hidden border border-border bg-secondary flex items-center justify-center relative">
           {displaySrc ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -293,8 +317,9 @@ export function CampaignImageUploader({
 
         <div className="flex-1 min-w-0 w-full space-y-2.5 text-center sm:text-left">
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Upload your finished campaign visual. Storefront delivery automatically applies
-            responsive Cloudinary optimization for mobile and desktop viewports.
+            Drag &amp; drop or upload your finished campaign visual. Storefront delivery
+            automatically applies responsive Cloudinary optimization for mobile and desktop
+            viewports.
           </p>
 
           {uploading && (

@@ -23,6 +23,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -273,9 +274,7 @@ export default function MarketingStudioPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Avencia Marketing Studio"
         subtitle="Curate storefront promotions, announcements, artwork, and priority display rules — A Scent Worth Remembering."
-        icon={Megaphone}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -349,18 +348,18 @@ export default function MarketingStudioPage() {
           )}
         </div>
 
-        <div className="rounded-2xl border border-border bg-black text-white dark:bg-zinc-950 p-4 flex items-start justify-between gap-3">
+        <div className="rounded-2xl border border-border bg-card p-4 flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
-              <BellRing className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+              <BellRing className="w-3.5 h-3.5 text-foreground shrink-0" />
+              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">
                 Live Announcement Bar (#1 Priority)
               </span>
             </div>
-            <div className="text-sm font-bold text-white truncate">
+            <div className="text-sm font-bold text-foreground truncate">
               {liveSummary?.announcementWinnerName || "No active announcement notice"}
             </div>
-            <div className="text-[11px] text-zinc-400">
+            <div className="text-[11px] text-muted-foreground">
               {liveSummary?.announcementWinnerId
                 ? `${liveSummary.announcementFallbackCount} fallback ${
                     liveSummary.announcementFallbackCount === 1 ? "notice" : "notices"
@@ -378,7 +377,7 @@ export default function MarketingStudioPage() {
                 );
                 if (winner) setPreviewCampaign(winner);
               }}
-              className="h-8 px-3 rounded-xl bg-white text-black hover:bg-zinc-200 text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0"
+              className="h-9 sm:h-8 px-3 rounded-xl border border-border bg-secondary text-[11px] font-semibold text-foreground hover:bg-secondary/80 inline-flex items-center gap-1.5 shrink-0"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>Preview</span>
@@ -389,7 +388,11 @@ export default function MarketingStudioPage() {
 
       {/* Studio Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div className="inline-flex items-center p-1 rounded-2xl bg-card border border-border">
+        <div
+          role="tablist"
+          aria-label="Marketing Studio sections"
+          className="inline-flex items-center p-1 rounded-2xl bg-card border border-border"
+        >
           {[
             {
               key: "promotions" as const,
@@ -420,6 +423,8 @@ export default function MarketingStudioPage() {
               <button
                 key={tab.key}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.key)}
                 className={`h-9 px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
                   active
@@ -451,16 +456,42 @@ export default function MarketingStudioPage() {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss message"
+            className="p-1.5 rounded-lg hover:bg-destructive/15 transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {feedback && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-400 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{feedback}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss message"
+            className="p-1.5 rounded-lg hover:bg-emerald-500/15 transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -797,7 +828,7 @@ export default function MarketingStudioPage() {
                           <button
                             type="button"
                             onClick={() => setPreviewCampaign(campaign)}
-                            className="h-8 px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
+                            className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>Preview</span>
@@ -806,7 +837,7 @@ export default function MarketingStudioPage() {
                           <button
                             type="button"
                             onClick={() => openEdit(campaign)}
-                            className="h-8 px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
+                            className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>Edit</span>
@@ -816,7 +847,7 @@ export default function MarketingStudioPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleQuickAction(campaign, "duplicate")}
-                            className="h-8 px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
+                            className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
                             title="Duplicate campaign"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -831,7 +862,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(campaign, "publish")}
-                              className="h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[11px] font-semibold inline-flex items-center gap-1"
+                              className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-[11px] font-semibold inline-flex items-center gap-1"
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>Publish Now</span>
@@ -844,7 +875,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(campaign, "pause")}
-                              className="h-8 px-3 rounded-lg border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 text-[11px] font-semibold inline-flex items-center gap-1"
+                              className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-lg border border-amber-500/35 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 text-[11px] font-semibold inline-flex items-center gap-1"
                             >
                               <Pause className="w-3.5 h-3.5" />
                               <span>Pause</span>
@@ -856,7 +887,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(campaign, "resume")}
-                              className="h-8 px-3 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-semibold inline-flex items-center gap-1"
+                              className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-[11px] font-semibold inline-flex items-center gap-1"
                             >
                               <Play className="w-3.5 h-3.5" />
                               <span>Resume</span>
@@ -868,7 +899,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleQuickAction(campaign, "restore")}
-                              className="h-8 px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
+                              className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 rounded-lg border border-border text-[11px] font-medium hover:bg-secondary inline-flex items-center gap-1"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>Restore</span>
@@ -878,7 +909,7 @@ export default function MarketingStudioPage() {
                               type="button"
                               disabled={isBusy}
                               onClick={() => setConfirmState({ type: "archive", campaign })}
-                              className="h-8 px-2.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary inline-flex items-center gap-1"
+                              className="min-h-[40px] sm:min-h-0 sm:h-8 px-3 sm:px-2.5 rounded-lg border border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-secondary inline-flex items-center gap-1"
                             >
                               <Archive className="w-3.5 h-3.5" />
                               <span>Archive</span>
@@ -889,7 +920,7 @@ export default function MarketingStudioPage() {
                             type="button"
                             disabled={isBusy}
                             onClick={() => setConfirmState({ type: "delete", campaign })}
-                            className="h-8 px-2.5 rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 text-[11px] font-medium inline-flex items-center gap-1"
+                            className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 sm:h-8 px-2.5 rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 text-[11px] font-medium inline-flex items-center justify-center gap-1"
                             aria-label={`Delete ${campaign.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />

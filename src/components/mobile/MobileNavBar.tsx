@@ -57,8 +57,8 @@ function MobileNavBarContent() {
       aria-label="Mobile navigation"
       className="fixed bottom-0 left-0 right-0 z-40 pointer-events-none pb-[max(0.85rem,env(safe-area-inset-bottom))] px-4 flex justify-center"
     >
-      {/* Reference Image 1 Floating Rounded-Full Capsule Dock */}
-      <div className="pointer-events-auto rounded-full bg-card/95 backdrop-blur-xl border border-border shadow-floating p-1.5 flex items-center gap-1.5">
+      {/* Floating Capsule Dock */}
+      <div className="pointer-events-auto rounded-2xl bg-card/95 backdrop-blur-xl border border-border shadow-floating p-1.5 flex items-center gap-1">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -66,9 +66,9 @@ function MobileNavBarContent() {
               key={item.href}
               href={item.href}
               aria-label={item.label}
-              title={item.label}
+              aria-current={item.active ? "page" : undefined}
               className={cn(
-                "w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95",
+                "min-w-[56px] min-h-[46px] px-2 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95",
                 item.active
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : item.isAction
@@ -76,7 +76,10 @@ function MobileNavBarContent() {
                   : "text-muted-foreground hover:text-foreground hover:bg-secondary/70"
               )}
             >
-              <Icon className={cn("w-5 h-5", item.active && "stroke-[2.25]")} />
+              <Icon className={cn("w-4 h-4", item.active && "stroke-[2.25]")} />
+              <span className="text-[10px] font-medium leading-none tracking-tight">
+                {item.label}
+              </span>
             </Link>
           );
         })}

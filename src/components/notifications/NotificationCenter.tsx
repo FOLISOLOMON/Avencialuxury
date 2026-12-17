@@ -80,10 +80,19 @@ export function NotificationCenter({
         onClose();
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
     if (isOpen) {
       document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
     }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   const handleMarkAsRead = async (id: string, e?: React.MouseEvent) => {
@@ -136,17 +145,17 @@ export function NotificationCenter({
   const getCategoryIcon = (category: string) => {
     switch (category) {
       case "INVENTORY":
-        return <Package className="w-4 h-4 text-gold-600 dark:text-gold-400" />;
+        return <Package className="w-4 h-4 text-foreground" />;
       case "SALES":
         return <ShoppingBag className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
       case "FINANCE":
         return <Receipt className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
       case "CUSTOMERS":
-        return <Users className="w-4 h-4 text-[#C9A227]" />;
+        return <Users className="w-4 h-4 text-foreground" />;
       case "SECURITY":
         return <ShieldCheck className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
       default:
-        return <Bell className="w-4 h-4 text-[#737373] dark:text-[#A3A3A3]" />;
+        return <Bell className="w-4 h-4 text-muted-foreground" />;
     }
   };
 
@@ -167,6 +176,8 @@ export function NotificationCenter({
   return (
     <div
       ref={panelRef}
+      role="dialog"
+      aria-label="Notifications"
       className="fixed top-16 right-4 sm:right-8 z-50 w-full sm:w-[390px] max-w-[calc(100vw-2rem)] bg-card rounded-lg border border-border shadow-xl overflow-hidden font-sans animate-in fade-in slide-in-from-top-3 duration-200 flex flex-col max-h-[80vh] text-foreground"
     >
       {/* Header */}
@@ -189,7 +200,9 @@ export function NotificationCenter({
             <span>Mark all read</span>
           </button>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close notifications"
             className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -233,42 +246,49 @@ export function NotificationCenter({
           notifications.map((n) => (
             <div
               key={n.id}
-              onClick={() => handleNotificationClick(n)}
-              className={`p-2.5 rounded-md cursor-pointer transition-colors flex items-start gap-2.5 relative border ${
+              className={`group rounded-md transition-colors flex items-start gap-1.5 relative border p-1 ${
                 !n.isRead
                   ? "bg-primary/5 border-primary/20"
                   : "border-transparent hover:bg-muted/50"
               }`}
             >
-              <div className="p-1.5 rounded-md bg-muted/60 flex-shrink-0 mt-0.5 border border-border">
-                {getCategoryIcon(n.category)}
-              </div>
-
-              <div className="flex-1 min-w-0 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <h4 className="font-bold text-xs text-[#171717] dark:text-[#F5F5F5] truncate">{n.title}</h4>
-                    {!n.isRead && (
-                      <span className="w-2 h-2 rounded-full bg-foreground flex-shrink-0" />
-                    )}
-                  </div>
-                  <span className="text-[10px] text-[#737373] dark:text-[#A3A3A3] font-semibold whitespace-nowrap">
-                    {formatRelativeTime(n.createdAt)}
-                  </span>
+              <button
+                type="button"
+                onClick={() => handleNotificationClick(n)}
+                className="flex-1 min-w-0 p-1.5 text-left flex items-start gap-2.5 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="p-1.5 rounded-md bg-muted/60 flex-shrink-0 mt-0.5 border border-border">
+                  {getCategoryIcon(n.category)}
                 </div>
-                <p className="text-xs text-[#525252] dark:text-[#D4D4D4] leading-snug line-clamp-2">{n.message}</p>
 
-                {n.actionLabel && (
-                  <div className="pt-1 flex items-center gap-1 text-[11px] font-semibold text-gold-600 dark:text-gold-400 hover:text-gold-700">
-                    <span>{n.actionLabel}</span>
-                    <ChevronRight className="w-3 h-3" />
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h4 className="font-bold text-xs text-foreground truncate">{n.title}</h4>
+                      {!n.isRead && (
+                        <span className="w-2 h-2 rounded-full bg-foreground flex-shrink-0" />
+                      )}
+                    </div>
+                    <span className="text-[10px] text-muted-foreground font-semibold whitespace-nowrap">
+                      {formatRelativeTime(n.createdAt)}
+                    </span>
                   </div>
-                )}
-              </div>
+                  <p className="text-xs text-muted-foreground leading-snug line-clamp-2">{n.message}</p>
+
+                  {n.actionLabel && (
+                    <div className="pt-1 flex items-center gap-1 text-[11px] font-semibold text-foreground">
+                      <span>{n.actionLabel}</span>
+                      <ChevronRight className="w-3 h-3" />
+                    </div>
+                  )}
+                </div>
+              </button>
 
               <button
+                type="button"
                 onClick={(e) => handleDelete(n.id, e)}
-                className="opacity-0 group-hover:opacity-100 p-1 text-[#737373] dark:text-[#A3A3A3] hover:text-rose-600 transition-opacity"
+                aria-label={`Dismiss ${n.title}`}
+                className="opacity-70 sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-muted-foreground hover:text-destructive transition-opacity shrink-0 mt-1"
                 title="Dismiss"
               >
                 <Trash2 className="w-3.5 h-3.5" />

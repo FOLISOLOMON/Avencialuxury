@@ -63,6 +63,7 @@ export function MobileBottomNav() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "relative flex flex-col items-center justify-center h-full min-h-[44px] rounded-md transition-colors",
                   isActive

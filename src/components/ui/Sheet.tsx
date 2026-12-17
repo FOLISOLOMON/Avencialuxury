@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useCallback, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
+import { useDialogA11y } from "@/hooks/useDialogA11y";
 
 export interface SheetProps {
   isOpen: boolean;
@@ -29,33 +30,19 @@ export function Sheet({
   hideCloseButton = false,
 }: SheetProps) {
   const [mounted, setMounted] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // ESC key handler
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    },
-    [onClose]
-  );
-
-  useEffect(() => {
-    if (isOpen) {
-      document.addEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = "";
-    };
-  }, [isOpen, handleKeyDown]);
+  useDialogA11y({
+    isOpen: isOpen && mounted,
+    onClose,
+    containerRef: dialogRef,
+  });
 
   if (!isOpen || !mounted) return null;
 
@@ -77,8 +64,12 @@ export function Sheet({
 
       {/* Sheet Content Container */}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={cn(
           // Mobile: slide up bottom sheet
@@ -104,15 +95,17 @@ export function Sheet({
         {(title || !hideCloseButton) && (
           <div className="flex items-start justify-between px-5 pt-3 pb-3 border-b border-border flex-shrink-0">
             <div className="space-y-0.5 pr-6">
-              {typeof title === "string" ? (
-                <h3 className="font-semibold text-base tracking-tight text-foreground">
-                  {title}
-                </h3>
-              ) : (
-                title
-              )}
+              {title ? (
+                typeof title === "string" ? (
+                  <h3 id={titleId} className="font-semibold text-base tracking-tight text-foreground">
+                    {title}
+                  </h3>
+                ) : (
+                  <div id={titleId}>{title}</div>
+                )
+              ) : null}
               {description && (
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p id={descriptionId} className="text-xs text-muted-foreground leading-relaxed">
                   {description}
                 </p>
               )}

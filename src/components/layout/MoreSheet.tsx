@@ -21,6 +21,10 @@ import {
   Tag,
   Globe,
   Megaphone,
+  Ship,
+  FileText,
+  Scale,
+  BookOpen,
 } from "lucide-react";
 
 export interface MoreSheetProps {
@@ -36,6 +40,7 @@ const MORE_LINKS = [
       { name: "Marketing", href: "/marketing", icon: Megaphone, desc: "Storefront promotions, announcements & priority control" },
       { name: "Quick Price", href: "/quick-price", icon: Tag, desc: "Instant perfume price lookup (offline-ready)" },
       { name: "Batches & Supply", href: "/batches", icon: Layers, desc: "Purchase shipments & batch profits" },
+      { name: "Inbound Shipments", href: "/shipments", icon: Ship, desc: "Track in-transit cargo & deliveries" },
       { name: "Inventory Ledger", href: "/inventory", icon: Boxes, desc: "Stock transactions & adjustments" },
       { name: "Suppliers", href: "/suppliers", icon: Truck, desc: "Wholesale vendors & contacts" },
       { name: "Customer Intelligence", href: "/customer-intelligence", icon: HeartHandshake, desc: "Perfume profiles, wishlists & new stock matches" },
@@ -46,6 +51,9 @@ const MORE_LINKS = [
     category: "Financials & Insights",
     items: [
       { name: "Expenses", href: "/expenses", icon: Receipt, desc: "Transport, operations & delivery" },
+      { name: "Supplier Invoices", href: "/supplier-invoices", icon: FileText, desc: "Vendor bills & payable settlements" },
+      { name: "Landed Cost", href: "/landed-cost", icon: Scale, desc: "Freight, customs & unit cost allocation" },
+      { name: "Accounting & GL", href: "/accounting", icon: BookOpen, desc: "General ledger, trial balance & journals" },
       { name: "Profit Allocation", href: "/profit", icon: PiggyBank, desc: "Savings, Needs & Wants buckets" },
       { name: "Reports & Analytics", href: "/reports", icon: BarChart3, desc: "Detailed sales & margin charts" },
     ],
@@ -86,6 +94,7 @@ export function MoreSheet({ isOpen, onClose }: MoreSheetProps) {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={onClose}
                     className={`flex items-center justify-between p-3 rounded-lg border transition-all duration-150 active:scale-[0.99] ${
                       isActive

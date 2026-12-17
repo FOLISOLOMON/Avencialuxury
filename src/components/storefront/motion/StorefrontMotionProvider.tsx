@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { usePathname } from "next/navigation";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -10,6 +10,20 @@ import { LuxuryCursor } from "./LuxuryCursor";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
+}
+
+interface StorefrontMotionContextValue {
+  pauseScroll: () => void;
+  resumeScroll: () => void;
+}
+
+const StorefrontMotionContext = createContext<StorefrontMotionContextValue>({
+  pauseScroll: () => {},
+  resumeScroll: () => {},
+});
+
+export function useStorefrontMotion() {
+  return useContext(StorefrontMotionContext);
 }
 
 export function StorefrontMotionProvider({
@@ -78,11 +92,24 @@ export function StorefrontMotionProvider({
     };
   }, [pathname]);
 
+  const pauseScroll = useCallback(() => {
+    lenisRef.current?.stop();
+  }, []);
+
+  const resumeScroll = useCallback(() => {
+    lenisRef.current?.start();
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({ pauseScroll, resumeScroll }),
+    [pauseScroll, resumeScroll]
+  );
+
   return (
-    <>
+    <StorefrontMotionContext.Provider value={contextValue}>
       <ScrollProgressHairline />
       <LuxuryCursor />
       {children}
-    </>
+    </StorefrontMotionContext.Provider>
   );
 }

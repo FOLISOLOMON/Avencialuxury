@@ -175,10 +175,29 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
     }
   }, [entries]);
 
+  const cartSignature = useMemo(
+    () => entries.map((e) => `${e.productId}:${e.quantity}`).join("|"),
+    [entries]
+  );
+  const prevLenRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!hydrated) return;
-    revalidateCart();
-  }, [hydrated, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    const isInitialOrCountChange =
+      prevLenRef.current === null || prevLenRef.current !== entries.length;
+    prevLenRef.current = entries.length;
+
+    if (isInitialOrCountChange) {
+      revalidateCart();
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      revalidateCart();
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [hydrated, cartSignature, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dismissAddedToast = useCallback(() => {
     if (toastTimerRef.current) {
@@ -311,12 +330,19 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
   );
 
   const estimatedSubtotal = useMemo(() => {
-    if (validatedCart && validatedCart.items.length === entries.length) {
-      return validatedCart.subtotal;
-    }
+    const validatedPriceMap = new Map(
+      (validatedCart?.items ?? []).map((item) => [item.productId, item.unitPrice])
+    );
     return (
       Math.round(
-        entries.reduce((sum, e) => sum + e.snapshot.sellingPrice * e.quantity, 0) * 100
+        entries.reduce((sum, e) => {
+          const validatedPrice = validatedPriceMap.get(e.productId);
+          const unitPrice =
+            typeof validatedPrice === "number" && validatedPrice > 0
+              ? validatedPrice
+              : e.snapshot.sellingPrice;
+          return sum + unitPrice * e.quantity;
+        }, 0) * 100
       ) / 100
     );
   }, [entries, validatedCart]);

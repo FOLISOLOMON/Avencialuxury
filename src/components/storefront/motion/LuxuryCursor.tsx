@@ -1,35 +1,51 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import gsap from "gsap";
 
 export function LuxuryCursor() {
+  const pathname = usePathname();
   const dotRef = useRef<HTMLDivElement | null>(null);
   const ringRef = useRef<HTMLDivElement | null>(null);
   const labelRef = useRef<HTMLSpanElement | null>(null);
+  const resetTagRef = useRef<() => void>(() => {});
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
-    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
-    const isReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    if (!isDesktop || isReduced) return;
+    const syncAvailability = () => {
+      const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+      const isReduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      if (!isDesktop || isReduced) {
+        setEnabled(false);
+        return;
+      }
+      if (window.matchMedia("(any-pointer: fine)").matches) {
+        setEnabled(true);
+      }
+    };
 
-    if (window.matchMedia("(any-pointer: fine)").matches) {
-      setEnabled(true);
-      return;
-    }
+    syncAvailability();
+    window.addEventListener("resize", syncAvailability, { passive: true });
 
     // Fallback for hybrid touch laptops: enable on first real mouse pointermove
     const onFirstMouse = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") {
+      if (
+        e.pointerType === "mouse" &&
+        window.matchMedia("(min-width: 1024px)").matches &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
         setEnabled(true);
         window.removeEventListener("pointermove", onFirstMouse);
       }
     };
     window.addEventListener("pointermove", onFirstMouse, { passive: true });
-    return () => window.removeEventListener("pointermove", onFirstMouse);
+    return () => {
+      window.removeEventListener("resize", syncAvailability);
+      window.removeEventListener("pointermove", onFirstMouse);
+    };
   }, []);
 
   useEffect(() => {
@@ -48,6 +64,23 @@ export function LuxuryCursor() {
 
     let visible = false;
     let activeCursorTag = "";
+
+    const resetTag = () => {
+      if (!activeCursorTag) return;
+      activeCursorTag = "";
+      labelEl.textContent = "";
+      gsap.to(ring, {
+        width: 34,
+        height: 34,
+        backgroundColor: "transparent",
+        borderColor: "rgba(255,255,255,0.65)",
+        duration: 0.25,
+        ease: "power3.out",
+      });
+      gsap.to(labelEl, { opacity: 0, duration: 0.12 });
+      gsap.to(dot, { scale: 1, duration: 0.18 });
+    };
+    resetTagRef.current = resetTag;
 
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === "touch") {
@@ -105,17 +138,27 @@ export function LuxuryCursor() {
 
     const onLeave = () => {
       visible = false;
+      resetTag();
       gsap.to([dot, ring], { opacity: 0, duration: 0.2 });
     };
 
     window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerdown", resetTag, { passive: true });
+    window.addEventListener("scroll", resetTag, { passive: true });
     document.addEventListener("mouseleave", onLeave);
 
     return () => {
+      resetTagRef.current = () => {};
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", resetTag);
+      window.removeEventListener("scroll", resetTag);
       document.removeEventListener("mouseleave", onLeave);
     };
   }, [enabled]);
+
+  useEffect(() => {
+    resetTagRef.current();
+  }, [pathname]);
 
   if (!enabled) return null;
 

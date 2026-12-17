@@ -63,11 +63,11 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
         </Link>
 
         {/* Reference Image 1 Clean Circular Icon Controls */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={openQuickPrice}
-            className="w-9 h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:opacity-90 active:scale-95 transition-all"
+            className="w-11 h-11 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:opacity-90 active:scale-95 transition-all"
             aria-label="Quick Price Lookup"
             title="Quick Price Lookup"
           >
@@ -76,7 +76,7 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
 
           <Link
             href="/mobile/products"
-            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+            className="w-11 h-11 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
             aria-label="Search Products"
             title="Search Catalog"
           >
@@ -86,7 +86,7 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
           <button
             type="button"
             onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+            className="w-11 h-11 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
             aria-label="Toggle color theme"
             title="Switch Theme"
           >
@@ -100,7 +100,7 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
           {isOwner && (
             <Link
               href="/"
-              className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+              className="w-11 h-11 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
               title="Switch to Avencia OP Desktop Dashboard"
               aria-label="Desktop OP"
             >
@@ -110,7 +110,7 @@ export function MobileHeader({ subtitle }: MobileHeaderProps) {
 
           <Link
             href="/mobile/more"
-            className="w-9 h-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
+            className="w-11 h-11 rounded-full bg-card border border-border flex items-center justify-center text-foreground hover:bg-secondary active:scale-95 transition-all"
             aria-label="More options"
             title="Menu & Settings"
           >

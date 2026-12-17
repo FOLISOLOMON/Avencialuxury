@@ -59,8 +59,14 @@ export default async function StorefrontLayout({
         <div
           className={`${cormorant.variable} sf-root sf-sans min-h-screen flex flex-col bg-white text-black antialiased selection:bg-black selection:text-white`}
         >
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2.5 focus:bg-black focus:text-white focus:border focus:border-white sf-mono text-[11px] uppercase tracking-[0.2em]"
+          >
+            Skip to main content
+          </a>
           <StorefrontHeader announcement={marketing.announcement} />
-          <main className="flex-1">{children}</main>
+          <main id="main-content" className="flex-1">{children}</main>
           <StorefrontFooter />
           <CartDrawer />
         </div>

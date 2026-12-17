@@ -63,6 +63,7 @@ export function AppHeader() {
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
   const [quickQuery, setQuickQuery] = React.useState("");
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [highlightedIndex, setHighlightedIndex] = React.useState(0);
 
   const matchingRoutes = React.useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
@@ -188,16 +189,42 @@ export function AppHeader() {
             <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              role="combobox"
+              aria-label="Jump to page"
+              aria-expanded={searchOpen && matchingRoutes.length > 0}
+              aria-controls="header-quick-jump-list"
+              aria-activedescendant={
+                searchOpen && matchingRoutes[highlightedIndex]
+                  ? `quick-jump-opt-${highlightedIndex}`
+                  : undefined
+              }
               value={quickQuery}
-              onFocus={() => setSearchOpen(true)}
+              onFocus={() => {
+                setSearchOpen(true);
+                setHighlightedIndex(0);
+              }}
               onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
               onChange={(e) => {
                 setQuickQuery(e.target.value);
                 setSearchOpen(true);
+                setHighlightedIndex(0);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && matchingRoutes.length > 0) {
-                  router.push(matchingRoutes[0].href);
+                if (e.key === "ArrowDown" && matchingRoutes.length > 0) {
+                  e.preventDefault();
+                  setSearchOpen(true);
+                  setHighlightedIndex((prev) => (prev + 1) % matchingRoutes.length);
+                } else if (e.key === "ArrowUp" && matchingRoutes.length > 0) {
+                  e.preventDefault();
+                  setSearchOpen(true);
+                  setHighlightedIndex(
+                    (prev) => (prev - 1 + matchingRoutes.length) % matchingRoutes.length
+                  );
+                } else if (e.key === "Escape") {
+                  setSearchOpen(false);
+                } else if (e.key === "Enter" && matchingRoutes.length > 0) {
+                  const chosen = matchingRoutes[highlightedIndex] || matchingRoutes[0];
+                  router.push(chosen.href);
                   setQuickQuery("");
                   setSearchOpen(false);
                 }
@@ -206,17 +233,27 @@ export function AppHeader() {
               className="w-full h-9 pl-8 pr-3 rounded-full bg-muted/70 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/25"
             />
             {searchOpen && matchingRoutes.length > 0 && (
-              <div className="absolute left-0 right-0 mt-1.5 rounded-2xl bg-popover border border-border shadow-floating py-1.5 z-50">
-                {matchingRoutes.map((r) => (
+              <div
+                id="header-quick-jump-list"
+                role="listbox"
+                className="absolute left-0 right-0 mt-1.5 rounded-2xl bg-popover border border-border shadow-floating py-1.5 z-50"
+              >
+                {matchingRoutes.map((r, idx) => (
                   <button
                     key={r.href}
+                    id={`quick-jump-opt-${idx}`}
+                    role="option"
+                    aria-selected={idx === highlightedIndex}
                     type="button"
+                    onMouseEnter={() => setHighlightedIndex(idx)}
                     onMouseDown={() => {
                       router.push(r.href);
                       setQuickQuery("");
                       setSearchOpen(false);
                     }}
-                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-foreground hover:bg-secondary transition-colors"
+                    className={`w-full px-3.5 py-2 text-left text-xs font-medium text-foreground transition-colors ${
+                      idx === highlightedIndex ? "bg-secondary" : "hover:bg-secondary"
+                    }`}
                   >
                     {r.label}
                   </button>

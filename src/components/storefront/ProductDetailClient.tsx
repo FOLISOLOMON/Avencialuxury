@@ -40,6 +40,15 @@ export function ProductDetailClient({
   const dossierRef = useRef<HTMLDivElement | null>(null);
   const notesWrapRef = useRef<HTMLDivElement | null>(null);
   const primaryAddRef = useRef<HTMLButtonElement | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== null) {
+        window.clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
 
   const isOut = product.availableQuantity <= 0;
   const maxQty = Math.max(1, product.availableQuantity);
@@ -158,14 +167,23 @@ export function ProductDetailClient({
     if (isOut) return;
     addItem(product, quantity);
     setAddedFeedback(true);
-    if (primaryAddRef.current) {
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (primaryAddRef.current && !prefersReduced) {
       gsap.fromTo(
         primaryAddRef.current,
         { scale: 0.96 },
         { scale: 1, duration: 0.45, ease: "elastic.out(1, 0.5)", clearProps: "transform" }
       );
     }
-    setTimeout(() => setAddedFeedback(false), 2000);
+    if (addedTimerRef.current !== null) {
+      window.clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = window.setTimeout(() => {
+      setAddedFeedback(false);
+      addedTimerRef.current = null;
+    }, 2000);
   };
 
   const whatsappUrl = buildProductWhatsAppUrl({
@@ -209,7 +227,7 @@ export function ProductDetailClient({
       {/* Main 12-Column Gallery & Scent Dossier */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
         {/* Left: Sticky Gallery Monolith */}
-        <div className="lg:col-span-7 lg:sticky lg:top-28 space-y-3">
+        <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--sf-header-height,80px)+1.5rem)] space-y-3">
           <div
             ref={imageFrameRef}
             data-cursor="INSPECT"
@@ -284,7 +302,7 @@ export function ProductDetailClient({
           {(product.size || product.concentration || product.fragranceFamily) && (
             <div className="grid grid-cols-3 border border-black/15 divide-x divide-black/15 bg-white">
               <div className="p-3.5">
-                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
                   Volume
                 </div>
                 <div className="sf-mono text-xs font-medium text-black mt-1">
@@ -292,7 +310,7 @@ export function ProductDetailClient({
                 </div>
               </div>
               <div className="p-3.5">
-                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
                   Strength
                 </div>
                 <div className="sf-mono text-xs font-medium text-black mt-1">
@@ -300,7 +318,7 @@ export function ProductDetailClient({
                 </div>
               </div>
               <div className="p-3.5">
-                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
                   Family
                 </div>
                 <div className="sf-mono text-xs font-medium text-black mt-1">
@@ -392,7 +410,7 @@ export function ProductDetailClient({
                     key={note}
                     className="inline-flex items-center gap-2 px-3 py-1.5 border border-black/20 bg-white sf-mono text-[11px] text-black"
                   >
-                    <span className="text-[9px] text-neutral-400">
+                    <span className="text-[10px] text-neutral-600">
                       {String(idx + 1).padStart(2, "0")}
                     </span>
                     <span>{note}</span>
@@ -485,7 +503,7 @@ export function ProductDetailClient({
             type="button"
             disabled={isOut}
             onClick={handleAdd}
-            className="shrink-0 h-10 px-5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium disabled:opacity-40"
+            className="shrink-0 h-11 px-5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium disabled:opacity-40"
           >
             {isOut ? "Sold Out" : addedFeedback ? "Added ✓" : "Add to Bag"}
           </button>

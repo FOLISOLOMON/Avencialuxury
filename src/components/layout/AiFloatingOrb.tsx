@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useId } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkles, Send, X, ArrowUpRight, Loader2, Bot } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDialogA11y } from "@/hooks/useDialogA11y";
 
 interface Message {
   role: "user" | "assistant";
@@ -21,6 +22,14 @@ const QUICK_PROMPTS = [
 export function AiFloatingOrb() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+
+  useDialogA11y({
+    isOpen,
+    onClose: () => setIsOpen(false),
+    containerRef: dialogRef,
+  });
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
@@ -91,7 +100,13 @@ export function AiFloatingOrb() {
   return (
     <>
       {/* AI Assistant Launcher Button */}
-      <aside aria-label="AI Assistant" className="fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 z-40">
+      <aside
+        aria-label="AI Assistant"
+        className={cn(
+          "fixed right-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 z-40",
+          pathname === "/sales" && "hidden md:block"
+        )}
+      >
         <button
           type="button"
           onClick={() => setIsOpen(true)}
@@ -109,13 +124,17 @@ export function AiFloatingOrb() {
           {/* Backdrop */}
           <div
             onClick={() => setIsOpen(false)}
+            aria-hidden="true"
             className="fixed inset-0 bg-black/40 backdrop-blur-xs animate-fade-in"
           />
 
           {/* Modal / Sheet Container */}
           <div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={titleId}
+            tabIndex={-1}
             className="relative w-full md:max-w-xl max-h-[88vh] max-h-[88dvh] h-[600px] bg-card text-foreground rounded-t-lg md:rounded-lg border-t md:border border-border shadow-floating flex flex-col overflow-hidden animate-slide-up z-10"
           >
             {/* Header */}
@@ -125,7 +144,7 @@ export function AiFloatingOrb() {
                   <Bot className="w-3.5 h-3.5" />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-xs tracking-tight text-foreground">
+                  <h3 id={titleId} className="font-semibold text-xs tracking-tight text-foreground">
                     Avencia AI Assistant
                   </h3>
                   <p className="text-[11px] text-muted-foreground">Direct answers from your live ledger</p>

@@ -24,6 +24,7 @@ export function ProductCard({
   const { addItem } = useStorefrontCart();
   const [justAdded, setJustAdded] = useState(false);
   const curtainRef = useRef<HTMLDivElement | null>(null);
+  const addedTimerRef = useRef<number | null>(null);
   const isOut = product.availableQuantity <= 0;
 
   useEffect(() => {
@@ -57,11 +58,25 @@ export function ProductCard({
     return () => ctx.revert();
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== null) {
+        window.clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleQuickAdd = () => {
     if (isOut) return;
     addItem(product, 1);
     setJustAdded(true);
-    window.setTimeout(() => setJustAdded(false), 1100);
+    if (addedTimerRef.current !== null) {
+      window.clearTimeout(addedTimerRef.current);
+    }
+    addedTimerRef.current = window.setTimeout(() => {
+      setJustAdded(false);
+      addedTimerRef.current = null;
+    }, 1100);
   };
 
   return (
@@ -92,11 +107,11 @@ export function ProductCard({
         {/* Top-left Monochrome Availability Tag */}
         <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5">
           {product.availabilityStatus === "LOW_STOCK" ? (
-            <span className="inline-block px-2.5 py-1 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.2em]">
+            <span className="inline-block px-2.5 py-1 bg-black text-white sf-mono text-[10px] uppercase tracking-[0.2em]">
               Limited · {product.availableQuantity} Left
             </span>
           ) : product.availabilityStatus === "OUT_OF_STOCK" ? (
-            <span className="inline-block px-2.5 py-1 bg-white/95 text-black border border-black/25 sf-mono text-[9px] uppercase tracking-[0.2em]">
+            <span className="inline-block px-2.5 py-1 bg-white/95 text-black border border-black/25 sf-mono text-[10px] uppercase tracking-[0.2em]">
               Unavailable
             </span>
           ) : null}
@@ -104,13 +119,13 @@ export function ProductCard({
 
         {/* Top-right Catalogue Index */}
         {indexLabel && (
-          <div className="pointer-events-none absolute top-3 right-3 bg-white/90 text-black px-2 py-0.5 border border-black/15 sf-mono text-[9px] uppercase tracking-[0.2em]">
+          <div className="pointer-events-none absolute top-3 right-3 bg-white/90 text-black px-2 py-0.5 border border-black/15 sf-mono text-[10px] uppercase tracking-[0.2em]">
             {indexLabel}
           </div>
         )}
 
-        {/* Desktop Hover Action Curtain */}
-        <div className="hidden lg:flex items-center justify-between gap-2 absolute inset-x-0 bottom-0 bg-black text-white translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out border-t border-white/15">
+        {/* Desktop Hover / Focus Action Curtain */}
+        <div className="sf-quick-add-bar hidden lg:flex items-center justify-between gap-2 absolute inset-x-0 bottom-0 bg-black text-white translate-y-full group-hover:translate-y-0 group-focus-within:translate-y-0 transition-transform duration-300 ease-out border-t border-white/15">
           <button
             type="button"
             disabled={isOut}
@@ -144,8 +159,8 @@ export function ProductCard({
       {/* Typography & Pricing Below Image */}
       <div className="pt-4 flex-1 flex flex-col justify-between gap-3">
         <div className="space-y-1">
-          {(product.fragranceFamily || product.concentration || product.category) && (
-            <p className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+            {(product.fragranceFamily || product.concentration || product.category) && (
+            <p className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
               {[product.fragranceFamily, product.concentration || product.category]
                 .filter(Boolean)
                 .join(" · ")}
@@ -162,7 +177,7 @@ export function ProductCard({
         <div className="flex items-end justify-between gap-3 pt-1">
           <div className="space-y-0.5">
             {(product.brand || product.size) && (
-              <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500">
+              <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-600">
                 {[product.brand, product.size].filter(Boolean).join(" · ")}
               </p>
             )}
@@ -177,7 +192,7 @@ export function ProductCard({
             disabled={isOut}
             onClick={handleQuickAdd}
             aria-label={isOut ? `${product.name} sold out` : `Add ${product.name} to bag`}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 border border-black bg-black text-white disabled:opacity-35 disabled:cursor-not-allowed sf-mono text-[10px] uppercase tracking-[0.16em]"
+            className="lg:hidden inline-flex items-center gap-1.5 px-3.5 min-h-[44px] border border-black bg-black text-white disabled:opacity-35 disabled:cursor-not-allowed sf-mono text-[10px] uppercase tracking-[0.16em]"
           >
             {justAdded ? (
               <>

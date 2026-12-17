@@ -277,12 +277,13 @@ function LoginForm() {
                 suppressHydrationWarning
               >
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">
+                  <label htmlFor="login-email-desktop" className="text-xs font-medium text-foreground">
                     Email
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <Input
+                      id="login-email-desktop"
                       type="email"
                       required
                       autoComplete="email"
@@ -297,7 +298,7 @@ function LoginForm() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-foreground">
+                    <label htmlFor="login-password-desktop" className="text-xs font-medium text-foreground">
                       Password
                     </label>
                     <Link
@@ -310,6 +311,7 @@ function LoginForm() {
                   <div className="relative">
                     <Lock className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <Input
+                      id="login-password-desktop"
                       type={showPassword ? "text" : "password"}
                       required
                       autoComplete="current-password"
@@ -402,9 +404,9 @@ function LoginForm() {
         <div className="flex-1 px-6 pt-3 pb-10 flex flex-col justify-between max-w-md mx-auto w-full">
           <div className="space-y-6">
             <div className="text-center space-y-1">
-              <h1 className="text-2xl font-semibold tracking-[-0.025em] text-foreground">
+              <h2 className="text-2xl font-semibold tracking-[-0.025em] text-foreground">
                 Welcome back
-              </h1>
+              </h2>
               <p className="text-xs text-muted-foreground">
                 Sign in to your account
               </p>
@@ -418,8 +420,12 @@ function LoginForm() {
               suppressHydrationWarning
             >
               <div className="relative">
+                <label htmlFor="login-email-mobile" className="sr-only">
+                  Email
+                </label>
                 <Mail className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <Input
+                  id="login-email-mobile"
                   type="email"
                   required
                   autoComplete="email"
@@ -433,8 +439,12 @@ function LoginForm() {
 
               <div className="space-y-1.5">
                 <div className="relative">
+                  <label htmlFor="login-password-mobile" className="sr-only">
+                    Password
+                  </label>
                   <Lock className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
+                    id="login-password-mobile"
                     type={showPassword ? "text" : "password"}
                     required
                     autoComplete="current-password"
@@ -501,7 +511,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090B] flex items-center justify-center text-zinc-300 text-xs">
+        <div className="min-h-screen bg-background flex items-center justify-center text-muted-foreground text-xs">
           Loading Avencia Terminal...
         </div>
       }

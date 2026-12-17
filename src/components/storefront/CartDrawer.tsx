@@ -15,6 +15,8 @@ import {
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { formatCurrency } from "@/lib/utils";
 import { ProductImage } from "./ProductImage";
+import { useDialogA11y } from "@/hooks/useDialogA11y";
+import { useStorefrontMotion } from "./motion/StorefrontMotionProvider";
 
 export function CartDrawer() {
   const {
@@ -31,6 +33,20 @@ export function CartDrawer() {
   } = useStorefrontCart();
 
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const { pauseScroll, resumeScroll } = useStorefrontMotion();
+
+  useDialogA11y({
+    isOpen: isDrawerOpen,
+    onClose: closeDrawer,
+    containerRef: panelRef,
+  });
+
+  useEffect(() => {
+    if (isDrawerOpen) {
+      pauseScroll();
+      return () => resumeScroll();
+    }
+  }, [isDrawerOpen, pauseScroll, resumeScroll]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -58,7 +74,7 @@ export function CartDrawer() {
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-5 right-4 sm:right-6 z-50 max-w-sm bg-black text-white border border-white/25 px-4 py-3.5 shadow-2xl flex items-center gap-3"
+        className="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-50 sm:max-w-sm bg-black text-white border border-white/25 px-4 py-3 shadow-2xl flex items-center gap-3"
       >
         <CheckCircle2 className="w-4 h-4 shrink-0 text-white" />
         <div className="min-w-0 flex-1">
@@ -72,7 +88,7 @@ export function CartDrawer() {
         <button
           type="button"
           onClick={openDrawer}
-          className="px-3 py-1.5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium hover:bg-neutral-200 shrink-0 transition-colors"
+          className="px-3.5 min-h-[38px] bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium hover:bg-neutral-200 shrink-0 transition-colors"
         >
           View Bag
         </button>
@@ -80,9 +96,9 @@ export function CartDrawer() {
           type="button"
           onClick={dismissAddedToast}
           aria-label="Dismiss notification"
-          className="p-1 text-neutral-400 hover:text-white transition-colors"
+          className="min-w-[44px] min-h-[44px] -mr-2 inline-flex items-center justify-center text-neutral-400 hover:text-white transition-colors"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     );
@@ -97,10 +113,15 @@ export function CartDrawer() {
       aria-modal="true"
       aria-label="Shopping bag"
     >
-      <div className="fixed inset-0" onClick={closeDrawer} />
+      <div
+        className="fixed inset-0"
+        aria-hidden="true"
+        onClick={closeDrawer}
+      />
 
       <div
         ref={panelRef}
+        tabIndex={-1}
         className="relative z-10 w-full max-w-md bg-white text-black h-full flex flex-col border-l border-black/20"
       >
         {/* Header */}
@@ -109,7 +130,7 @@ export function CartDrawer() {
             <h2 className="sf-serif text-3xl font-normal text-black leading-none">
               Your Selection
             </h2>
-            <p className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-500 mt-1.5">
+            <p className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-600 mt-1.5">
               {entries.length === 0 ? "Empty Bag" : `${totalCount} Bottle${totalCount === 1 ? "" : "s"}`}
             </p>
           </div>
@@ -117,17 +138,25 @@ export function CartDrawer() {
             type="button"
             onClick={closeDrawer}
             aria-label="Close bag"
-            className="p-2 border border-black/15 text-black hover:bg-black hover:text-white transition-colors"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center border border-black/15 text-black hover:bg-black hover:text-white transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-          {validatedCart?.hasIssues && (
-            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
-              {validatedCart.issues[0]}
+        <div
+          data-lenis-prevent
+          className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+        >
+          {validatedCart?.hasIssues && validatedCart.issues.length > 0 && (
+            <div
+              role="alert"
+              className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black space-y-1"
+            >
+              {validatedCart.issues.map((issue, idx) => (
+                <p key={idx}>{issue}</p>
+              ))}
             </div>
           )}
 
@@ -194,9 +223,9 @@ export function CartDrawer() {
                             type="button"
                             onClick={() => removeItem(entry.productId)}
                             aria-label={`Remove ${entry.snapshot.name}`}
-                            className="text-neutral-400 hover:text-black transition-colors p-1"
+                            className="text-neutral-600 hover:text-black transition-colors min-w-[44px] min-h-[44px] -mr-2 -mt-2 inline-flex items-center justify-center"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                         <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500 mt-1">
@@ -217,9 +246,9 @@ export function CartDrawer() {
                             type="button"
                             onClick={() => updateQuantity(entry.productId, entry.quantity - 1)}
                             aria-label="Decrease quantity"
-                            className="p-2 text-black hover:bg-[#F4F4F4] transition-colors"
+                            className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-black hover:bg-[#F4F4F4] transition-colors"
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="px-3 sf-mono text-xs font-medium text-black">
                             {entry.quantity}
@@ -235,9 +264,9 @@ export function CartDrawer() {
                               )
                             }
                             aria-label="Increase quantity"
-                            className="p-2 text-black hover:bg-[#F4F4F4] transition-colors"
+                            className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center text-black hover:bg-[#F4F4F4] transition-colors"
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
@@ -279,9 +308,13 @@ export function CartDrawer() {
               <Link
                 href="/checkout"
                 onClick={closeDrawer}
-                className="py-3 px-4 bg-white text-black text-center sf-mono text-[10px] uppercase tracking-[0.18em] font-medium hover:bg-neutral-200 transition-colors inline-flex items-center justify-center gap-1.5"
+                className={`py-3 px-4 text-center sf-mono text-[10px] uppercase tracking-[0.18em] font-medium transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  validatedCart?.hasIssues
+                    ? "bg-amber-100 text-black border border-amber-300 hover:bg-amber-200"
+                    : "bg-white text-black hover:bg-neutral-200"
+                }`}
               >
-                <span>Checkout</span>
+                <span>{validatedCart?.hasIssues ? "Review Issues" : "Checkout"}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>

@@ -202,6 +202,7 @@ export function DesktopSidebar() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     className={cn(
                       "flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all",
                       isActive
@@ -295,7 +296,7 @@ export function DesktopSidebar() {
               type="button"
               onClick={() => setTheme("light")}
               className={cn(
-                "w-6 h-6 rounded-full flex items-center justify-center transition-colors",
+                "w-8 h-8 rounded-full flex items-center justify-center transition-colors",
                 resolvedTheme === "light"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -308,7 +309,7 @@ export function DesktopSidebar() {
               type="button"
               onClick={() => setTheme("dark")}
               className={cn(
-                "w-6 h-6 rounded-full flex items-center justify-center transition-colors",
+                "w-8 h-8 rounded-full flex items-center justify-center transition-colors",
                 resolvedTheme === "dark"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"

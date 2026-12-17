@@ -165,9 +165,9 @@ export function ProfileDropdown() {
 
             <button
               onClick={handleLogout}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-red-400 hover:bg-red-500/10 transition-colors text-left pt-2 border-t border-border mt-1"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors text-left pt-2 border-t border-border mt-1"
             >
-              <LogOut className="w-4 h-4 text-red-400" />
+              <LogOut className="w-4 h-4 text-destructive" />
               <span>Sign Out Session</span>
             </button>
           </div>

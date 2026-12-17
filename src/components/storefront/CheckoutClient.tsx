@@ -48,7 +48,7 @@ function getOrCreateCartIdempotencyKey(
 
 export function CheckoutClient() {
   const router = useRouter();
-  const { entries, validatedCart, clearCart, revalidateCart } =
+  const { entries, validatedCart, clearCart, revalidateCart, openDrawer } =
     useStorefrontCart();
 
   const [customerName, setCustomerName] = useState("");
@@ -87,11 +87,15 @@ export function CheckoutClient() {
     };
   }, []);
 
+  const cartSignature = entries
+    .map((e) => `${e.productId}:${e.quantity}`)
+    .join("|");
+
   useEffect(() => {
     if (entries.length > 0) {
       revalidateCart();
     }
-  }, [entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cartSignature, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,75 +233,110 @@ export function CheckoutClient() {
           </div>
 
           {error && (
-            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
+            <div
+              role="alert"
+              className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black"
+            >
               {error}
             </div>
           )}
 
           {validatedCart?.hasIssues && (
-            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
-              {validatedCart.issues.join(" ")} Please adjust your bag before
-              submitting.
+            <div
+              role="alert"
+              className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+            >
+              <span>
+                {validatedCart.issues.join(" ")} Please adjust your bag before
+                submitting.
+              </span>
+              <button
+                type="button"
+                onClick={openDrawer}
+                className="self-start sm:self-auto shrink-0 px-3 min-h-[36px] border border-black bg-white text-black hover:bg-black hover:text-white sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors"
+              >
+                Adjust Bag
+              </button>
             </div>
           )}
 
           <div className="space-y-5">
             <div>
-              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+              <label
+                htmlFor="checkout-customer-name"
+                className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+              >
                 Full Name *
               </label>
               <input
+                id="checkout-customer-name"
                 type="text"
                 required
+                autoComplete="name"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="e.g. Ama Mensah"
-                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
               />
             </div>
 
             <div>
-              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+              <label
+                htmlFor="checkout-customer-phone"
+                className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+              >
                 Phone / WhatsApp Number *
               </label>
               <input
+                id="checkout-customer-phone"
                 type="tel"
+                inputMode="tel"
                 required
+                autoComplete="tel"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="e.g. 055 123 4567"
-                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
               />
-              <p className="sf-mono text-[10px] text-neutral-500 mt-1.5">
+              <p className="sf-mono text-[10px] text-neutral-600 mt-1.5">
                 Ghana mobile number (02x / 05x or +233...) for confirmation &amp;
                 order tracking.
               </p>
             </div>
 
             <div>
-              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+              <label
+                htmlFor="checkout-delivery-location"
+                className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+              >
                 Delivery Location / Landmark *
               </label>
               <input
+                id="checkout-delivery-location"
                 type="text"
                 required
+                autoComplete="street-address"
                 value={deliveryLocation}
                 onChange={(e) => setDeliveryLocation(e.target.value)}
                 placeholder="e.g. East Legon, Accra — near A&C Mall"
-                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
               />
             </div>
 
             <div>
-              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+              <label
+                htmlFor="checkout-delivery-notes"
+                className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+              >
                 Delivery Instructions (Optional)
               </label>
               <textarea
+                id="checkout-delivery-notes"
                 rows={3}
                 value={deliveryNotes}
                 onChange={(e) => setDeliveryNotes(e.target.value)}
                 placeholder="Preferred delivery time, gift note, or gate instructions..."
-                className="w-full px-4 py-3 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
+                className="w-full px-4 py-3 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
               />
             </div>
           </div>
@@ -327,7 +366,7 @@ export function CheckoutClient() {
         </form>
 
         {/* Server-Verified Sticky Obsidian Summary */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-28 bg-[#0A0A0A] text-white border border-black p-6 sm:p-8 space-y-6">
+        <aside className="lg:col-span-5 lg:sticky lg:top-[calc(var(--sf-header-height,80px)+1.5rem)] bg-[#0A0A0A] text-white border border-black p-6 sm:p-8 space-y-6">
           <div className="space-y-1">
             <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400 block">
               Server-Verified Ledger

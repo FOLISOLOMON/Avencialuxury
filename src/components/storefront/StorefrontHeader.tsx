@@ -8,6 +8,8 @@ import { Menu, Search, ShoppingBag, User, X, ArrowUpRight } from "lucide-react";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { MarketingAnnouncementBar } from "./MarketingAnnouncementBar";
 import type { PublicAnnouncementDto } from "@/lib/marketing/marketing-core";
+import { useDialogA11y } from "@/hooks/useDialogA11y";
+import { useStorefrontMotion } from "./motion/StorefrontMotionProvider";
 
 const LEFT_LINKS = [
   { href: "/shop", label: "Shop" },
@@ -39,9 +41,11 @@ export function StorefrontHeader({
   const { totalItems, openDrawer } = useStorefrontCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const headerWrapperRef = useRef<HTMLDivElement | null>(null);
   const mobileOverlayRef = useRef<HTMLDivElement | null>(null);
   const bagBadgeRef = useRef<HTMLSpanElement | null>(null);
   const prevItemsRef = useRef<number>(totalItems);
+  const { pauseScroll, resumeScroll } = useStorefrontMotion();
 
   const isStoreHome = pathname === "/store";
 
@@ -59,15 +63,46 @@ export function StorefrontHeader({
   }, [pathname]);
 
   useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
+    const el = headerWrapperRef.current;
+    if (!el || typeof document === "undefined") return;
+
+    const updateHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty("--sf-header-height", `${h}px`);
+      }
     };
-  }, [mobileMenuOpen]);
+
+    updateHeight();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateHeight);
+      return () => {
+        window.removeEventListener("resize", updateHeight);
+        document.documentElement.style.removeProperty("--sf-header-height");
+      };
+    }
+
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty("--sf-header-height");
+    };
+  }, []);
+
+  useDialogA11y({
+    isOpen: mobileMenuOpen,
+    onClose: () => setMobileMenuOpen(false),
+    containerRef: mobileOverlayRef,
+  });
+
+  useEffect(() => {
+    if (mobileMenuOpen) {
+      pauseScroll();
+      return () => resumeScroll();
+    }
+  }, [mobileMenuOpen, pauseScroll, resumeScroll]);
 
   // Elastic pop on bag badge whenever totalItems changes
   useEffect(() => {
@@ -142,8 +177,8 @@ export function StorefrontHeader({
             ? `${overDarkHero ? "text-white" : "text-black font-medium"} after:scale-x-100`
             : `${
                 overDarkHero
-                  ? "text-white/70 hover:text-white"
-                  : "text-neutral-500 hover:text-black"
+                  ? "text-white/75 hover:text-white"
+                  : "text-neutral-600 hover:text-black"
               } after:scale-x-0 hover:after:scale-x-100`
         }`}
       >
@@ -155,6 +190,7 @@ export function StorefrontHeader({
   return (
     <>
       <div
+        ref={headerWrapperRef}
         className={`${
           isStoreHome ? "fixed top-0 inset-x-0" : "sticky top-0"
         } z-40`}
@@ -174,14 +210,15 @@ export function StorefrontHeader({
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              className="lg:hidden inline-flex items-center gap-2 sf-mono text-[11px] uppercase tracking-[0.2em] py-2 pr-2"
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden inline-flex items-center gap-2 sf-mono text-[11px] uppercase tracking-[0.2em] min-h-[44px] min-w-[44px] px-1 -ml-1"
             >
               {mobileMenuOpen ? (
                 <X className="w-4 h-4" />
               ) : (
                 <Menu className="w-4 h-4" />
               )}
-              <span className="hidden xs:inline">
+              <span className="hidden sm:inline">
                 {mobileMenuOpen ? "Close" : "Menu"}
               </span>
             </button>
@@ -225,7 +262,7 @@ export function StorefrontHeader({
             <Link
               href="/shop"
               aria-label="Search fragrances"
-              className={`hidden sm:inline-flex p-1.5 transition-opacity hover:opacity-65 ${
+              className={`hidden sm:inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
                 overDarkHero ? "text-white" : "text-black"
               }`}
             >
@@ -235,7 +272,7 @@ export function StorefrontHeader({
             <Link
               href="/account"
               aria-label="Customer account"
-              className={`p-1.5 transition-opacity hover:opacity-65 ${
+              className={`inline-flex min-w-[44px] min-h-[44px] items-center justify-center transition-opacity hover:opacity-65 ${
                 overDarkHero ? "text-white" : "text-black"
               }`}
             >
@@ -274,6 +311,8 @@ export function StorefrontHeader({
           role="dialog"
           aria-modal="true"
           aria-label="Mobile navigation"
+          tabIndex={-1}
+          data-lenis-prevent
           className="fixed inset-0 z-50 bg-black text-white flex flex-col justify-between px-6 py-6 lg:hidden overflow-y-auto"
         >
           <div className="flex items-center justify-between border-b border-white/15 pb-4">
@@ -284,7 +323,7 @@ export function StorefrontHeader({
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
-              className="inline-flex items-center gap-1.5 sf-mono text-[11px] uppercase tracking-[0.2em] border border-white/25 px-3 py-1.5 text-white"
+              className="inline-flex items-center gap-1.5 sf-mono text-[11px] uppercase tracking-[0.2em] border border-white/25 px-3.5 min-h-[44px] text-white"
             >
               <X className="w-3.5 h-3.5" />
               <span>Close</span>
@@ -303,7 +342,7 @@ export function StorefrontHeader({
                   className="group flex items-baseline justify-between py-3.5"
                 >
                   <span className="flex items-baseline gap-4">
-                    <span className="sf-mono text-[11px] text-neutral-500">
+                    <span className="sf-mono text-[11px] text-neutral-400">
                       {item.code}
                     </span>
                     <span
@@ -314,7 +353,7 @@ export function StorefrontHeader({
                       {item.label}
                     </span>
                   </span>
-                  <ArrowUpRight className="w-4 h-4 text-neutral-500 group-hover:text-white transition-colors" />
+                  <ArrowUpRight className="w-4 h-4 text-neutral-400 group-hover:text-white transition-colors" />
                 </Link>
               );
             })}

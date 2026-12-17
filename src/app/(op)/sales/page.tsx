@@ -21,6 +21,7 @@ import {
   FilterChips,
   Pagination,
   usePagination,
+  useToast,
 } from "@/components/ui";
 import {
   ShoppingBag,
@@ -157,6 +158,7 @@ interface CartItem {
 }
 
 export default function SalesPage() {
+  const toast = useToast();
   // Navigation / View Tabs
   const [activeTab, setActiveTab] = useState<"pos" | "history" | "cancellations">("pos");
 
@@ -627,10 +629,10 @@ export default function SalesPage() {
         setSelectedSaleDetail(null);
         fetchData();
       } else {
-        alert(res.error || "Failed to void sale");
+        toast.error(res.error || "Failed to void sale");
       }
     } catch (err: any) {
-      alert(err.message || "Error voiding sale");
+      toast.error(err.message || "Error voiding sale");
     } finally {
       setVoidSubmitting(false);
     }
@@ -715,7 +717,7 @@ export default function SalesPage() {
   };
 
   return (
-    <div className="space-y-6 pb-24 md:pb-8">
+    <div className={`space-y-6 lg:pb-8 ${cart.length > 0 ? "pb-36" : "pb-24"}`}>
       {/* Top Segmented Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -1111,7 +1113,7 @@ export default function SalesPage() {
 
           {/* Mobile Sticky Bottom Cart Bar */}
           {cart.length > 0 && (
-            <div className="lg:hidden fixed bottom-16 left-0 right-0 p-3 z-40 bg-background/90 backdrop-blur-md border-t border-border animate-in slide-in-from-bottom-2">
+            <div className="lg:hidden fixed bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] left-0 right-0 p-3 z-40 bg-background/95 backdrop-blur-md border-t border-border animate-in slide-in-from-bottom-2">
               <div className="max-w-md mx-auto flex items-center justify-between gap-3">
                 <div>
                   <div className="text-[11px] font-bold text-muted-foreground">
@@ -1909,15 +1911,6 @@ export default function SalesPage() {
         </form>
       </Sheet>
 
-      <QuickSalesIntelligenceSheet
-        isOpen={intelligenceOpen && Boolean(selectedCustomerId)}
-        onClose={() => setIntelligenceOpen(false)}
-        customerId={selectedCustomerId || null}
-        customerName={selectedCustomerObj?.name ?? null}
-        customerPhone={selectedCustomerObj?.phone ?? null}
-        userRole="OWNER"
-      />
-
       {/* EDIT PAYMENT DUE DATE SHEET */}
       <Sheet
         isOpen={!!editDueDateSale}
@@ -2023,15 +2016,6 @@ export default function SalesPage() {
           </div>
         </form>
       </Sheet>
-
-      <QuickSalesIntelligenceSheet
-        isOpen={intelligenceOpen && Boolean(selectedCustomerId)}
-        onClose={() => setIntelligenceOpen(false)}
-        customerId={selectedCustomerId || null}
-        customerName={selectedCustomerObj?.name ?? null}
-        customerPhone={selectedCustomerObj?.phone ?? null}
-        userRole="OWNER"
-      />
 
       {/* SALE DETAIL SHEET */}
       <Sheet
@@ -2405,34 +2389,23 @@ export default function SalesPage() {
       />
 
       {/* CAMERA BARCODE SCANNER MODAL */}
-      {showCameraScanner && (
-        <div className="fixed inset-0 z-50 bg-[#09090B]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-md rounded-2xl overflow-hidden border border-border shadow-floating p-4">
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Camera className="w-4 h-4 text-primary" />
-                Scan Product Barcode
-              </h3>
-              <IconButton
-                aria-label="Close Scanner"
-                size="sm"
-                variant="ghost"
-                onClick={() => setShowCameraScanner(false)}
-              >
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
-
-            <div className="mt-4">
-              <CameraScanner
-                onScan={(code) => handleBarcodeScanned(code)}
-                onClose={() => setShowCameraScanner(false)}
-                hint="Position perfume box barcode inside the viewfinder"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <Sheet
+        isOpen={showCameraScanner}
+        onClose={() => setShowCameraScanner(false)}
+        size="sm"
+        title={
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-foreground">
+            <Camera className="w-4 h-4 text-primary" />
+            <span>Scan Product Barcode</span>
+          </span>
+        }
+      >
+        <CameraScanner
+          onScan={(code) => handleBarcodeScanned(code)}
+          onClose={() => setShowCameraScanner(false)}
+          hint="Position perfume box barcode inside the viewfinder"
+        />
+      </Sheet>
 
       {/* PRINTABLE / SHAREABLE RECEIPT MODAL */}
       {receiptSale && (

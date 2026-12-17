@@ -103,6 +103,7 @@ export function ScentMistCanvas({
     }
 
     const onMouseMove = (e: MouseEvent) => {
+      if (!inView) return;
       const rect = canvas.getBoundingClientRect();
       pointer.x = e.clientX - rect.left;
       pointer.y = e.clientY - rect.top;

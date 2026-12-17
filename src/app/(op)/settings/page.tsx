@@ -11,6 +11,7 @@ import {
   Select,
   Card,
   Badge,
+  ConfirmDialog,
 } from "@/components/ui";
 import {
   Building2,
@@ -1201,6 +1202,7 @@ function SecuritySessionsSection({
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [confirmRevokeAllOpen, setConfirmRevokeAllOpen] = useState(false);
 
   const fetchSessions = async () => {
     setLoading(true);
@@ -1243,7 +1245,6 @@ function SecuritySessionsSection({
   };
 
   const handleRevokeAllOthers = async () => {
-    if (!confirm("Are you sure you want to sign out all other devices?")) return;
     setLoading(true);
     setActionMsg(null);
     try {
@@ -1252,6 +1253,7 @@ function SecuritySessionsSection({
       });
       const json = await res.json();
       if (json.success) {
+        setConfirmRevokeAllOpen(false);
         setActionMsg({ type: "success", text: "All other sessions have been revoked." });
         fetchSessions();
       } else {
@@ -1320,7 +1322,7 @@ function SecuritySessionsSection({
             <Button
               variant="outline"
               size="sm"
-              onClick={handleRevokeAllOthers}
+              onClick={() => setConfirmRevokeAllOpen(true)}
               className="text-xs text-destructive hover:bg-destructive/10"
               disabled={loading || sessions.filter((s) => !s.isCurrent).length === 0}
             >
@@ -1422,6 +1424,17 @@ function SecuritySessionsSection({
           Sign Out
         </Button>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmRevokeAllOpen}
+        onClose={() => setConfirmRevokeAllOpen(false)}
+        onConfirm={handleRevokeAllOthers}
+        title="Sign Out Other Devices"
+        message="Are you sure you want to sign out all other active browsers and devices?"
+        confirmLabel="Sign Out Devices"
+        variant="destructive"
+        isLoading={loading}
+      />
     </div>
   );
 }

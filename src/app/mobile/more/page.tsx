@@ -94,7 +94,7 @@ export default function MobileMorePage() {
             size="sm"
             variant="ghost"
             onClick={handleLogout}
-            className="text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10"
+            className="text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
           >
             <LogOut className="w-3.5 h-3.5 mr-1" />
             Sign Out

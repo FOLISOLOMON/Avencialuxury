@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CalendarClock, Eye, Globe, Save, Send, ShieldCheck } from "lucide-react";
+import { AlertCircle, CalendarClock, ChevronDown, Eye, Globe, Save, Send, ShieldCheck } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CampaignImageUploader } from "./CampaignImageUploader";
 import { CampaignPreview } from "./CampaignPreview";
 import {
@@ -66,8 +67,12 @@ export function CampaignEditorSheet({
     useState<MarketingDestinationTypeValue>("SHOP_ALL");
   const [destinationValue, setDestinationValue] = useState("");
   const [priority, setPriority] = useState<number>(DEFAULT_CAMPAIGN_PRIORITY);
+  const [priorityInput, setPriorityInput] = useState<string>(String(DEFAULT_CAMPAIGN_PRIORITY));
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
+  const [priorityScheduleOpen, setPriorityScheduleOpen] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const initialSnapshotRef = useRef<string>("");
 
   const [isUploading, setIsUploading] = useState(false);
   const [savingMode, setSavingMode] = useState<
@@ -85,15 +90,19 @@ export function CampaignEditorSheet({
     setConflictError(null);
     setFieldErrors({});
     setSavingMode(null);
+    setConfirmDiscardOpen(false);
 
     if (editingCampaign) {
+      const nextPlacements: MarketingPlacementValue[] = editingCampaign.placements?.length
+        ? [...editingCampaign.placements]
+        : ["HOMEPAGE_BANNER"];
+      const nextPriority = editingCampaign.priority ?? DEFAULT_CAMPAIGN_PRIORITY;
+      const nextStartsAt = toAccraDateTimeInputValue(editingCampaign.startsAt);
+      const nextEndsAt = toAccraDateTimeInputValue(editingCampaign.endsAt);
+
       setName(editingCampaign.name || "");
       setType(editingCampaign.type);
-      setPlacements(
-        editingCampaign.placements?.length
-          ? [...editingCampaign.placements]
-          : ["HOMEPAGE_BANNER"]
-      );
+      setPlacements(nextPlacements);
       setHeadline(editingCampaign.headline || "");
       setMessage(editingCampaign.message || "");
       setAnnouncementText(editingCampaign.announcementText || "");
@@ -101,9 +110,27 @@ export function CampaignEditorSheet({
       setButtonText(editingCampaign.buttonText || "Explore Collection");
       setDestinationType(editingCampaign.destinationType || "SHOP_ALL");
       setDestinationValue(editingCampaign.destinationValue || "");
-      setPriority(editingCampaign.priority ?? DEFAULT_CAMPAIGN_PRIORITY);
-      setStartsAt(toAccraDateTimeInputValue(editingCampaign.startsAt));
-      setEndsAt(toAccraDateTimeInputValue(editingCampaign.endsAt));
+      setPriority(nextPriority);
+      setPriorityInput(String(nextPriority));
+      setStartsAt(nextStartsAt);
+      setEndsAt(nextEndsAt);
+      setPriorityScheduleOpen(Boolean(nextStartsAt || nextEndsAt || nextPriority !== DEFAULT_CAMPAIGN_PRIORITY));
+
+      initialSnapshotRef.current = JSON.stringify({
+        name: editingCampaign.name || "",
+        type: editingCampaign.type,
+        placements: nextPlacements,
+        headline: editingCampaign.headline || "",
+        message: editingCampaign.message || "",
+        announcementText: editingCampaign.announcementText || "",
+        imageUrl: editingCampaign.imageUrl || "",
+        buttonText: editingCampaign.buttonText || "Explore Collection",
+        destinationType: editingCampaign.destinationType || "SHOP_ALL",
+        destinationValue: editingCampaign.destinationValue || "",
+        priorityInput: String(nextPriority),
+        startsAt: nextStartsAt,
+        endsAt: nextEndsAt,
+      });
     } else if (defaultMode === "announcement") {
       setName("");
       setType("GENERAL_ANNOUNCEMENT");
@@ -116,8 +143,26 @@ export function CampaignEditorSheet({
       setDestinationType("SHOP_ALL");
       setDestinationValue("");
       setPriority(DEFAULT_CAMPAIGN_PRIORITY);
+      setPriorityInput(String(DEFAULT_CAMPAIGN_PRIORITY));
       setStartsAt("");
       setEndsAt("");
+      setPriorityScheduleOpen(false);
+
+      initialSnapshotRef.current = JSON.stringify({
+        name: "",
+        type: "GENERAL_ANNOUNCEMENT",
+        placements: ["ANNOUNCEMENT_BAR"],
+        headline: "",
+        message: "",
+        announcementText: "",
+        imageUrl: "",
+        buttonText: "Shop Now",
+        destinationType: "SHOP_ALL",
+        destinationValue: "",
+        priorityInput: String(DEFAULT_CAMPAIGN_PRIORITY),
+        startsAt: "",
+        endsAt: "",
+      });
     } else {
       setName("");
       setType("SEASONAL_PROMOTION");
@@ -130,10 +175,64 @@ export function CampaignEditorSheet({
       setDestinationType("SHOP_ALL");
       setDestinationValue("");
       setPriority(DEFAULT_CAMPAIGN_PRIORITY);
+      setPriorityInput(String(DEFAULT_CAMPAIGN_PRIORITY));
       setStartsAt("");
       setEndsAt("");
+      setPriorityScheduleOpen(false);
+
+      initialSnapshotRef.current = JSON.stringify({
+        name: "",
+        type: "SEASONAL_PROMOTION",
+        placements: ["HOMEPAGE_BANNER"],
+        headline: "",
+        message: "",
+        announcementText: "",
+        imageUrl: "",
+        buttonText: "Explore Collection",
+        destinationType: "SHOP_ALL",
+        destinationValue: "",
+        priorityInput: String(DEFAULT_CAMPAIGN_PRIORITY),
+        startsAt: "",
+        endsAt: "",
+      });
     }
   }, [isOpen, editingCampaign, defaultMode]);
+
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        name,
+        type,
+        placements,
+        headline,
+        message,
+        announcementText,
+        imageUrl,
+        buttonText,
+        destinationType,
+        destinationValue,
+        priorityInput,
+        startsAt,
+        endsAt,
+      }),
+    [
+      name,
+      type,
+      placements,
+      headline,
+      message,
+      announcementText,
+      imageUrl,
+      buttonText,
+      destinationType,
+      destinationValue,
+      priorityInput,
+      startsAt,
+      endsAt,
+    ]
+  );
+
+  const isDirty = Boolean(isOpen && initialSnapshotRef.current && currentSnapshot !== initialSnapshotRef.current);
 
   const cleanupTempUploads = async (keepUrl?: string) => {
     const toDelete = tempUploadsRef.current.filter((u) => u && u !== keepUrl);
@@ -151,6 +250,16 @@ export function CampaignEditorSheet({
 
   const handleClose = () => {
     if (savingMode || isUploading) return;
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    cleanupTempUploads(editingCampaign?.imageUrl || undefined);
+    onClose();
+  };
+
+  const handleConfirmDiscard = () => {
+    setConfirmDiscardOpen(false);
     cleanupTempUploads(editingCampaign?.imageUrl || undefined);
     onClose();
   };
@@ -200,10 +309,18 @@ export function CampaignEditorSheet({
     if (targetAction === "draft") targetStatus = "DRAFT";
 
     if (targetAction === "schedule" && !startsAt.trim()) {
+      setPriorityScheduleOpen(true);
       setFieldErrors({ startsAt: "Select a start date & time in Africa/Accra to schedule." });
       setError("A start date & time is required to schedule a campaign.");
       return;
     }
+
+    const parsedPriority = Number.parseInt(priorityInput, 10);
+    const resolvedPriority = Number.isNaN(parsedPriority)
+      ? DEFAULT_CAMPAIGN_PRIORITY
+      : Math.min(MAX_CAMPAIGN_PRIORITY, Math.max(MIN_CAMPAIGN_PRIORITY, parsedPriority));
+    setPriority(resolvedPriority);
+    setPriorityInput(String(resolvedPriority));
 
     setSavingMode(targetAction);
     try {
@@ -221,7 +338,7 @@ export function CampaignEditorSheet({
             ? null
             : destinationValue || null,
         placements,
-        priority: Number(priority),
+        priority: resolvedPriority,
         status: targetStatus,
         startsAt: startsAt.trim() || null,
         endsAt: endsAt.trim() || null,
@@ -253,6 +370,9 @@ export function CampaignEditorSheet({
         }
         if (json?.errors && typeof json.errors === "object") {
           setFieldErrors(json.errors);
+          if (json.errors.priority || json.errors.startsAt || json.errors.endsAt) {
+            setPriorityScheduleOpen(true);
+          }
         }
         throw new Error(json?.error || "Could not save campaign.");
       }
@@ -292,6 +412,7 @@ export function CampaignEditorSheet({
   };
 
   return (
+    <>
     <Sheet
       isOpen={isOpen}
       onClose={handleClose}
@@ -305,13 +426,13 @@ export function CampaignEditorSheet({
       }
       description="Configure editorial copy, artwork, destination, and display priority. All schedule times use Africa/Accra (GMT)."
       footer={
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 w-full">
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck className="w-3.5 h-3.5 text-foreground shrink-0" />
             <span>Display-only: never alters POS prices, inventory, or accounting ledgers.</span>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
             <Button
               type="button"
               variant="outline"
@@ -408,7 +529,7 @@ export function CampaignEditorSheet({
                   isLoading={savingMode === "publish"}
                   disabled={Boolean(savingMode) || isUploading}
                   onClick={() => handleSubmit("publish")}
-                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground col-span-2 sm:col-span-1"
                 >
                   <Send className="w-3.5 h-3.5 mr-1.5" />
                   Publish Now
@@ -539,13 +660,15 @@ export function CampaignEditorSheet({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-name" className="block text-xs font-semibold text-foreground mb-1.5">
                     Internal Campaign Name *
                   </label>
                   <input
+                    id="camp-name"
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.name)}
                     placeholder="e.g. Festive Oud Showcase — Dec 2026"
                     maxLength={120}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
@@ -556,10 +679,11 @@ export function CampaignEditorSheet({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-type" className="block text-xs font-semibold text-foreground mb-1.5">
                     Campaign Type *
                   </label>
                   <select
+                    id="camp-type"
                     value={type}
                     onChange={(e) => setType(e.target.value as MarketingCampaignTypeValue)}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
@@ -650,7 +774,7 @@ export function CampaignEditorSheet({
                 <>
                   <div>
                     <div className="flex justify-between mb-1.5">
-                      <label className="text-xs font-semibold text-foreground">
+                      <label htmlFor="camp-headline" className="text-xs font-semibold text-foreground">
                         Public Headline *
                       </label>
                       <span className="text-[11px] text-muted-foreground">
@@ -658,9 +782,11 @@ export function CampaignEditorSheet({
                       </span>
                     </div>
                     <input
+                      id="camp-headline"
                       type="text"
                       value={headline}
                       onChange={(e) => setHeadline(e.target.value)}
+                      aria-invalid={Boolean(fieldErrors.headline)}
                       placeholder="e.g. Festive Reserve — 15% Off Signature Extraits"
                       maxLength={120}
                       className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
@@ -672,7 +798,7 @@ export function CampaignEditorSheet({
 
                   <div>
                     <div className="flex justify-between mb-1.5">
-                      <label className="text-xs font-semibold text-foreground">
+                      <label htmlFor="camp-message" className="text-xs font-semibold text-foreground">
                         Supporting Editorial Message
                       </label>
                       <span className="text-[11px] text-muted-foreground">
@@ -680,6 +806,7 @@ export function CampaignEditorSheet({
                       </span>
                     </div>
                     <textarea
+                      id="camp-message"
                       rows={3}
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
@@ -694,7 +821,7 @@ export function CampaignEditorSheet({
               {hasAnnouncement && (
                 <div>
                   <div className="flex justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-foreground">
+                    <label htmlFor="camp-announcement" className="text-xs font-semibold text-foreground">
                       Announcement Bar Notice *
                     </label>
                     <span className="text-[11px] text-muted-foreground">
@@ -702,9 +829,11 @@ export function CampaignEditorSheet({
                     </span>
                   </div>
                   <input
+                    id="camp-announcement"
                     type="text"
                     value={announcementText}
                     onChange={(e) => setAnnouncementText(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.announcementText)}
                     placeholder="e.g. Holiday Hours: Accra concierge open 10:00 – 17:00 GMT with same-day dispatch."
                     maxLength={200}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
@@ -747,10 +876,11 @@ export function CampaignEditorSheet({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-destination-type" className="block text-xs font-semibold text-foreground mb-1.5">
                     Destination Target
                   </label>
                   <select
+                    id="camp-destination-type"
                     value={destinationType}
                     onChange={(e) => {
                       const next = e.target.value as MarketingDestinationTypeValue;
@@ -769,10 +899,11 @@ export function CampaignEditorSheet({
 
                 {destinationType !== "NONE" && (
                   <div>
-                    <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    <label htmlFor="camp-button-text" className="block text-xs font-semibold text-foreground mb-1.5">
                       CTA Button / Link Text
                     </label>
                     <input
+                      id="camp-button-text"
                       type="text"
                       value={buttonText}
                       onChange={(e) => setButtonText(e.target.value)}
@@ -786,12 +917,14 @@ export function CampaignEditorSheet({
 
               {destinationType === "PRODUCT" && (
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-destination-product" className="block text-xs font-semibold text-foreground mb-1.5">
                     Select Active Perfume *
                   </label>
                   <select
+                    id="camp-destination-product"
                     value={destinationValue}
                     onChange={(e) => setDestinationValue(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.destinationValue)}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
                   >
                     <option value="">Choose a perfume...</option>
@@ -812,12 +945,14 @@ export function CampaignEditorSheet({
 
               {destinationType === "COLLECTION" && (
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-destination-collection" className="block text-xs font-semibold text-foreground mb-1.5">
                     Select Fragrance Family or Category *
                   </label>
                   <select
+                    id="camp-destination-collection"
                     value={destinationValue}
                     onChange={(e) => setDestinationValue(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.destinationValue)}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
                   >
                     <option value="">Choose a collection...</option>
@@ -837,12 +972,14 @@ export function CampaignEditorSheet({
 
               {destinationType === "INTERNAL_PAGE" && (
                 <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                  <label htmlFor="camp-destination-page" className="block text-xs font-semibold text-foreground mb-1.5">
                     Select Storefront Page *
                   </label>
                   <select
+                    id="camp-destination-page"
                     value={destinationValue}
                     onChange={(e) => setDestinationValue(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.destinationValue)}
                     className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
                   >
                     <option value="">Choose a storefront page...</option>
@@ -861,96 +998,154 @@ export function CampaignEditorSheet({
               )}
             </section>
 
-            {/* 5. Priority & Schedule */}
-            <section className="rounded-2xl border border-border bg-card/50 p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  {hasBanner ? "5." : "4."} Display Priority &amp; Schedule
-                </div>
-                <span className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
-                  <Globe className="w-3 h-3" />
-                  Africa/Accra (GMT)
-                </span>
-              </div>
-
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Display Priority ({MIN_CAMPAIGN_PRIORITY}–{MAX_CAMPAIGN_PRIORITY}, higher wins)
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    {[
-                      { label: "Top Priority (100)", value: 100 },
-                      { label: "Standard (50)", value: 50 },
-                      { label: "Fallback (20)", value: 20 },
-                    ].map((preset) => (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => setPriority(preset.value)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${
-                          priority === preset.value
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-secondary/70 text-muted-foreground border-border hover:text-foreground"
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
+            {/* 5. Priority & Schedule (Collapsible Progressive Disclosure) */}
+            <section className="rounded-2xl border border-border bg-card/50 overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={priorityScheduleOpen}
+                onClick={() => setPriorityScheduleOpen((v) => !v)}
+                className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-secondary/40 transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    {hasBanner ? "5." : "4."} Display Priority &amp; Schedule
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                    Priority {priorityInput || DEFAULT_CAMPAIGN_PRIORITY} ·{" "}
+                    {startsAt || endsAt ? "Scheduled window configured" : "Immediate · No end date"}
                   </div>
                 </div>
-                <input
-                  type="number"
-                  min={MIN_CAMPAIGN_PRIORITY}
-                  max={MAX_CAMPAIGN_PRIORITY}
-                  value={priority}
-                  onChange={(e) => setPriority(Number(e.target.value || DEFAULT_CAMPAIGN_PRIORITY))}
-                  className="w-full sm:w-48 h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
-                />
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  When multiple campaigns are active, the highest priority wins. Lower-priority
-                  campaigns automatically step in if the winner is paused or expires.
-                </p>
-                {fieldErrors.priority && (
-                  <p className="text-[11px] text-destructive mt-1">{fieldErrors.priority}</p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    Start Date &amp; Time (Africa/Accra, Optional)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={startsAt}
-                    onChange={(e) => setStartsAt(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Globe className="w-3 h-3" />
+                    Africa/Accra (GMT)
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-muted-foreground transition-transform ${
+                      priorityScheduleOpen ? "rotate-180" : ""
+                    }`}
                   />
-                  {fieldErrors.startsAt && (
-                    <p className="text-[11px] text-destructive mt-1">{fieldErrors.startsAt}</p>
-                  )}
                 </div>
+              </button>
 
-                <div>
-                  <label className="block text-xs font-semibold text-foreground mb-1.5">
-                    End Date &amp; Time (Africa/Accra, Optional)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={endsAt}
-                    onChange={(e) => setEndsAt(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
-                  />
-                  {fieldErrors.endsAt && (
-                    <p className="text-[11px] text-destructive mt-1">{fieldErrors.endsAt}</p>
-                  )}
+              {priorityScheduleOpen && (
+                <div className="px-4 pb-4 pt-2 border-t border-border/60 space-y-4">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="camp-priority" className="text-xs font-semibold text-foreground">
+                        Display Priority ({MIN_CAMPAIGN_PRIORITY}–{MAX_CAMPAIGN_PRIORITY}, higher wins)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { label: "Top Priority (100)", value: 100 },
+                          { label: "Standard (50)", value: 50 },
+                          { label: "Fallback (20)", value: 20 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            onClick={() => {
+                              setPriority(preset.value);
+                              setPriorityInput(String(preset.value));
+                            }}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors ${
+                              priority === preset.value && priorityInput === String(preset.value)
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-secondary/70 text-muted-foreground border-border hover:text-foreground"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      id="camp-priority"
+                      type="number"
+                      min={MIN_CAMPAIGN_PRIORITY}
+                      max={MAX_CAMPAIGN_PRIORITY}
+                      value={priorityInput}
+                      aria-invalid={Boolean(fieldErrors.priority)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPriorityInput(val);
+                        const parsed = Number.parseInt(val, 10);
+                        if (!Number.isNaN(parsed)) {
+                          setPriority(parsed);
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number.parseInt(priorityInput, 10);
+                        const clamped = Number.isNaN(parsed)
+                          ? DEFAULT_CAMPAIGN_PRIORITY
+                          : Math.min(MAX_CAMPAIGN_PRIORITY, Math.max(MIN_CAMPAIGN_PRIORITY, parsed));
+                        setPriority(clamped);
+                        setPriorityInput(String(clamped));
+                      }}
+                      className="w-full sm:w-48 h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
+                    />
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      When multiple campaigns are active, the highest priority wins. Lower-priority
+                      campaigns automatically step in if the winner is paused or expires.
+                    </p>
+                    {fieldErrors.priority && (
+                      <p className="text-[11px] text-destructive mt-1">{fieldErrors.priority}</p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="camp-starts-at" className="block text-xs font-semibold text-foreground mb-1.5">
+                        Start Date &amp; Time (Africa/Accra, Optional)
+                      </label>
+                      <input
+                        id="camp-starts-at"
+                        type="datetime-local"
+                        value={startsAt}
+                        aria-invalid={Boolean(fieldErrors.startsAt)}
+                        onChange={(e) => setStartsAt(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
+                      />
+                      {fieldErrors.startsAt && (
+                        <p className="text-[11px] text-destructive mt-1">{fieldErrors.startsAt}</p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label htmlFor="camp-ends-at" className="block text-xs font-semibold text-foreground mb-1.5">
+                        End Date &amp; Time (Africa/Accra, Optional)
+                      </label>
+                      <input
+                        id="camp-ends-at"
+                        type="datetime-local"
+                        value={endsAt}
+                        aria-invalid={Boolean(fieldErrors.endsAt)}
+                        onChange={(e) => setEndsAt(e.target.value)}
+                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
+                      />
+                      {fieldErrors.endsAt && (
+                        <p className="text-[11px] text-destructive mt-1">{fieldErrors.endsAt}</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </section>
           </div>
         )}
       </div>
     </Sheet>
+
+    <ConfirmDialog
+      isOpen={confirmDiscardOpen}
+      onClose={() => setConfirmDiscardOpen(false)}
+      onConfirm={handleConfirmDiscard}
+      title="Discard unsaved changes?"
+      message="You have unsaved edits in this campaign. Closing now will discard your changes and remove any temporary uploaded artwork."
+      confirmLabel="Discard Changes"
+      cancelLabel="Keep Editing"
+      variant="warning"
+    />
+    </>
   );
 }

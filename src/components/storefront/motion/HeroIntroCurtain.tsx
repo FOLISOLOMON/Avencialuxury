@@ -3,39 +3,36 @@
 import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 
-const INTRO_STORAGE_KEY = "avencia_intro_seen_v1";
-
-export function HeroIntroCurtain() {
-  const [active, setActive] = useState(false);
+export function HeroIntroCurtain({
+  active,
+  onComplete,
+}: {
+  active: boolean;
+  onComplete?: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
   const topHalfRef = useRef<HTMLDivElement | null>(null);
   const bottomHalfRef = useRef<HTMLDivElement | null>(null);
   const centerContentRef = useRef<HTMLDivElement | null>(null);
   const lineRef = useRef<HTMLDivElement | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    const prefersReduced = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    if (prefersReduced) return;
-
-    try {
-      if (sessionStorage.getItem(INTRO_STORAGE_KEY) === "1") {
-        return;
-      }
-      sessionStorage.setItem(INTRO_STORAGE_KEY, "1");
-    } catch {
-      return;
+    if (active) {
+      setVisible(true);
     }
-
-    setActive(true);
-  }, []);
+  }, [active]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!visible) return;
 
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({
-        onComplete: () => setActive(false),
+        onComplete: () => {
+          setVisible(false);
+          onCompleteRef.current?.();
+        },
       });
 
       if (lineRef.current) {
@@ -76,9 +73,9 @@ export function HeroIntroCurtain() {
     });
 
     return () => ctx.revert();
-  }, [active]);
+  }, [visible]);
 
-  if (!active) return null;
+  if (!visible) return null;
 
   return (
     <div
@@ -107,7 +104,7 @@ export function HeroIntroCurtain() {
           ref={lineRef}
           className="w-36 h-px bg-white/70 origin-center"
         />
-        <span className="sf-mono text-[9px] uppercase tracking-[0.34em] text-white/70">
+        <span className="sf-mono text-[10px] uppercase tracking-[0.34em] text-white/75">
           Maison Avencia
         </span>
       </div>

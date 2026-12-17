@@ -101,7 +101,7 @@ export function MarketingAnnouncementBar({
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss announcement"
-          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white hover:bg-white/15 transition-colors motion-reduce:transition-none shrink-0"
+          className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 sm:w-8 sm:h-8 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white hover:bg-white/15 transition-colors motion-reduce:transition-none shrink-0"
         >
           <X className="w-3.5 h-3.5" />
         </button>

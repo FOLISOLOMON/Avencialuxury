@@ -32,6 +32,20 @@ export function KineticMarquee({ items, dark = false }: KineticMarqueeProps) {
     ).matches;
     if (isReduced) return;
 
+    let inView = true;
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = Boolean(entries[0]?.isIntersecting);
+            },
+            { threshold: 0 }
+          )
+        : null;
+    if (io) {
+      io.observe(container);
+    }
+
     const ctx = gsap.context(() => {
       const tween = gsap.to(track, {
         xPercent: -50,
@@ -39,12 +53,15 @@ export function KineticMarquee({ items, dark = false }: KineticMarqueeProps) {
         duration: 28,
         ease: "none",
       });
+      // Advance into a high iteration so negative timeScale on scroll-up wraps seamlessly
+      tween.totalTime(28 * 100);
 
       ScrollTrigger.create({
         trigger: document.documentElement,
         start: "top top",
         end: "bottom bottom",
         onUpdate: (self) => {
+          if (!inView) return;
           const velocity = self.getVelocity();
           const dir = self.direction >= 0 ? 1 : -1;
           const boost = Math.min(3.2, 1 + Math.abs(velocity) / 900);
@@ -65,7 +82,10 @@ export function KineticMarquee({ items, dark = false }: KineticMarqueeProps) {
       });
     }, containerRef);
 
-    return () => ctx.revert();
+    return () => {
+      io?.disconnect();
+      ctx.revert();
+    };
   }, [safeItems]);
 
   const row = (

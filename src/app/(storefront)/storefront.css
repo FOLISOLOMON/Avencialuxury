@@ -164,3 +164,10 @@
     transition: none !important;
   }
 }
+
+/* Keep desktop quick-add bar accessible on large touchscreens without hover */
+@media (hover: none) {
+  .sf-quick-add-bar {
+    transform: translateY(0) !important;
+  }
+}
