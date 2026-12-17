@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Clock, MessageCircle, ArrowRight } from "lucide-react";
+import gsap from "gsap";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  MessageCircle,
+} from "lucide-react";
 import type { PublicOrderSummary } from "@/lib/storefront/types";
 import { formatCurrency } from "@/lib/utils";
 import { buildOrderWhatsAppUrl } from "@/lib/storefront/whatsapp";
@@ -13,6 +21,8 @@ export function OrderConfirmationClient({
   orderRefFromQuery?: string;
 }) {
   const [order, setOrder] = useState<PublicOrderSummary | null>(null);
+  const [copied, setCopied] = useState(false);
+  const receiptRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try {
@@ -28,6 +38,41 @@ export function OrderConfirmationClient({
     }
   }, [orderRefFromQuery]);
 
+  useEffect(() => {
+    const el = receiptRef.current;
+    if (!el) return;
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { y: 24, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.75, ease: "power3.out", clearProps: "transform" }
+      );
+      const blocks = el.querySelectorAll("[data-receipt-stagger]");
+      if (blocks.length > 0) {
+        gsap.fromTo(
+          blocks,
+          { y: 14, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.55,
+            stagger: 0.07,
+            delay: 0.15,
+            ease: "power3.out",
+            clearProps: "transform",
+          }
+        );
+      }
+    }, receiptRef);
+
+    return () => ctx.revert();
+  }, []);
+
   const refCode = order?.orderReference || orderRefFromQuery || "AV-ORD";
   const whatsappUrl = buildOrderWhatsAppUrl({
     orderReference: refCode,
@@ -37,91 +82,147 @@ export function OrderConfirmationClient({
     itemNames: order?.items.map((i) => i.productName),
   });
 
+  const handleCopyRef = async () => {
+    try {
+      await navigator.clipboard.writeText(refCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
   return (
-    <div className="max-w-2xl mx-auto rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-7 sm:p-10 space-y-7 text-center">
-      <div className="w-16 h-16 mx-auto rounded-full bg-[#451E2D] text-[#F3EBDD] flex items-center justify-center">
-        <CheckCircle2 className="w-8 h-8" />
-      </div>
-
-      <div className="space-y-2">
-        <span className="text-[10px] uppercase tracking-[0.24em] text-[#451E2D]/60">
-          Order Request Received
+    <div
+      ref={receiptRef}
+      className="max-w-2xl mx-auto border border-black bg-white text-black shadow-[0_24px_60px_-24px_rgba(0,0,0,0.2)]"
+    >
+      {/* Solid Black Top Seal */}
+      <div className="bg-black text-white px-6 py-4 flex items-center justify-between gap-4">
+        <div className="inline-flex items-center gap-2 sf-mono text-[10px] uppercase tracking-[0.22em]">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>Order Request Received</span>
+        </div>
+        <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+          Avencia Dossier
         </span>
-        <h1
-          className="text-4xl sm:text-5xl text-[#451E2D]"
-          style={{ fontFamily: "var(--font-cormorant), serif" }}
-        >
-          Thank You{order?.customerName ? `, ${order.customerName}` : ""}
-        </h1>
-        <p className="text-sm text-[#451E2D]/75 max-w-md mx-auto leading-relaxed">
-          Your order request has been submitted and is currently{" "}
-          <strong>awaiting Avencia&apos;s confirmation</strong>. No payment has been taken yet.
-        </p>
       </div>
 
-      <div className="rounded-2xl border border-[#451E2D]/18 bg-[#F3EBDD] p-5 space-y-1">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-          Your Order Reference
+      <div className="p-7 sm:p-10 space-y-8">
+        <div data-receipt-stagger className="text-center space-y-3">
+          <h1 className="sf-serif text-4xl sm:text-5xl text-black">
+            Thank You{order?.customerName ? `, ${order.customerName}` : ""}
+          </h1>
+          <p className="text-sm text-neutral-600 max-w-md mx-auto leading-relaxed">
+            Your order request has been submitted and is currently{" "}
+            <strong className="text-black">awaiting Avencia&apos;s confirmation</strong>.
+            No payment has been taken yet.
+          </p>
         </div>
-        <div className="text-2xl font-semibold tracking-wider text-[#451E2D]">
-          {refCode}
-        </div>
-        <div className="inline-flex items-center gap-1.5 text-xs text-[#451E2D]/70 pt-1">
-          <Clock className="w-3.5 h-3.5" />
-          <span>Status: Awaiting Review &amp; Stock Verification</span>
-        </div>
-      </div>
 
-      {order && (
-        <div className="text-left rounded-2xl border border-[#451E2D]/12 bg-[#F3EBDD]/60 p-5 space-y-3">
-          <div className="flex justify-between text-xs text-[#451E2D]/75">
-            <span>Delivery Location</span>
-            <strong className="text-[#451E2D]">{order.deliveryLocation}</strong>
-          </div>
-          <div className="divide-y divide-[#451E2D]/10 border-y border-[#451E2D]/10">
-            {order.items.map((item) => (
-              <div key={item.id} className="py-2.5 flex justify-between text-xs">
-                <span className="text-[#451E2D]">
-                  {item.productName} × {item.quantity}
-                </span>
-                <span className="font-semibold text-[#451E2D]">
-                  {formatCurrency(item.lineTotal, order.currency)}
-                </span>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-between text-sm font-semibold text-[#451E2D]">
-            <span>Requested Subtotal</span>
-            <span>{formatCurrency(order.subtotal, order.currency)}</span>
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-3 pt-2">
-        <a
-          href={whatsappUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full h-12 px-6 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+        {/* Monospace Order Reference Stamp */}
+        <div
+          data-receipt-stagger
+          className="border border-black/25 bg-[#F4F4F4] p-6 text-center space-y-3"
         >
-          <MessageCircle className="w-4 h-4" />
-          <span>Confirm or Chat on WhatsApp</span>
-        </a>
+          <div className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
+            Your Order Reference
+          </div>
+          <div className="flex items-center justify-center gap-3 flex-wrap">
+            <span className="sf-mono text-2xl sm:text-3xl font-semibold tracking-wider text-black">
+              {refCode}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyRef}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-black/25 bg-white hover:bg-black hover:text-white sf-mono text-[10px] uppercase tracking-[0.16em] transition-colors"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3 h-3" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-1.5 sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-600 pt-1">
+            <Clock className="w-3.5 h-3.5" />
+            <span>Status: Awaiting Review &amp; Stock Verification</span>
+          </div>
+        </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 justify-center pt-1">
-          <Link
-            href={`/order-status?ref=${encodeURIComponent(refCode)}`}
-            className="px-6 py-2.5 rounded-full border border-[#451E2D]/25 text-xs uppercase tracking-[0.16em] text-[#451E2D] hover:bg-[#451E2D]/8 transition-colors"
+        {order && (
+          <div className="border border-black/15 p-5 space-y-4">
+            <div className="flex justify-between gap-4 text-xs">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
+                Delivery Location
+              </span>
+              <strong className="text-black text-right">
+                {order.deliveryLocation}
+              </strong>
+            </div>
+
+            <div className="divide-y divide-black/10 border-y border-black/15">
+              {order.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-3 flex justify-between items-baseline text-xs gap-3"
+                >
+                  <span className="text-black">
+                    {item.productName}{" "}
+                    <span className="sf-mono text-neutral-500">
+                      × {item.quantity}
+                    </span>
+                  </span>
+                  <span className="sf-mono font-medium text-black">
+                    {formatCurrency(item.lineTotal, order.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-between items-baseline">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                Requested Subtotal
+              </span>
+              <span className="sf-mono text-lg font-medium text-black">
+                {formatCurrency(order.subtotal, order.currency)}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-3 pt-1">
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full h-12 px-6 bg-black text-white hover:bg-neutral-800 sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
           >
-            Track Order Status
-          </Link>
-          <Link
-            href="/shop"
-            className="px-6 py-2.5 rounded-full border border-[#451E2D]/25 text-xs uppercase tracking-[0.16em] text-[#451E2D] hover:bg-[#451E2D]/8 transition-colors inline-flex items-center justify-center gap-1.5"
-          >
-            <span>Continue Browsing</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+            <MessageCircle className="w-4 h-4" />
+            <span>Confirm or Chat on WhatsApp</span>
+          </a>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Link
+              href={`/order-status?ref=${encodeURIComponent(refCode)}`}
+              className="h-11 px-5 border border-black/30 sf-mono text-[10px] uppercase tracking-[0.18em] text-black hover:bg-black hover:text-white inline-flex items-center justify-center transition-colors"
+            >
+              Track Order Status
+            </Link>
+            <Link
+              href="/shop"
+              className="h-11 px-5 border border-black/30 sf-mono text-[10px] uppercase tracking-[0.18em] text-black hover:bg-black hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>Continue Browsing</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
       </div>
     </div>

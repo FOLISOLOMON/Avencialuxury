@@ -22,13 +22,16 @@ export function ContactChannelCard({
   const telHref = buildTelHref(localNumber);
 
   return (
-    <div className="rounded-2xl bg-[#F3EBDD]/[0.06] border border-[#F3EBDD]/20 p-4 sm:p-5 backdrop-blur-sm">
+    <div className="bg-white/[0.04] border border-white/20 p-4 sm:p-5">
       <div className="flex items-baseline justify-between gap-3 mb-3.5">
-        <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-[#F3EBDD]/75">
+        <span
+          className="text-[10px] font-medium uppercase tracking-[0.22em] text-neutral-400"
+          style={{ fontFamily: "var(--font-geist-mono), monospace" }}
+        >
           {label}
         </span>
         <span
-          className="text-2xl font-medium tracking-wide tabular-nums text-[#F3EBDD]"
+          className="text-2xl font-medium tracking-wide tabular-nums text-white"
           style={{ fontFamily: "var(--font-cormorant), Georgia, serif" }}
         >
           {display}
@@ -41,18 +44,20 @@ export function ContactChannelCard({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Message Avencia on WhatsApp at ${display}`}
-          className="inline-flex items-center justify-center gap-2 min-h-12 px-4 rounded-xl bg-[#F3EBDD]/12 border border-[#F3EBDD]/25 text-xs font-medium tracking-wide text-[#F3EBDD] transition-colors duration-150 hover:bg-[#F3EBDD]/20 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3EBDD]"
+          className="inline-flex items-center justify-center gap-2 min-h-11 px-4 bg-white text-black text-[11px] font-medium uppercase tracking-[0.14em] transition-colors duration-150 hover:bg-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          style={{ fontFamily: "var(--font-geist-mono), monospace" }}
         >
-          <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>WhatsApp</span>
         </a>
 
         <a
           href={telHref}
           aria-label={`Call Avencia at ${display}`}
-          className="inline-flex items-center justify-center gap-2 min-h-12 px-4 rounded-xl bg-transparent border border-[#F3EBDD]/25 text-xs font-medium tracking-wide text-[#F3EBDD] transition-colors duration-150 hover:bg-[#F3EBDD]/12 active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3EBDD]"
+          className="inline-flex items-center justify-center gap-2 min-h-11 px-4 bg-transparent border border-white/30 text-[11px] font-medium uppercase tracking-[0.14em] text-white transition-colors duration-150 hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          style={{ fontFamily: "var(--font-geist-mono), monospace" }}
         >
-          <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Call</span>
         </a>
       </div>

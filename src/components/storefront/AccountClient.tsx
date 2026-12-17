@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { LogOut, Package, Sparkles, UserCheck } from "lucide-react";
+import { ArrowUpRight, LogOut, Package, Sparkles, UserCheck } from "lucide-react";
 import type { StorefrontCustomerProfileDTO } from "@/lib/storefront/types";
 import { FRAGRANCE_FINDER_VIBES } from "@/lib/storefront/catalog-core";
 import { formatCurrency } from "@/lib/utils";
@@ -14,7 +14,9 @@ export function AccountClient() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [profile, setProfile] = useState<StorefrontCustomerProfileDTO | null>(null);
+  const [profile, setProfile] = useState<StorefrontCustomerProfileDTO | null>(
+    null
+  );
   const [orders, setOrders] = useState<any[]>([]);
   const [purchases, setPurchases] = useState<any[]>([]);
 
@@ -119,7 +121,9 @@ export function AccountClient() {
           defaultDeliveryLocation: editLocation || null,
           preferredScentVibes: editVibes,
           budgetMax:
-            parsedBudget !== null && Number.isFinite(parsedBudget) ? parsedBudget : null,
+            parsedBudget !== null && Number.isFinite(parsedBudget)
+              ? parsedBudget
+              : null,
         }),
       });
       const json = await res.json();
@@ -144,7 +148,7 @@ export function AccountClient() {
 
   if (loading) {
     return (
-      <div className="rounded-3xl border border-[#451E2D]/12 bg-[#FAF6EE] p-10 text-center text-sm text-[#451E2D]/70">
+      <div className="border border-black/15 bg-[#F4F4F4] p-12 text-center sf-mono text-xs uppercase tracking-[0.2em] text-neutral-500">
         Loading your Avencia profile...
       </div>
     );
@@ -152,235 +156,264 @@ export function AccountClient() {
 
   if (!profile) {
     return (
-      <div className="max-w-lg mx-auto rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-9 space-y-6">
-        <div className="space-y-1 text-center">
-          <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
-            Optional Customer Account
-          </span>
-          <h2
-            className="text-3xl text-[#451E2D]"
-            style={{ fontFamily: "var(--font-cormorant), serif" }}
-          >
-            {mode === "login" ? "Welcome Back" : "Create Your Profile"}
-          </h2>
-          <p className="text-xs text-[#451E2D]/70">
-            Accounts are completely optional—you can always browse and place order requests as a
-            guest.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-2 rounded-full bg-[#F3EBDD] p-1 border border-[#451E2D]/15">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-            className={`py-2 rounded-full text-xs uppercase tracking-[0.15em] transition-colors ${
-              mode === "login" ? "bg-[#451E2D] text-[#F3EBDD]" : "text-[#451E2D]/70"
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
-            className={`py-2 rounded-full text-xs uppercase tracking-[0.15em] transition-colors ${
-              mode === "register" ? "bg-[#451E2D] text-[#F3EBDD]" : "text-[#451E2D]/70"
-            }`}
-          >
-            Register
-          </button>
-        </div>
-
-        {error && (
-          <div className="rounded-xl border border-[#8A1C1C]/30 bg-[#8A1C1C]/10 px-4 py-3 text-xs text-[#8A1C1C]">
-            {error}
+      <div className="grid grid-cols-1 lg:grid-cols-12 border border-black bg-white">
+        {/* Left: Obsidian Maison Privileges */}
+        <div className="lg:col-span-5 bg-black text-white p-8 sm:p-12 flex flex-col justify-between gap-10">
+          <div className="space-y-4">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-400 block">
+              Optional Client Profile
+            </span>
+            <h2 className="sf-serif text-4xl sm:text-5xl text-white leading-[1.02]">
+              Maison Client Privileges
+            </h2>
+            <p className="text-xs text-neutral-400 leading-relaxed">
+              Accounts are completely optional—you can always browse and submit
+              order requests as a guest. Creating a profile lets you track all
+              requests and save your scent preferences.
+            </p>
           </div>
-        )}
 
-        <form onSubmit={handleAuthSubmit} className="space-y-4">
-          {mode === "register" && (
-            <div>
-              <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1">
-                Full Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm"
-              />
+          <ul className="space-y-3 border-t border-white/15 pt-6 sf-mono text-[11px] uppercase tracking-[0.16em] text-neutral-300">
+            <li>01 · Prefilled delivery details at checkout</li>
+            <li>02 · Live order request status archive</li>
+            <li>03 · Saved olfactory vibes &amp; budget profile</li>
+          </ul>
+        </div>
+
+        {/* Right: Sign In / Register Console */}
+        <div className="lg:col-span-7 p-6 sm:p-12 space-y-7">
+          <div className="grid grid-cols-2 border border-black/25">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("login");
+                setError(null);
+              }}
+              className={`py-3 sf-mono text-[11px] uppercase tracking-[0.2em] transition-colors ${
+                mode === "login"
+                  ? "bg-black text-white"
+                  : "bg-white text-neutral-600 hover:text-black"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("register");
+                setError(null);
+              }}
+              className={`py-3 border-l border-black/25 sf-mono text-[11px] uppercase tracking-[0.2em] transition-colors ${
+                mode === "register"
+                  ? "bg-black text-white"
+                  : "bg-white text-neutral-600 hover:text-black"
+              }`}
+            >
+              Register
+            </button>
+          </div>
+
+          {error && (
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
+              {error}
             </div>
           )}
 
-          <div>
-            <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1">
-              Ghana Mobile Number *
-            </label>
-            <input
-              type="tel"
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="e.g. 055 123 4567"
-              className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm"
-            />
-          </div>
-
-          {mode === "register" && (
-            <>
+          <form onSubmit={handleAuthSubmit} className="space-y-5">
+            {mode === "register" && (
               <div>
-                <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1">
-                  Email (Optional)
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1">
-                  Default Delivery Location (Optional)
+                <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+                  Full Name *
                 </label>
                 <input
                   type="text"
-                  value={deliveryLoc}
-                  onChange={(e) => setDeliveryLoc(e.target.value)}
-                  className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
                 />
               </div>
-            </>
-          )}
+            )}
 
-          <div>
-            <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1">
-              Password *
-            </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm"
-            />
-          </div>
+            <div>
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+                Ghana Mobile Number *
+              </label>
+              <input
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. 055 123 4567"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
+              />
+            </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full h-12 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-60 text-xs uppercase tracking-[0.18em] font-medium"
-          >
-            {submitting
-              ? "Please Wait..."
-              : mode === "login"
-              ? "Sign In"
-              : "Create Account"}
-          </button>
-        </form>
+            {mode === "register" && (
+              <>
+                <div>
+                  <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+                    Email (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+                    Default Delivery Location (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={deliveryLoc}
+                    onChange={(e) => setDeliveryLoc(e.target.value)}
+                    className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
+                Password *
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full h-12 bg-black text-white hover:bg-neutral-800 disabled:opacity-60 sf-mono text-[11px] uppercase tracking-[0.2em] font-medium transition-colors"
+            >
+              {submitting
+                ? "Please Wait..."
+                : mode === "login"
+                ? "Sign In"
+                : "Create Account"}
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
-      <div className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-[#451E2D] text-[#F3EBDD] flex items-center justify-center">
+    <div className="space-y-10">
+      {/* Obsidian Member Dossier Header */}
+      <div className="bg-black text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 border border-white/30 bg-white text-black flex items-center justify-center shrink-0">
             <UserCheck className="w-5 h-5" />
           </div>
           <div>
-            <h2
-              className="text-2xl text-[#451E2D]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
-              {profile.name}
-            </h2>
-            <p className="text-xs text-[#451E2D]/65">{profile.phone}</p>
+            <span className="sf-mono text-[9px] uppercase tracking-[0.24em] text-neutral-400 block">
+              Active Client Dossier
+            </span>
+            <h2 className="sf-serif text-3xl text-white">{profile.name}</h2>
+            <p className="sf-mono text-xs text-neutral-400">{profile.phone}</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#451E2D]/25 text-xs uppercase tracking-[0.16em] text-[#451E2D] hover:bg-[#451E2D]/8"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="border border-white/20 px-4 py-2 text-center">
+            <div className="sf-mono text-lg font-medium text-white">
+              {orders.length}
+            </div>
+            <div className="sf-mono text-[9px] uppercase tracking-[0.18em] text-neutral-400">
+              Requests
+            </div>
+          </div>
+          <div className="border border-white/20 px-4 py-2 text-center">
+            <div className="sf-mono text-lg font-medium text-white">
+              {purchases.length}
+            </div>
+            <div className="sf-mono text-[9px] uppercase tracking-[0.18em] text-neutral-400">
+              Completed
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-2 px-4 py-2.5 border border-white/30 sf-mono text-[10px] uppercase tracking-[0.18em] text-white hover:bg-white hover:text-black transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Profile & Scent Preferences */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        {/* Left: Editable Details & Scent Profile */}
         <form
           onSubmit={handleSaveProfile}
-          className="lg:col-span-5 rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 space-y-4"
+          className="lg:col-span-5 border border-black/15 bg-white p-6 sm:p-8 space-y-5"
         >
-          <div className="flex items-center gap-2 text-[#451E2D]">
-            <Sparkles className="w-4 h-4" />
-            <h3
-              className="text-2xl"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
+          <div className="flex items-center gap-2 border-b border-black/12 pb-3">
+            <Sparkles className="w-4 h-4 text-black" />
+            <h3 className="sf-serif text-3xl text-black">
               Details &amp; Scent Profile
             </h3>
           </div>
 
           {error && (
-            <div className="rounded-xl bg-[#8A1C1C]/10 px-3 py-2 text-xs text-[#8A1C1C]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-3 py-2 text-xs text-black">
               {error}
             </div>
           )}
           {successMsg && (
-            <div className="rounded-xl bg-[#451E2D]/10 px-3 py-2 text-xs text-[#451E2D]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-3 py-2 text-xs text-black">
               {successMsg}
             </div>
           )}
 
           <div>
-            <label className="block text-[10px] uppercase tracking-[0.16em] text-[#451E2D]/65 mb-1">
+            <label className="block sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mb-1">
               Full Name
             </label>
             <input
               type="text"
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs"
+              className="w-full h-10 px-3 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase tracking-[0.16em] text-[#451E2D]/65 mb-1">
+            <label className="block sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mb-1">
               Email
             </label>
             <input
               type="email"
               value={editEmail}
               onChange={(e) => setEditEmail(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs"
+              className="w-full h-10 px-3 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase tracking-[0.16em] text-[#451E2D]/65 mb-1">
+            <label className="block sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mb-1">
               Default Delivery Location
             </label>
             <input
               type="text"
               value={editLocation}
               onChange={(e) => setEditLocation(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs"
+              className="w-full h-10 px-3 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase tracking-[0.16em] text-[#451E2D]/65 mb-1.5">
+            <label className="block sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mb-2">
               Preferred Scent Vibes
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -397,10 +430,10 @@ export function AccountClient() {
                           : [...prev, vibe.id]
                       )
                     }
-                    className={`px-3 py-1.5 rounded-full text-[11px] border ${
+                    className={`px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
                       active
-                        ? "bg-[#451E2D] text-[#F3EBDD] border-[#451E2D]"
-                        : "bg-[#F3EBDD] text-[#451E2D] border-[#451E2D]/20"
+                        ? "bg-black text-white border-black"
+                        : "bg-white text-black border-black/20 hover:border-black"
                     }`}
                   >
                     {vibe.label}
@@ -411,7 +444,7 @@ export function AccountClient() {
           </div>
 
           <div>
-            <label className="block text-[10px] uppercase tracking-[0.16em] text-[#451E2D]/65 mb-1">
+            <label className="block sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mb-1">
               Preferred Max Budget (GH₵)
             </label>
             <input
@@ -419,64 +452,67 @@ export function AccountClient() {
               min={0}
               value={editBudget}
               onChange={(e) => setEditBudget(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs"
+              className="w-full h-10 px-3 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-11 rounded-full bg-[#451E2D] text-[#F3EBDD] text-xs uppercase tracking-[0.16em]"
+            className="w-full h-11 bg-black text-white hover:bg-neutral-800 disabled:opacity-50 sf-mono text-[11px] uppercase tracking-[0.2em] transition-colors"
           >
             {submitting ? "Saving..." : "Save Preferences"}
           </button>
         </form>
 
-        {/* Order Requests & Past Purchases */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[#451E2D]">
+        {/* Right: Order Requests & Completed Purchase History */}
+        <div className="lg:col-span-7 space-y-8">
+          <div className="border border-black/15 bg-white p-6 sm:p-8 space-y-5">
+            <div className="flex items-center justify-between border-b border-black/12 pb-3">
+              <div className="flex items-center gap-2 text-black">
                 <Package className="w-4 h-4" />
-                <h3
-                  className="text-2xl"
-                  style={{ fontFamily: "var(--font-cormorant), serif" }}
-                >
-                  Online Order Requests
-                </h3>
+                <h3 className="sf-serif text-3xl">Online Order Requests</h3>
               </div>
-              <Link href="/shop" className="text-xs uppercase tracking-[0.14em] text-[#451E2D] underline">
+              <Link
+                href="/shop"
+                className="sf-mono text-[10px] uppercase tracking-[0.18em] text-black underline underline-offset-4"
+              >
                 Shop More
               </Link>
             </div>
 
             {orders.length === 0 ? (
-              <p className="text-xs text-[#451E2D]/65">
+              <p className="text-xs text-neutral-500">
                 You have not submitted any online order requests yet.
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y divide-black/12 border-b border-black/12">
                 {orders.map((ord) => (
-                  <div
-                    key={ord.orderReference}
-                    className="rounded-2xl border border-[#451E2D]/12 bg-[#F3EBDD] p-4 space-y-2"
-                  >
+                  <div key={ord.orderReference} className="py-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#451E2D]">
-                        {ord.orderReference}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#451E2D] text-[#F3EBDD] text-[10px] uppercase tracking-[0.14em]">
+                      <Link
+                        href={`/order-status?ref=${encodeURIComponent(
+                          ord.orderReference
+                        )}`}
+                        className="sf-mono text-xs font-semibold text-black hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>{ord.orderReference}</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </Link>
+                      <span className="px-2.5 py-1 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.16em]">
                         {ord.status.replace(/_/g, " ")}
                       </span>
                     </div>
-                    <div className="text-xs text-[#451E2D]/70">
-                      {ord.items.map((i: any) => `${i.productName} ×${i.quantity}`).join(", ")}
+                    <div className="text-xs text-neutral-600">
+                      {ord.items
+                        .map((i: any) => `${i.productName} ×${i.quantity}`)
+                        .join(", ")}
                     </div>
-                    <div className="flex justify-between text-xs pt-1">
-                      <span className="text-[#451E2D]/55">
+                    <div className="flex justify-between items-baseline pt-1">
+                      <span className="sf-mono text-[10px] text-neutral-500">
                         {new Date(ord.createdAt).toLocaleDateString()}
                       </span>
-                      <strong className="text-[#451E2D]">
+                      <strong className="sf-mono text-xs text-black">
                         {formatCurrency(ord.subtotal, ord.currency)}
                       </strong>
                     </div>
@@ -487,30 +523,28 @@ export function AccountClient() {
           </div>
 
           {purchases.length > 0 && (
-            <div className="rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 space-y-4">
-              <h3
-                className="text-2xl text-[#451E2D]"
-                style={{ fontFamily: "var(--font-cormorant), serif" }}
-              >
+            <div className="border border-black/15 bg-[#F4F4F4] p-6 sm:p-8 space-y-5">
+              <h3 className="sf-serif text-3xl text-black border-b border-black/12 pb-3">
                 Completed Purchase History
               </h3>
-              <div className="space-y-3">
+              <div className="divide-y divide-black/12">
                 {purchases.map((s) => (
                   <div
                     key={s.id}
-                    className="rounded-2xl border border-[#451E2D]/12 bg-[#F3EBDD] p-4 flex items-center justify-between gap-4"
+                    className="py-3.5 flex items-center justify-between gap-4"
                   >
                     <div>
-                      <div className="text-xs font-medium text-[#451E2D]">
+                      <div className="text-xs font-medium text-black">
                         {s.items
                           .map((si: any) => `${si.productName} ×${si.quantity}`)
                           .join(", ")}
                       </div>
-                      <div className="text-[11px] text-[#451E2D]/60 mt-0.5">
-                        {new Date(s.saleDate).toLocaleDateString()} · {s.paymentStatus}
+                      <div className="sf-mono text-[10px] uppercase tracking-[0.14em] text-neutral-500 mt-1">
+                        {new Date(s.saleDate).toLocaleDateString()} ·{" "}
+                        {s.paymentStatus}
                       </div>
                     </div>
-                    <strong className="text-xs text-[#451E2D]">
+                    <strong className="sf-mono text-xs text-black">
                       {formatCurrency(s.totalAmount)}
                     </strong>
                   </div>

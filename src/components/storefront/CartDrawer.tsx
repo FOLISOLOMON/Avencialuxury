@@ -1,8 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import Link from "next/link";
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2, X, ArrowRight } from "lucide-react";
+import gsap from "gsap";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { formatCurrency } from "@/lib/utils";
 import { ProductImage } from "./ProductImage";
@@ -21,27 +30,49 @@ export function CartDrawer() {
     estimatedSubtotal,
   } = useStorefrontCart();
 
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || !isDrawerOpen) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        panel,
+        { xPercent: 100 },
+        { xPercent: 0, duration: 0.45, ease: "power4.out", clearProps: "transform" }
+      );
+    }, panelRef);
+
+    return () => ctx.revert();
+  }, [isDrawerOpen]);
+
   if (!isDrawerOpen) {
     if (!lastAddedToast) return null;
     return (
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-5 right-4 sm:right-6 z-50 max-w-sm rounded-2xl border border-[#F3EBDD]/20 bg-[#451E2D] text-[#F3EBDD] px-4 py-3 shadow-[0_18px_40px_-12px_rgba(29,11,18,0.65)] flex items-center gap-3"
+        className="fixed bottom-5 right-4 sm:right-6 z-50 max-w-sm bg-black text-white border border-white/25 px-4 py-3.5 shadow-2xl flex items-center gap-3"
       >
-        <CheckCircle2 className="w-4 h-4 shrink-0 text-[#F3EBDD]" />
+        <CheckCircle2 className="w-4 h-4 shrink-0 text-white" />
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium truncate">
             Added {lastAddedToast.productName}
           </div>
-          <div className="text-[11px] text-[#F3EBDD]/70">
-            {lastAddedToast.totalItems} item{lastAddedToast.totalItems === 1 ? "" : "s"} in your selection
+          <div className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400 mt-0.5">
+            {lastAddedToast.totalItems} item{lastAddedToast.totalItems === 1 ? "" : "s"} in selection
           </div>
         </div>
         <button
           type="button"
           onClick={openDrawer}
-          className="px-3 py-1.5 rounded-full bg-[#F3EBDD] text-[#451E2D] text-[10px] uppercase tracking-[0.16em] font-semibold hover:bg-white shrink-0"
+          className="px-3 py-1.5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium hover:bg-neutral-200 shrink-0 transition-colors"
         >
           View Bag
         </button>
@@ -49,7 +80,7 @@ export function CartDrawer() {
           type="button"
           onClick={dismissAddedToast}
           aria-label="Dismiss notification"
-          className="p-1 text-[#F3EBDD]/60 hover:text-[#F3EBDD]"
+          className="p-1 text-neutral-400 hover:text-white transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -57,198 +88,198 @@ export function CartDrawer() {
     );
   }
 
+  const totalCount = entries.reduce((s, e) => s + e.quantity, 0);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#1D0B12]/55 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Shopping bag"
     >
       <div className="fixed inset-0" onClick={closeDrawer} />
 
-      <div className="relative z-10 w-full max-w-md bg-[#F3EBDD] text-[#2A111B] h-full flex flex-col shadow-2xl border-l border-[#451E2D]/15">
-        <div className="px-6 py-5 border-b border-[#451E2D]/12 flex items-center justify-between">
+      <div
+        ref={panelRef}
+        className="relative z-10 w-full max-w-md bg-white text-black h-full flex flex-col border-l border-black/20"
+      >
+        {/* Header */}
+        <div className="px-6 py-5 border-b border-black/15 flex items-center justify-between">
           <div>
-            <h2
-              className="text-2xl font-medium text-[#451E2D]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
+            <h2 className="sf-serif text-3xl font-normal text-black leading-none">
               Your Selection
             </h2>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-[#451E2D]/60">
-              {entries.length === 0
-                ? "Empty Bag"
-                : `${entries.reduce((s, e) => s + e.quantity, 0)} Item(s)`}
+            <p className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-500 mt-1.5">
+              {entries.length === 0 ? "Empty Bag" : `${totalCount} Bottle${totalCount === 1 ? "" : "s"}`}
             </p>
           </div>
           <button
             type="button"
             onClick={closeDrawer}
             aria-label="Close bag"
-            className="p-2 rounded-full text-[#451E2D]/70 hover:text-[#451E2D] hover:bg-[#451E2D]/10 transition-colors"
+            className="p-2 border border-black/15 text-black hover:bg-black hover:text-white transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           {validatedCart?.hasIssues && (
-            <div className="rounded-xl border border-[#8A4B18]/25 bg-[#FBF4E6] px-4 py-3 text-xs text-[#6B380D]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
               {validatedCart.issues[0]}
             </div>
           )}
 
           {entries.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-4">
-              <div className="w-14 h-14 rounded-full border border-[#451E2D]/15 flex items-center justify-center text-[#451E2D]/50">
-                <ShoppingBag className="w-6 h-6" />
+            <div className="h-full flex flex-col items-center justify-center text-center py-14 space-y-5">
+              <div className="w-14 h-14 border border-black/20 flex items-center justify-center text-black/60">
+                <ShoppingBag className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <p
-                  className="text-xl text-[#451E2D]"
-                  style={{ fontFamily: "var(--font-cormorant), serif" }}
-                >
-                  Your fragrance bag is empty
+              <div className="space-y-1.5">
+                <p className="sf-serif text-2xl text-black">
+                  Your selection is empty
                 </p>
-                <p className="text-xs text-[#451E2D]/65 max-w-xs">
-                  Explore our curated scents and select a bottle to begin your order request.
+                <p className="text-xs text-neutral-500 max-w-xs">
+                  Browse the Avencia archive and select a bottle to assemble your order request.
                 </p>
               </div>
               <Link
                 href="/shop"
                 onClick={closeDrawer}
-                className="px-6 py-2.5 rounded-full bg-[#451E2D] text-[#F3EBDD] text-xs uppercase tracking-[0.18em] hover:bg-[#341521] transition-colors"
+                className="px-7 py-3 bg-black text-white sf-mono text-[11px] uppercase tracking-[0.2em] hover:bg-neutral-800 transition-colors"
               >
-                Explore Shop
+                Explore Catalogue
               </Link>
             </div>
           ) : (
-            entries.map((entry) => {
-              const serverLine = validatedCart?.items.find(
-                (i) => i.productId === entry.productId
-              );
-              const unitPrice =
-                serverLine && serverLine.unitPrice > 0
-                  ? serverLine.unitPrice
-                  : entry.snapshot.sellingPrice;
-              const maxAvailable =
-                serverLine?.availableQuantity ?? entry.snapshot.availableQuantity;
+            <div className="divide-y divide-black/12">
+              {entries.map((entry) => {
+                const serverLine = validatedCart?.items.find(
+                  (i) => i.productId === entry.productId
+                );
+                const unitPrice =
+                  serverLine && serverLine.unitPrice > 0
+                    ? serverLine.unitPrice
+                    : entry.snapshot.sellingPrice;
+                const maxAvailable =
+                  serverLine?.availableQuantity ?? entry.snapshot.availableQuantity;
 
-              return (
-                <div
-                  key={entry.productId}
-                  className="flex gap-4 pb-4 border-b border-[#451E2D]/10"
-                >
-                  <Link
-                    href={`/shop/${entry.snapshot.slug}`}
-                    onClick={closeDrawer}
-                    className="w-20 shrink-0"
-                  >
-                    <ProductImage
-                      src={entry.snapshot.imageUrl}
-                      alt={entry.snapshot.name}
-                      sizeLabel={entry.snapshot.size}
-                      variant="thumb"
-                      className="rounded-lg"
-                    />
-                  </Link>
+                return (
+                  <div key={entry.productId} className="py-4 first:pt-0 flex gap-4">
+                    <Link
+                      href={`/shop/${entry.snapshot.slug}`}
+                      onClick={closeDrawer}
+                      className="w-20 shrink-0"
+                    >
+                      <ProductImage
+                        src={entry.snapshot.imageUrl}
+                        alt={entry.snapshot.name}
+                        sizeLabel={entry.snapshot.size}
+                        variant="thumb"
+                      />
+                    </Link>
 
-                  <div className="flex-1 min-w-0 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <Link
-                          href={`/shop/${entry.snapshot.slug}`}
-                          onClick={closeDrawer}
-                          className="text-sm font-medium text-[#451E2D] hover:underline leading-snug"
-                        >
-                          {entry.snapshot.name}
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => removeItem(entry.productId)}
-                          aria-label={`Remove ${entry.snapshot.name}`}
-                          className="text-[#451E2D]/45 hover:text-[#8A1C1C] transition-colors p-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-[#451E2D]/60 mt-0.5">
-                        {[entry.snapshot.size, entry.snapshot.concentration]
-                          .filter(Boolean)
-                          .join(" · ") || "Eau de Parfum"}
-                      </p>
-                      {serverLine?.issue && (
-                        <p className="text-[11px] text-[#8A4B18] mt-1">{serverLine.issue}</p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between mt-3">
-                      <div className="inline-flex items-center rounded-full border border-[#451E2D]/20 bg-[#FAF6EE]">
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(entry.productId, entry.quantity - 1)}
-                          aria-label="Decrease quantity"
-                          className="p-1.5 text-[#451E2D] hover:bg-[#451E2D]/8 rounded-l-full"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="px-2.5 text-xs font-medium text-[#451E2D]">
-                          {entry.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateQuantity(
-                              entry.productId,
-                              maxAvailable > 0
-                                ? Math.min(maxAvailable, entry.quantity + 1)
-                                : entry.quantity + 1
-                            )
-                          }
-                          aria-label="Increase quantity"
-                          className="p-1.5 text-[#451E2D] hover:bg-[#451E2D]/8 rounded-r-full"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
+                    <div className="flex-1 min-w-0 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <Link
+                            href={`/shop/${entry.snapshot.slug}`}
+                            onClick={closeDrawer}
+                            className="sf-serif text-lg text-black hover:underline leading-tight"
+                          >
+                            {entry.snapshot.name}
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(entry.productId)}
+                            aria-label={`Remove ${entry.snapshot.name}`}
+                            className="text-neutral-400 hover:text-black transition-colors p-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500 mt-1">
+                          {[entry.snapshot.size, entry.snapshot.concentration]
+                            .filter(Boolean)
+                            .join(" · ") || "Eau de Parfum"}
+                        </p>
+                        {serverLine?.issue && (
+                          <p className="text-[11px] text-black bg-[#F4F4F4] border-l-2 border-black px-2 py-1 mt-1.5">
+                            {serverLine.issue}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="text-xs font-semibold text-[#451E2D]">
-                        {formatCurrency(unitPrice * entry.quantity)}
+                      <div className="flex items-center justify-between mt-3">
+                        <div className="inline-flex items-center border border-black/25 bg-white">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(entry.productId, entry.quantity - 1)}
+                            aria-label="Decrease quantity"
+                            className="p-2 text-black hover:bg-[#F4F4F4] transition-colors"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="px-3 sf-mono text-xs font-medium text-black">
+                            {entry.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(
+                                entry.productId,
+                                maxAvailable > 0
+                                  ? Math.min(maxAvailable, entry.quantity + 1)
+                                  : entry.quantity + 1
+                              )
+                            }
+                            aria-label="Increase quantity"
+                            className="p-2 text-black hover:bg-[#F4F4F4] transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        <div className="sf-mono text-xs font-medium text-black">
+                          {formatCurrency(unitPrice * entry.quantity)}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
 
+        {/* Obsidian Summary Footer */}
         {entries.length > 0 && (
-          <div className="px-6 py-5 border-t border-[#451E2D]/15 bg-[#EFE4D2]/70 space-y-4">
-            <div className="flex items-center justify-between text-sm">
-              <span className="uppercase tracking-[0.18em] text-[11px] text-[#451E2D]/70">
+          <div className="px-6 py-5 bg-[#0A0A0A] text-white border-t border-white/15 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
                 Estimated Subtotal
               </span>
-              <span className="text-base font-semibold text-[#451E2D]">
+              <span className="sf-mono text-lg font-medium text-white">
                 {formatCurrency(estimatedSubtotal)}
               </span>
             </div>
-            <p className="text-[11px] text-[#451E2D]/65 leading-relaxed">
-              No immediate online charge. Avencia reviews availability and confirms delivery
-              with you before payment.
+            <p className="text-[11px] text-neutral-400 leading-relaxed">
+              No immediate online charge. Avencia verifies stock and confirms delivery
+              with you personally before payment.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <Link
                 href="/cart"
                 onClick={closeDrawer}
-                className="py-3 px-4 rounded-full border border-[#451E2D]/30 text-center text-xs uppercase tracking-[0.15em] text-[#451E2D] hover:bg-[#451E2D]/8 transition-colors"
+                className="py-3 px-4 border border-white/30 text-center sf-mono text-[10px] uppercase tracking-[0.18em] text-white hover:bg-white/10 transition-colors"
               >
                 View Bag
               </Link>
               <Link
                 href="/checkout"
                 onClick={closeDrawer}
-                className="py-3 px-4 rounded-full bg-[#451E2D] text-[#F3EBDD] text-center text-xs uppercase tracking-[0.15em] hover:bg-[#341521] transition-colors inline-flex items-center justify-center gap-1.5"
+                className="py-3 px-4 bg-white text-black text-center sf-mono text-[10px] uppercase tracking-[0.18em] font-medium hover:bg-neutral-200 transition-colors inline-flex items-center justify-center gap-1.5"
               >
                 <span>Checkout</span>
                 <ArrowRight className="w-3.5 h-3.5" />

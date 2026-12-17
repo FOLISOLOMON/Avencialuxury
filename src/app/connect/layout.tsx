@@ -1,22 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond, Montserrat } from "next/font/google";
+import { Cormorant_Garamond } from "next/font/google";
 import React from "react";
 
 const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
+  weight: ["300", "400", "500", "600"],
   style: ["normal", "italic"],
   variable: "--font-cormorant",
   display: "swap",
 });
 
-const montserrat = Montserrat({
-  subsets: ["latin"],
-  variable: "--font-montserrat",
-  display: "swap",
-});
-
 export const viewport: Viewport = {
-  themeColor: "#451E2D",
+  themeColor: "#000000",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -57,8 +52,11 @@ export default function ConnectLayout({
 }>) {
   return (
     <div
-      className={`${cormorant.variable} ${montserrat.variable} min-h-[100dvh] bg-[#451E2D] text-[#F3EBDD] antialiased selection:bg-[#F3EBDD]/20 selection:text-[#F3EBDD]`}
-      style={{ fontFamily: "var(--font-montserrat), sans-serif" }}
+      className={`${cormorant.variable} min-h-[100dvh] bg-black text-white antialiased selection:bg-white selection:text-black`}
+      style={{
+        fontFamily:
+          "var(--font-geist-sans), -apple-system, BlinkMacSystemFont, sans-serif",
+      }}
     >
       {children}
     </div>

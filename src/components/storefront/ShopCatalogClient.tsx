@@ -1,13 +1,20 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { LayoutGrid, Columns2, Search, SlidersHorizontal, X } from "lucide-react";
+
+if (typeof window !== "undefined") {
+  gsap.registerPlugin(ScrollTrigger);
+}
 import type {
   PublicStorefrontProduct,
   StorefrontCatalogFacets,
 } from "@/lib/storefront/types";
 import { filterAndSortStorefrontProducts } from "@/lib/storefront/catalog-core";
 import { ProductCard } from "./ProductCard";
+import { StaggerGrid } from "./motion/StaggerGrid";
 
 interface ShopCatalogClientProps {
   initialProducts: PublicStorefrontProduct[];
@@ -33,6 +40,9 @@ export function ShopCatalogClient({
     "featured" | "newest" | "price-asc" | "price-desc" | "best-selling"
   >("featured");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [density, setDensity] = useState<3 | 2>(3);
+
+  const drawerRef = useRef<HTMLDivElement | null>(null);
 
   const filtered = useMemo(() => {
     const parsedMax = maxPrice.trim() ? Number(maxPrice) : null;
@@ -46,9 +56,14 @@ export function ShopCatalogClient({
     });
   }, [initialProducts, search, category, fragranceFamily, concentration, maxPrice, sort]);
 
-  const hasActiveFilters = Boolean(
-    search || category || fragranceFamily || concentration || maxPrice
-  );
+  const activeFilterCount = [
+    search,
+    category,
+    fragranceFamily,
+    concentration,
+    maxPrice,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0;
 
   const clearAll = () => {
     setSearch("");
@@ -58,175 +73,327 @@ export function ShopCatalogClient({
     setMaxPrice("");
   };
 
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer || !filtersOpen) return;
+
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        drawer,
+        { y: -8, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.3, ease: "power2.out" }
+      );
+    }, drawerRef);
+
+    return () => ctx.revert();
+  }, [filtersOpen]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      ScrollTrigger.refresh();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [filtered.length, density, filtersOpen, sort]);
+
   return (
-    <div className="space-y-8">
-      {/* Search + Sort + Filter Bar */}
-      <div className="rounded-2xl border border-[#451E2D]/12 bg-[#FAF6EE] p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#451E2D]/50 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by perfume, brand, note, or occasion..."
-              aria-label="Search perfumes"
-              className="w-full h-11 pl-10 pr-4 rounded-full border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] placeholder:text-[#451E2D]/45 focus:outline-none focus:border-[#451E2D]"
-            />
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setFiltersOpen((v) => !v)}
-              className="h-11 px-4 rounded-full border border-[#451E2D]/25 bg-[#F3EBDD] text-xs uppercase tracking-[0.15em] text-[#451E2D] inline-flex items-center gap-2 hover:bg-[#451E2D]/8 transition-colors"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Filters</span>
-            </button>
-
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as any)}
-              aria-label="Sort fragrances"
-              className="h-11 px-4 rounded-full border border-[#451E2D]/25 bg-[#F3EBDD] text-xs uppercase tracking-[0.12em] text-[#451E2D] focus:outline-none focus:border-[#451E2D]"
-            >
-              <option value="featured">Curated</option>
-              <option value="newest">New Arrivals</option>
-              <option value="best-selling">Most Popular</option>
-              <option value="price-asc">Price: Low to High</option>
-              <option value="price-desc">Price: High to Low</option>
-            </select>
-          </div>
-        </div>
-
-        {(filtersOpen || hasActiveFilters) && (
-          <div className="pt-3 border-t border-[#451E2D]/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {facets.categories.length > 0 && (
-              <div>
-                <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1">
-                  Category
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-                >
-                  <option value="">All Categories</option>
-                  {facets.categories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {facets.fragranceFamilies.length > 0 && (
-              <div>
-                <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1">
-                  Fragrance Family
-                </label>
-                <select
-                  value={fragranceFamily}
-                  onChange={(e) => setFragranceFamily(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-                >
-                  <option value="">All Families</option>
-                  {facets.fragranceFamilies.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {facets.concentrations.length > 0 && (
-              <div>
-                <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1">
-                  Concentration
-                </label>
-                <select
-                  value={concentration}
-                  onChange={(e) => setConcentration(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
-                >
-                  <option value="">Any Concentration</option>
-                  {facets.concentrations.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/60 mb-1">
-                Max Budget (GH₵)
-              </label>
+    <div>
+      {/* Sticky Monochrome Command Bar */}
+      <div className="sticky top-16 sm:top-20 z-30 bg-white/95 backdrop-blur-md border-b border-black/15">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-3.5 space-y-3">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+            {/* Search Field */}
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="number"
-                min={0}
-                step="10"
-                value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
-                placeholder={facets.maxPrice > 0 ? `Up to ${facets.maxPrice}` : "Any price"}
-                className="w-full h-10 px-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-xs text-[#2A111B]"
+                id="shop-search-input"
+                name="search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by perfume, house, note, or occasion..."
+                aria-label="Search perfumes"
+                className="w-full h-10 pl-10 pr-4 border border-black/20 bg-white text-xs text-black placeholder:text-neutral-400 focus:outline-none focus:border-black transition-colors"
               />
             </div>
-          </div>
-        )}
 
-        <div className="flex items-center justify-between text-xs text-[#451E2D]/70">
-          <span>
-            Showing <strong className="text-[#451E2D]">{filtered.length}</strong> available{" "}
-            {filtered.length === 1 ? "fragrance" : "fragrances"}
-          </span>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="inline-flex items-center gap-1 text-[11px] uppercase tracking-[0.14em] text-[#451E2D] hover:underline"
+            {/* Right Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                className={`h-10 px-4 border sf-mono text-[10px] uppercase tracking-[0.18em] inline-flex items-center gap-2 transition-colors ${
+                  filtersOpen || hasActiveFilters
+                    ? "bg-black text-white border-black"
+                    : "bg-white text-black border-black/25 hover:border-black"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>
+                  Filters{activeFilterCount > 0 ? ` [${activeFilterCount}]` : ""}
+                </span>
+              </button>
+
+              <select
+                id="shop-sort-select"
+                name="sort"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as any)}
+                aria-label="Sort fragrances"
+                className="h-10 px-3.5 border border-black/25 bg-white sf-mono text-[10px] uppercase tracking-[0.16em] text-black focus:outline-none focus:border-black"
+              >
+                <option value="featured">Sort: Curated</option>
+                <option value="newest">Sort: New Arrivals</option>
+                <option value="best-selling">Sort: Most Popular</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+              </select>
+
+              {/* Desktop Grid Density Toggle */}
+              <div
+                className="hidden lg:inline-flex border border-black/25"
+                role="group"
+                aria-label="Grid density"
+              >
+                <button
+                  type="button"
+                  onClick={() => setDensity(3)}
+                  aria-label="3 column grid"
+                  className={`h-10 w-10 inline-flex items-center justify-center transition-colors ${
+                    density === 3
+                      ? "bg-black text-white"
+                      : "bg-white text-black hover:bg-[#F4F4F4]"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDensity(2)}
+                  aria-label="2 column editorial grid"
+                  className={`h-10 w-10 border-l border-black/25 inline-flex items-center justify-center transition-colors ${
+                    density === 2
+                      ? "bg-black text-white"
+                      : "bg-white text-black hover:bg-[#F4F4F4]"
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Family Chip Strip */}
+          {facets.fragranceFamilies.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setFragranceFamily("")}
+                className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                  !fragranceFamily
+                    ? "bg-black text-white border-black"
+                    : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                }`}
+              >
+                All Families
+              </button>
+              {facets.fragranceFamilies.map((family) => {
+                const active =
+                  fragranceFamily.toLowerCase() === family.toLowerCase();
+                return (
+                  <button
+                    key={family}
+                    type="button"
+                    onClick={() => setFragranceFamily(active ? "" : family)}
+                    className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                      active
+                        ? "bg-black text-white border-black"
+                        : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                    }`}
+                  >
+                    {family}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Collapsible Filter Drawer */}
+          {(filtersOpen || hasActiveFilters) && (
+            <div
+              ref={drawerRef}
+              className="pt-3 border-t border-black/10 space-y-3"
             >
-              <X className="w-3 h-3" />
-              <span>Clear Filters</span>
-            </button>
+              {filtersOpen && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pb-1">
+                  {facets.categories.length > 0 && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-category"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        Category
+                      </label>
+                      <select
+                        id="shop-filter-category"
+                        name="category"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">All Categories</option>
+                        {facets.categories.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {facets.fragranceFamilies.length > 0 && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-family"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        Fragrance Family
+                      </label>
+                      <select
+                        id="shop-filter-family"
+                        name="fragranceFamily"
+                        value={fragranceFamily}
+                        onChange={(e) => setFragranceFamily(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">All Families</option>
+                        {facets.fragranceFamilies.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {facets.concentrations.length > 0 && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-concentration"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        Concentration
+                      </label>
+                      <select
+                        id="shop-filter-concentration"
+                        name="concentration"
+                        value={concentration}
+                        onChange={(e) => setConcentration(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">Any Concentration</option>
+                        {facets.concentrations.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="shop-filter-max-price"
+                      className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                    >
+                      Max Budget (GH₵)
+                    </label>
+                    <input
+                      id="shop-filter-max-price"
+                      name="maxPrice"
+                      type="number"
+                      min={0}
+                      step="10"
+                      value={maxPrice}
+                      onChange={(e) => setMaxPrice(e.target.value)}
+                      placeholder={
+                        facets.maxPrice > 0 ? `Up to ${facets.maxPrice}` : "Any price"
+                      }
+                      className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
+                <span>
+                  Showing <strong className="text-black">{filtered.length}</strong>{" "}
+                  available {filtered.length === 1 ? "fragrance" : "fragrances"}
+                </span>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAll}
+                    className="inline-flex items-center gap-1 text-black hover:underline"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Clear All Filters</span>
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Product Grid */}
-      {filtered.length === 0 ? (
-        <div className="rounded-3xl border border-[#451E2D]/12 bg-[#FAF6EE] px-6 py-16 text-center space-y-4">
-          <h3
-            className="text-3xl text-[#451E2D]"
-            style={{ fontFamily: "var(--font-cormorant), serif" }}
+      {/* Catalogue Grid */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 sm:py-16">
+        {!hasActiveFilters && !filtersOpen && (
+          <div className="mb-8 sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+            Showing {filtered.length} curated bottles
+          </div>
+        )}
+
+        {filtered.length === 0 ? (
+          <div className="border border-black/20 bg-[#F4F4F4] px-6 py-20 text-center space-y-5">
+            <h3 className="sf-serif text-3xl sm:text-4xl text-black">
+              No matching fragrances found
+            </h3>
+            <p className="text-sm text-neutral-600 max-w-md mx-auto">
+              Adjust your search keywords or reset active filters to display all
+              currently available bottles.
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAll}
+                className="px-7 py-3 bg-black text-white sf-mono text-[11px] uppercase tracking-[0.2em] hover:bg-neutral-800 transition-colors"
+              >
+                Reset Catalogue
+              </button>
+            )}
+          </div>
+        ) : (
+          <StaggerGrid
+            key={`${density}-${filtered.length}-${sort}`}
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-12 ${
+              density === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3"
+            }`}
           >
-            No matching fragrances found
-          </h3>
-          <p className="text-sm text-[#451E2D]/70 max-w-md mx-auto">
-            Try adjusting your search terms or clearing active filters to view all currently
-            available bottles.
-          </p>
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="px-6 py-2.5 rounded-full bg-[#451E2D] text-[#F3EBDD] text-xs uppercase tracking-[0.18em] hover:bg-[#341521]"
-            >
-              Reset Catalogue
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filtered.map((product) => (
-            <ProductCard key={product.id} product={product} />
-          ))}
-        </div>
-      )}
+            {filtered.map((product, idx) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                indexLabel={`NO. ${String(idx + 1).padStart(2, "0")}`}
+              />
+            ))}
+          </StaggerGrid>
+        )}
+      </div>
     </div>
   );
 }

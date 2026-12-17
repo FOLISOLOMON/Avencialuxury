@@ -1,26 +1,170 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, MessageCircle, Minus, Plus, ShoppingBag, CheckCircle2 } from "lucide-react";
+import gsap from "gsap";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  MessageCircle,
+  Minus,
+  Plus,
+  ShieldCheck,
+  ShoppingBag,
+} from "lucide-react";
 import type { PublicStorefrontProduct } from "@/lib/storefront/types";
 import { formatCurrency } from "@/lib/utils";
 import { buildProductWhatsAppUrl } from "@/lib/storefront/whatsapp";
 import { ProductImage } from "./ProductImage";
+import { ProductCard } from "./ProductCard";
 import { useStorefrontCart } from "./StorefrontCartProvider";
+import { StaggerGrid } from "./motion/StaggerGrid";
+import { SplitHeading } from "./motion/SplitHeading";
+import { DrawHairline } from "./motion/DrawHairline";
 
-export function ProductDetailClient({ product }: { product: PublicStorefrontProduct }) {
+export function ProductDetailClient({
+  product,
+  relatedProducts = [],
+}: {
+  product: PublicStorefrontProduct;
+  relatedProducts?: PublicStorefrontProduct[];
+}) {
   const { addItem } = useStorefrontCart();
   const [quantity, setQuantity] = useState(1);
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [showMobileBar, setShowMobileBar] = useState(false);
+
+  const imageFrameRef = useRef<HTMLDivElement | null>(null);
+  const imageTiltRef = useRef<HTMLDivElement | null>(null);
+  const dossierRef = useRef<HTMLDivElement | null>(null);
+  const notesWrapRef = useRef<HTMLDivElement | null>(null);
+  const primaryAddRef = useRef<HTMLButtonElement | null>(null);
 
   const isOut = product.availableQuantity <= 0;
   const maxQty = Math.max(1, product.availableQuantity);
+
+  useEffect(() => {
+    const prefersReduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReduced) return;
+
+    const ctx = gsap.context(() => {
+      if (imageFrameRef.current) {
+        gsap.fromTo(
+          imageFrameRef.current,
+          { clipPath: "inset(100% 0% 0% 0%)", opacity: 0.4 },
+          {
+            clipPath: "inset(0% 0% 0% 0%)",
+            opacity: 1,
+            duration: 1.0,
+            ease: "power4.out",
+            clearProps: "clipPath",
+          }
+        );
+      }
+      if (dossierRef.current) {
+        gsap.fromTo(
+          dossierRef.current.children,
+          { y: 18, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.75,
+            stagger: 0.06,
+            ease: "power3.out",
+            clearProps: "transform",
+          }
+        );
+      }
+      if (notesWrapRef.current) {
+        gsap.fromTo(
+          notesWrapRef.current.children,
+          { y: 12, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.55,
+            stagger: 0.04,
+            delay: 0.25,
+            ease: "power3.out",
+            clearProps: "transform",
+          }
+        );
+      }
+    });
+
+    return () => ctx.revert();
+  }, [product.id]);
+
+  // Subtle pointer-follow micro-zoom / tilt on gallery plate (desktop)
+  useEffect(() => {
+    const frame = imageFrameRef.current;
+    const tilt = imageTiltRef.current;
+    if (!frame || !tilt) return;
+
+    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+    const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!isDesktop || isReduced) return;
+
+    const rotXTo = gsap.quickTo(tilt, "rotationX", { duration: 0.55, ease: "power3.out" });
+    const rotYTo = gsap.quickTo(tilt, "rotationY", { duration: 0.55, ease: "power3.out" });
+    const scaleTo = gsap.quickTo(tilt, "scale", { duration: 0.55, ease: "power3.out" });
+    gsap.set(tilt, { transformPerspective: 1000 });
+
+    const onMove = (e: MouseEvent) => {
+      const rect = frame.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      rotYTo(nx * 6);
+      rotXTo(-ny * 5);
+      scaleTo(1.03);
+    };
+
+    const onLeave = () => {
+      rotXTo(0);
+      rotYTo(0);
+      scaleTo(1);
+    };
+
+    frame.addEventListener("mousemove", onMove, { passive: true });
+    frame.addEventListener("mouseleave", onLeave);
+    return () => {
+      frame.removeEventListener("mousemove", onMove);
+      frame.removeEventListener("mouseleave", onLeave);
+    };
+  }, []);
+
+  // Show sticky mobile bar when primary Add-to-Bag button scrolls out of view
+  useEffect(() => {
+    const target = primaryAddRef.current;
+    if (!target || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setShowMobileBar(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
 
   const handleAdd = () => {
     if (isOut) return;
     addItem(product, quantity);
     setAddedFeedback(true);
+    if (primaryAddRef.current) {
+      gsap.fromTo(
+        primaryAddRef.current,
+        { scale: 0.96 },
+        { scale: 1, duration: 0.45, ease: "elastic.out(1, 0.5)", clearProps: "transform" }
+      );
+    }
     setTimeout(() => setAddedFeedback(false), 2000);
   };
 
@@ -34,187 +178,184 @@ export function ProductDetailClient({ product }: { product: PublicStorefrontProd
   });
 
   return (
-    <div className="space-y-8">
-      <Link
-        href="/shop"
-        className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-[#451E2D]/70 hover:text-[#451E2D] transition-colors"
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 sm:py-12 space-y-16 pb-24 lg:pb-16">
+      {/* Architectural Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex flex-wrap items-center gap-2.5 sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 border-b border-black/12 pb-4"
       >
-        <ArrowLeft className="w-3.5 h-3.5" />
-        <span>Back to Fragrances</span>
-      </Link>
+        <Link
+          href="/shop"
+          className="inline-flex items-center gap-1.5 text-black hover:opacity-65 transition-opacity"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Catalogue</span>
+        </Link>
+        <span>/</span>
+        {product.fragranceFamily && (
+          <>
+            <Link
+              href={`/shop?family=${encodeURIComponent(product.fragranceFamily)}`}
+              className="hover:text-black transition-colors"
+            >
+              {product.fragranceFamily}
+            </Link>
+            <span>/</span>
+          </>
+        )}
+        <span className="text-black truncate">{product.name}</span>
+      </nav>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-        {/* Image Frame */}
-        <div className="lg:col-span-6">
-          <ProductImage
-            src={product.imageUrl}
-            alt={product.name}
-            sizeLabel={product.size}
-            className="rounded-3xl"
-            aspectClassName="aspect-[4/4.5]"
-            variant="detail"
-            priority
-          />
+      {/* Main 12-Column Gallery & Scent Dossier */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+        {/* Left: Sticky Gallery Monolith */}
+        <div className="lg:col-span-7 lg:sticky lg:top-28 space-y-3">
+          <div
+            ref={imageFrameRef}
+            data-cursor="INSPECT"
+            className="relative overflow-hidden sf-card-sheen"
+          >
+            <div ref={imageTiltRef} className="will-change-transform">
+              <ProductImage
+                src={product.imageUrl}
+                alt={product.name}
+                sizeLabel={product.size}
+                aspectClassName="aspect-[4/4.5]"
+                variant="detail"
+                priority
+              />
+            </div>
+
+            <div className="pointer-events-none absolute top-4 left-4 bg-black text-white px-3 py-1 sf-mono text-[10px] uppercase tracking-[0.2em]">
+              {[product.size, product.concentration].filter(Boolean).join(" · ") ||
+                "Original Flacon"}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border border-black/12 bg-[#F4F4F4] px-4 py-3 sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-600">
+            <span className="inline-flex items-center gap-2 text-black">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Authenticity Verified</span>
+            </span>
+            <span>Personal Boutique Confirmation</span>
+          </div>
         </div>
 
-        {/* Details & Concierge Actions */}
-        <div className="lg:col-span-6 space-y-6">
-          <div className="space-y-2 border-b border-[#451E2D]/12 pb-6">
+        {/* Right: Scent Dossier & Acquisition Console */}
+        <div ref={dossierRef} className="lg:col-span-5 space-y-7">
+          <div className="space-y-4">
             {(product.brand || product.category) && (
-              <p className="text-[11px] uppercase tracking-[0.24em] text-[#451E2D]/60">
+              <p className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
                 {[product.brand, product.category].filter(Boolean).join(" · ")}
               </p>
             )}
 
-            <h1
-              className="text-4xl sm:text-5xl font-medium text-[#451E2D] leading-[1.08]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
-              {product.name}
-            </h1>
+            <SplitHeading
+              text={product.name}
+              as="h1"
+              immediate
+              className="sf-serif text-4xl sm:text-5xl lg:text-[3.4rem] font-normal text-black leading-[1.02]"
+            />
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <span className="text-2xl font-semibold text-[#451E2D]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <span className="sf-mono text-2xl font-medium text-black">
                 {formatCurrency(product.sellingPrice, product.currency)}
               </span>
 
-              <span
-                className={`px-3 py-1 rounded-full text-[10px] uppercase tracking-[0.16em] font-medium ${
-                  product.availabilityStatus === "IN_STOCK"
-                    ? "bg-[#451E2D]/10 text-[#451E2D]"
-                    : product.availabilityStatus === "LOW_STOCK"
-                    ? "bg-[#8A4B18]/15 text-[#6B380D]"
-                    : "bg-[#8A1C1C]/12 text-[#8A1C1C]"
-                }`}
-              >
-                {product.availabilityStatus === "IN_STOCK"
-                  ? `In Stock (${product.availableQuantity} available)`
-                  : product.availabilityStatus === "LOW_STOCK"
-                  ? `Limited Stock (${product.availableQuantity} remaining)`
-                  : "Currently Out of Stock"}
-              </span>
+              {product.availabilityStatus !== "IN_STOCK" && (
+                <span
+                  className={`inline-flex items-center px-3 py-1 border sf-mono text-[10px] uppercase tracking-[0.18em] ${
+                    product.availabilityStatus === "LOW_STOCK"
+                      ? "border-black bg-[#F4F4F4] text-black"
+                      : "border-black/25 bg-white text-neutral-500"
+                  }`}
+                >
+                  {product.availabilityStatus === "LOW_STOCK"
+                    ? `Limited · ${product.availableQuantity} Left`
+                    : "Currently Out of Stock"}
+                </span>
+              )}
             </div>
+
+            <DrawHairline />
           </div>
 
-          {/* Genuine Recorded Metadata Specifications */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {product.size && (
-              <div className="rounded-2xl border border-[#451E2D]/12 bg-[#FAF6EE] p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/55">
-                  Bottle Size
+          {/* Hairline Spec Matrix */}
+          {(product.size || product.concentration || product.fragranceFamily) && (
+            <div className="grid grid-cols-3 border border-black/15 divide-x divide-black/15 bg-white">
+              <div className="p-3.5">
+                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                  Volume
                 </div>
-                <div className="text-sm font-medium text-[#451E2D] mt-1">{product.size}</div>
-              </div>
-            )}
-
-            {product.concentration && (
-              <div className="rounded-2xl border border-[#451E2D]/12 bg-[#FAF6EE] p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/55">
-                  Concentration
-                </div>
-                <div className="text-sm font-medium text-[#451E2D] mt-1">
-                  {product.concentration}
+                <div className="sf-mono text-xs font-medium text-black mt-1">
+                  {product.size || "—"}
                 </div>
               </div>
-            )}
-
-            {product.fragranceFamily && (
-              <div className="rounded-2xl border border-[#451E2D]/12 bg-[#FAF6EE] p-3.5">
-                <div className="text-[10px] uppercase tracking-[0.18em] text-[#451E2D]/55">
+              <div className="p-3.5">
+                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                  Strength
+                </div>
+                <div className="sf-mono text-xs font-medium text-black mt-1">
+                  {product.concentration || "—"}
+                </div>
+              </div>
+              <div className="p-3.5">
+                <div className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
                   Family
                 </div>
-                <div className="text-sm font-medium text-[#451E2D] mt-1">
-                  {product.fragranceFamily}
+                <div className="sf-mono text-xs font-medium text-black mt-1">
+                  {product.fragranceFamily || "—"}
                 </div>
               </div>
-            )}
-          </div>
-
-          {product.description && (
-            <div className="space-y-1.5">
-              <h2 className="text-[11px] uppercase tracking-[0.2em] text-[#451E2D]/60">
-                About This Fragrance
-              </h2>
-              <p className="text-sm leading-relaxed text-[#2A111B]/85">{product.description}</p>
             </div>
           )}
 
-          {product.fragranceNotes.length > 0 && (
-            <div className="space-y-2">
-              <h2 className="text-[11px] uppercase tracking-[0.2em] text-[#451E2D]/60">
-                Recorded Fragrance Notes
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {product.fragranceNotes.map((note) => (
-                  <span
-                    key={note}
-                    className="px-3 py-1 rounded-full border border-[#451E2D]/20 bg-[#FAF6EE] text-xs text-[#451E2D]"
-                  >
-                    {note}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {product.occasionTags.length > 0 && (
-            <div className="space-y-2">
-              <h2 className="text-[11px] uppercase tracking-[0.2em] text-[#451E2D]/60">
-                Occasions
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {product.occasionTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-3 py-1 rounded-full bg-[#451E2D]/8 text-xs text-[#451E2D]"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Quantity & Actions */}
-          <div className="pt-4 border-t border-[#451E2D]/12 space-y-4">
+          {/* Acquisition Console */}
+          <div className="space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
-              <div className="inline-flex items-center justify-between sm:justify-start rounded-full border border-[#451E2D]/25 bg-[#FAF6EE] px-2 h-12">
+              <div className="inline-flex items-center justify-between sm:justify-start border border-black/30 bg-white h-12">
                 <button
                   type="button"
                   disabled={isOut || quantity <= 1}
                   onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   aria-label="Decrease quantity"
-                  className="p-2 text-[#451E2D] disabled:opacity-35"
+                  className="h-full px-4 text-black hover:bg-[#F4F4F4] disabled:opacity-35 transition-colors"
                 >
-                  <Minus className="w-4 h-4" />
+                  <Minus className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-4 text-sm font-medium text-[#451E2D]">{quantity}</span>
+                <span className="px-5 sf-mono text-sm font-medium text-black">
+                  {quantity}
+                </span>
                 <button
                   type="button"
                   disabled={isOut || quantity >= maxQty}
                   onClick={() => setQuantity((q) => Math.min(maxQty, q + 1))}
                   aria-label="Increase quantity"
-                  className="p-2 text-[#451E2D] disabled:opacity-35"
+                  className="h-full px-4 text-black hover:bg-[#F4F4F4] disabled:opacity-35 transition-colors"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               <button
+                ref={primaryAddRef}
                 type="button"
                 disabled={isOut}
+                data-cursor="ADD"
                 onClick={handleAdd}
-                className="flex-1 h-12 px-6 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-40 disabled:cursor-not-allowed text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+                className="sf-btn-ink sf-btn-ink-neutral flex-1 h-12 px-6 bg-black text-white disabled:opacity-40 disabled:cursor-not-allowed sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center justify-center gap-2 transition-colors will-change-transform"
               >
                 {addedFeedback ? (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Added to Bag</span>
+                    <span>Added to Selection</span>
                   </>
                 ) : (
                   <>
                     <ShoppingBag className="w-4 h-4" />
-                    <span>{isOut ? "Currently Unavailable" : "Add to Bag"}</span>
+                    <span>
+                      {isOut ? "Currently Unavailable" : "Add to Bag"}
+                    </span>
                   </>
                 )}
               </button>
@@ -224,19 +365,132 @@ export function ProductDetailClient({ product }: { product: PublicStorefrontProd
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-12 px-6 rounded-full border border-[#451E2D]/30 bg-transparent hover:bg-[#451E2D]/8 text-[#451E2D] text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+              data-cursor="EXPLORE"
+              className="sf-btn-ink sf-btn-ink-dark w-full h-12 px-6 border border-black text-black sf-mono text-[11px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
               <span>Enquire About This Scent on WhatsApp</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
-
-            <p className="text-[11px] text-[#451E2D]/65 leading-relaxed">
-              Submit your bag as an order request without creating an account. Avencia verifies
-              stock, confirms delivery details, and shares payment instructions personally.
-            </p>
           </div>
+
+          <div className="bg-[#F4F4F4] border-l-2 border-black p-4 text-xs text-neutral-700 leading-relaxed">
+            Submit your selection as an order request without creating an account.
+            Avencia verifies physical stock, confirms delivery timing, and shares
+            payment instructions personally.
+          </div>
+
+          {/* Recorded Fragrance Notes */}
+          {product.fragranceNotes.length > 0 && (
+            <div className="space-y-3 border-t border-black/15 pt-6">
+              <h2 className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
+                Recorded Fragrance Notes
+              </h2>
+              <div ref={notesWrapRef} className="flex flex-wrap gap-2">
+                {product.fragranceNotes.map((note, idx) => (
+                  <span
+                    key={note}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 border border-black/20 bg-white sf-mono text-[11px] text-black"
+                  >
+                    <span className="text-[9px] text-neutral-400">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span>{note}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Editorial Description */}
+          {product.description && (
+            <div className="space-y-2 border-t border-black/15 pt-6">
+              <h2 className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
+                About This Fragrance
+              </h2>
+              <p className="text-sm leading-relaxed text-neutral-700">
+                {product.description}
+              </p>
+            </div>
+          )}
+
+          {/* Occasion Tags */}
+          {product.occasionTags.length > 0 && (
+            <div className="space-y-3 border-t border-black/15 pt-6">
+              <h2 className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
+                Occasions
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {product.occasionTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-3 py-1 bg-[#F4F4F4] border border-black/10 sf-mono text-[10px] uppercase tracking-[0.16em] text-black"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Related Fragrances Section */}
+      {relatedProducts.length > 0 && (
+        <section className="border-t border-black pt-14 space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                From the Same Archive
+              </span>
+              <SplitHeading
+                text="You May Also Appreciate"
+                as="h2"
+                className="sf-serif text-3xl sm:text-4xl text-black"
+              />
+            </div>
+            <Link
+              href="/shop"
+              data-cursor="EXPLORE"
+              className="sf-mono text-[11px] uppercase tracking-[0.2em] text-black border-b border-black pb-0.5 self-start sm:self-auto"
+            >
+              View Full Catalogue
+            </Link>
+          </div>
+
+          <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            {relatedProducts.map((rel, idx) => (
+              <ProductCard
+                key={rel.id}
+                product={rel}
+                indexLabel={`REL / 0${idx + 1}`}
+              />
+            ))}
+          </StaggerGrid>
+        </section>
+      )}
+
+      {/* Mobile Sticky Acquisition Bar */}
+      {showMobileBar && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-black text-white border-t border-white/20 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="sf-serif text-lg leading-tight truncate">
+              {product.name}
+            </div>
+            <div className="sf-mono text-[11px] text-neutral-300">
+              {formatCurrency(product.sellingPrice, product.currency)}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isOut}
+            onClick={handleAdd}
+            className="shrink-0 h-10 px-5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium disabled:opacity-40"
+          >
+            {isOut ? "Sold Out" : addedFeedback ? "Added ✓" : "Add to Bag"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

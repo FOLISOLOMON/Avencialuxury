@@ -10,8 +10,10 @@ export const AVENCIA_CONNECT_CONFIG = {
   category: "Luxury Fragrances",
   tagline: "A Scent Worth Remembering.",
   colors: {
-    deepBurgundy: "#451E2D",
-    warmIvory: "#F3EBDD",
+    obsidian: "#000000",
+    carbon: "#0A0A0A",
+    galleryWhite: "#FFFFFF",
+    alabasterPlinth: "#F4F4F4",
   },
   defaultWhatsAppMessage:
     "Hello Avencia! I discovered your brand and would love to explore your fragrances.",

@@ -16,7 +16,9 @@ function makeClientIdempotencyKey(): string {
   return `sf_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
-function getOrCreateCartIdempotencyKey(entries: Array<{ productId: string; quantity: number }>): string {
+function getOrCreateCartIdempotencyKey(
+  entries: Array<{ productId: string; quantity: number }>
+): string {
   const fingerprint = entries
     .map((e) => `${e.productId}:${e.quantity}`)
     .sort()
@@ -25,7 +27,11 @@ function getOrCreateCartIdempotencyKey(entries: Array<{ productId: string; quant
     const raw = sessionStorage.getItem(CHECKOUT_IDEMP_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.fingerprint === fingerprint && typeof parsed.key === "string") {
+      if (
+        parsed &&
+        parsed.fingerprint === fingerprint &&
+        typeof parsed.key === "string"
+      ) {
         return parsed.key;
       }
     }
@@ -42,7 +48,8 @@ function getOrCreateCartIdempotencyKey(entries: Array<{ productId: string; quant
 
 export function CheckoutClient() {
   const router = useRouter();
-  const { entries, validatedCart, clearCart, revalidateCart } = useStorefrontCart();
+  const { entries, validatedCart, clearCart, revalidateCart } =
+    useStorefrontCart();
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -60,7 +67,6 @@ export function CheckoutClient() {
     }
   }, [entries]);
 
-  // Optionally prefill from logged-in customer account (guest checkout never requires this)
   useEffect(() => {
     let active = true;
     fetch("/api/storefront/auth/me", { cache: "no-store" })
@@ -71,7 +77,9 @@ export function CheckoutClient() {
         setSignedInName(p.name);
         setCustomerName((prev) => prev || p.name || "");
         setCustomerPhone((prev) => prev || p.phone || "");
-        setDeliveryLocation((prev) => prev || p.defaultDeliveryLocation || "");
+        setDeliveryLocation(
+          (prev) => prev || p.defaultDeliveryLocation || ""
+        );
       })
       .catch(() => {});
     return () => {
@@ -120,7 +128,10 @@ export function CheckoutClient() {
 
       const order = json.data;
       try {
-        sessionStorage.setItem("avencia_last_order_confirmation", JSON.stringify(order));
+        sessionStorage.setItem(
+          "avencia_last_order_confirmation",
+          JSON.stringify(order)
+        );
         sessionStorage.removeItem(CHECKOUT_IDEMP_STORAGE_KEY);
       } catch {
         // ignore sessionStorage restrictions
@@ -138,19 +149,15 @@ export function CheckoutClient() {
 
   if (entries.length === 0) {
     return (
-      <div className="rounded-3xl border border-[#451E2D]/12 bg-[#FAF6EE] px-6 py-16 text-center space-y-4">
-        <h2
-          className="text-3xl text-[#451E2D]"
-          style={{ fontFamily: "var(--font-cormorant), serif" }}
-        >
-          Your bag is empty
-        </h2>
-        <p className="text-sm text-[#451E2D]/70">
-          Add at least one available fragrance before submitting an order request.
+      <div className="border border-black/20 bg-[#F4F4F4] px-6 py-16 text-center space-y-4">
+        <h2 className="sf-serif text-3xl text-black">Your bag is empty</h2>
+        <p className="text-sm text-neutral-600">
+          Add at least one available fragrance before submitting an order
+          request.
         </p>
         <Link
           href="/shop"
-          className="inline-block px-7 py-3 rounded-full bg-[#451E2D] text-[#F3EBDD] text-xs uppercase tracking-[0.18em]"
+          className="inline-block px-7 py-3 bg-black text-white sf-mono text-[11px] uppercase tracking-[0.2em]"
         >
           Browse Fragrances
         </Link>
@@ -175,41 +182,45 @@ export function CheckoutClient() {
   const displaySubtotal =
     validatedCart && validatedCart.items.length > 0
       ? validatedCart.subtotal
-      : entries.reduce((s, e) => s + e.snapshot.sellingPrice * e.quantity, 0);
+      : entries.reduce(
+          (s, e) => s + e.snapshot.sellingPrice * e.quantity,
+          0
+        );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <Link
         href="/cart"
-        className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-[#451E2D]/70 hover:text-[#451E2D]"
+        className="inline-flex items-center gap-2 sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 hover:text-black transition-colors"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
         <span>Return to Bag</span>
       </Link>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-7 rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-8 space-y-5"
+          className="lg:col-span-7 border border-black/15 bg-white p-6 sm:p-10 space-y-6"
         >
-          <div className="space-y-1 border-b border-[#451E2D]/10 pb-4">
-            <span className="text-[10px] uppercase tracking-[0.22em] text-[#451E2D]/60">
+          <div className="space-y-1.5 border-b border-black/12 pb-5">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
               Guest Order Request
             </span>
-            <h2
-              className="text-3xl text-[#451E2D]"
-              style={{ fontFamily: "var(--font-cormorant), serif" }}
-            >
+            <h2 className="sf-serif text-3xl sm:text-4xl text-black">
               Delivery &amp; Contact Details
             </h2>
             {signedInName ? (
-              <p className="text-xs text-[#451E2D]/70">
-                Signed in as <strong>{signedInName}</strong> — details prefilled for convenience.
+              <p className="text-xs text-neutral-600">
+                Signed in as <strong className="text-black">{signedInName}</strong> —
+                details prefilled for convenience.
               </p>
             ) : (
-              <p className="text-xs text-[#451E2D]/70">
+              <p className="text-xs text-neutral-600">
                 No account required.{" "}
-                <Link href="/account" className="underline text-[#451E2D]">
+                <Link
+                  href="/account"
+                  className="underline text-black underline-offset-4"
+                >
                   Sign in optionally
                 </Link>{" "}
                 to save orders to your profile.
@@ -218,20 +229,21 @@ export function CheckoutClient() {
           </div>
 
           {error && (
-            <div className="rounded-xl border border-[#8A1C1C]/30 bg-[#8A1C1C]/10 px-4 py-3 text-xs text-[#8A1C1C]">
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
               {error}
             </div>
           )}
 
           {validatedCart?.hasIssues && (
-            <div className="rounded-xl border border-[#8A4B18]/25 bg-[#FBF4E6] px-4 py-3 text-xs text-[#6B380D]">
-              {validatedCart.issues.join(" ")} Please adjust your bag before submitting.
+            <div className="border-l-2 border-black bg-[#F4F4F4] px-4 py-3 text-xs text-black">
+              {validatedCart.issues.join(" ")} Please adjust your bag before
+              submitting.
             </div>
           )}
 
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div>
-              <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
                 Full Name *
               </label>
               <input
@@ -240,12 +252,12 @@ export function CheckoutClient() {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="e.g. Ama Mensah"
-                className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] focus:outline-none focus:border-[#451E2D]"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
                 Phone / WhatsApp Number *
               </label>
               <input
@@ -254,15 +266,16 @@ export function CheckoutClient() {
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="e.g. 055 123 4567"
-                className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] focus:outline-none focus:border-[#451E2D]"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
               />
-              <p className="text-[11px] text-[#451E2D]/55 mt-1">
-                Ghana mobile number (02x / 05x or +233...) for confirmation &amp; order tracking.
+              <p className="sf-mono text-[10px] text-neutral-500 mt-1.5">
+                Ghana mobile number (02x / 05x or +233...) for confirmation &amp;
+                order tracking.
               </p>
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
                 Delivery Location / Landmark *
               </label>
               <input
@@ -271,12 +284,12 @@ export function CheckoutClient() {
                 value={deliveryLocation}
                 onChange={(e) => setDeliveryLocation(e.target.value)}
                 placeholder="e.g. East Legon, Accra — near A&C Mall"
-                className="w-full h-11 px-4 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] focus:outline-none focus:border-[#451E2D]"
+                className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-[0.16em] text-[#451E2D]/75 mb-1.5">
+              <label className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5">
                 Delivery Instructions (Optional)
               </label>
               <textarea
@@ -284,61 +297,73 @@ export function CheckoutClient() {
                 value={deliveryNotes}
                 onChange={(e) => setDeliveryNotes(e.target.value)}
                 placeholder="Preferred delivery time, gift note, or gate instructions..."
-                className="w-full px-4 py-3 rounded-xl border border-[#451E2D]/20 bg-[#F3EBDD] text-sm text-[#2A111B] focus:outline-none focus:border-[#451E2D]"
+                className="w-full px-4 py-3 border border-black/25 bg-white text-sm text-black focus:outline-none focus:border-black transition-colors"
               />
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#451E2D]/15 bg-[#EFE4D2]/70 p-4 flex items-start gap-3 text-xs text-[#451E2D]/85">
-            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#451E2D]" />
+          <div className="border-l-2 border-black bg-[#F4F4F4] p-4 flex items-start gap-3 text-xs text-neutral-700 leading-relaxed">
+            <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-black" />
             <div>
-              <strong>Order Request &amp; Confirmation:</strong> Submitting this form creates an
-              order request awaiting Avencia&apos;s review. You will not be charged here; we verify
-              availability and share final delivery &amp; payment instructions directly.
+              <strong className="text-black">
+                Order Request &amp; Confirmation:
+              </strong>{" "}
+              Submitting this form creates an order request awaiting Avencia&apos;s
+              review. You will not be charged here; we verify availability and
+              share final delivery &amp; payment instructions directly.
             </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting || Boolean(validatedCart?.hasIssues)}
-            className="w-full h-12 rounded-full bg-[#451E2D] text-[#F3EBDD] hover:bg-[#321420] disabled:opacity-50 disabled:cursor-not-allowed text-xs uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full h-12 bg-black text-white hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{submitting ? "Submitting Request..." : "Submit Order Request"}</span>
+            <span>
+              {submitting ? "Submitting Request..." : "Submit Order Request"}
+            </span>
           </button>
         </form>
 
-        {/* Server-Verified Summary */}
-        <aside className="lg:col-span-5 rounded-3xl border border-[#451E2D]/15 bg-[#FAF6EE] p-6 sm:p-7 space-y-5">
-          <h2
-            className="text-2xl text-[#451E2D]"
-            style={{ fontFamily: "var(--font-cormorant), serif" }}
-          >
-            Verified Selection
-          </h2>
+        {/* Server-Verified Sticky Obsidian Summary */}
+        <aside className="lg:col-span-5 lg:sticky lg:top-28 bg-[#0A0A0A] text-white border border-black p-6 sm:p-8 space-y-6">
+          <div className="space-y-1">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400 block">
+              Server-Verified Ledger
+            </span>
+            <h2 className="sf-serif text-3xl text-white">
+              Verified Selection
+            </h2>
+          </div>
 
-          <div className="divide-y divide-[#451E2D]/10">
+          <div className="divide-y divide-white/15 border-y border-white/15">
             {displayItems.map((item) => (
-              <div key={item.productId} className="py-3 flex items-start justify-between gap-3">
+              <div
+                key={item.productId}
+                className="py-3.5 flex items-start justify-between gap-3"
+              >
                 <div>
-                  <div className="text-sm font-medium text-[#451E2D]">{item.name}</div>
-                  <div className="text-xs text-[#451E2D]/65">
+                  <div className="text-sm font-medium text-white">
+                    {item.name}
+                  </div>
+                  <div className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400 mt-0.5">
                     Qty {item.acceptedQuantity}
                     {item.size ? ` · ${item.size}` : ""}
                   </div>
                 </div>
-                <div className="text-sm font-semibold text-[#451E2D]">
+                <div className="sf-mono text-sm font-medium text-white">
                   {formatCurrency(item.lineTotal)}
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="border-t border-[#451E2D]/12 pt-4 flex items-center justify-between">
-            <span className="text-xs uppercase tracking-[0.18em] text-[#451E2D]/70">
+          <div className="flex items-center justify-between pt-1">
+            <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
               Verified Subtotal
             </span>
-            <span className="text-xl font-semibold text-[#451E2D]">
+            <span className="sf-mono text-xl font-medium text-white">
               {formatCurrency(displaySubtotal)}
             </span>
           </div>
