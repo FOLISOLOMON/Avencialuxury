@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { X, Share2, Printer } from "lucide-react";
 import Image from "next/image";
 import { formatCurrency } from "@/lib/utils";
+import { getSaleReceiptWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 
@@ -13,47 +16,45 @@ interface ReceiptModalProps {
 }
 
 export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
+  const [includeStoreLink, setIncludeStoreLink] = useState(true);
+
   if (!isOpen || !sale) return null;
 
-  const saleRef = sale.id ? `#${sale.id.slice(-6).toUpperCase()}` : "#SALE";
-  const dateStr = sale.saleDate ? new Date(sale.saleDate).toLocaleString() : new Date().toLocaleString();
+  const saleRef = sale.id ? sale.id.slice(-6).toUpperCase() : "SALE";
+  const dateStr = sale.saleDate
+    ? new Date(sale.saleDate).toLocaleString()
+    : new Date().toLocaleString();
+  const amtPaid =
+    sale.amountPaid !== undefined && sale.amountPaid !== null
+      ? Number(sale.amountPaid)
+      : Number(sale.totalAmount);
+  const balDue =
+    sale.balanceDue !== undefined && sale.balanceDue !== null
+      ? Number(sale.balanceDue)
+      : sale.status === "PARTIAL"
+      ? Number(sale.totalAmount) - amtPaid
+      : 0;
 
-  const amtPaid = sale.amountPaid !== undefined && sale.amountPaid !== null ? Number(sale.amountPaid) : Number(sale.totalAmount);
-  const balDue = sale.balanceDue !== undefined && sale.balanceDue !== null ? Number(sale.balanceDue) : (sale.status === "PARTIAL" ? Number(sale.totalAmount) - amtPaid : 0);
-
-  // Build clean plain-text receipt for WhatsApp sharing
-  let whatsappText = `*AVENCIA PERFUMES RECEIPT*\n`;
-  whatsappText += `Receipt No: ${saleRef}\n`;
-  whatsappText += `Date: ${dateStr}\n`;
-  whatsappText += `Customer: ${sale.customer?.name || "Walk-in Customer"}\n`;
-  whatsappText += `----------------------------------------\n`;
-
-  if (sale.saleItems && sale.saleItems.length > 0) {
-    sale.saleItems.forEach((item: any) => {
-      const pName = item.product?.name || "Perfume Item";
-      whatsappText += `${pName}\n  ${item.quantity} x ${formatCurrency(Number(item.unitPrice))} = ${formatCurrency(Number(item.revenue))}\n`;
-    });
-  }
-
-  whatsappText += `----------------------------------------\n`;
-  whatsappText += `Subtotal: ${formatCurrency(Number(sale.subtotal))}\n`;
-  if (Number(sale.discount) > 0) {
-    whatsappText += `Discount: -${formatCurrency(Number(sale.discount))}\n`;
-  }
-  whatsappText += `Total Invoice Amount: ${formatCurrency(Number(sale.totalAmount))}\n`;
-  if (balDue > 0) {
-    whatsappText += `Amount Paid So Far: ${formatCurrency(amtPaid)}\n`;
-    whatsappText += `*BALANCE DUE: ${formatCurrency(balDue)}*\n`;
-    whatsappText += `Status: PARTIAL CREDIT\n`;
-  } else {
-    whatsappText += `*TOTAL PAID: ${formatCurrency(amtPaid)}*\n`;
-    whatsappText += `Status: COMPLETED\n`;
-  }
-  whatsappText += `Payment Method: ${sale.paymentMethod || "CASH"}\n\n`;
-  const phoneClean = sale.customer?.phone ? sale.customer.phone.replace(/[^0-9]/g, "") : "";
-  const whatsappUrl = phoneClean
-    ? `https://wa.me/${phoneClean}?text=${encodeURIComponent(whatsappText)}`
-    : `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
+  // Opens manual click-to-chat via https://wa.me/ with normalized phone and optional storefront link
+  const whatsappUrl = getSaleReceiptWhatsAppUrl({
+    receiptNo: saleRef,
+    customerName: sale.customer?.name || "Walk-in Customer",
+    customerPhone: sale.customer?.phone,
+    saleDate: sale.saleDate,
+    items: (sale.saleItems || []).map((item: any) => ({
+      name: item.product?.name || "Perfume Item",
+      quantity: Number(item.quantity || 1),
+      unitPrice: Number(item.unitPrice || 0),
+    })),
+    subtotal: Number(sale.subtotal || 0),
+    discount: Number(sale.discount || 0),
+    totalAmount: Number(sale.totalAmount || 0),
+    amountPaid: amtPaid,
+    balanceDue: balDue,
+    paymentMethod: sale.paymentMethod || "CASH",
+    includeStoreLink,
+    storeUrl: buildStorefrontHomeUrl(),
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#09090B]/70 backdrop-blur-xs animate-in fade-in duration-200 font-sans" role="dialog" aria-modal="true" aria-label="Customer Sales Receipt">
@@ -93,7 +94,7 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
                 className="h-full w-auto object-contain"
               />
             </div>
-            <p className="text-[11px] text-muted-foreground font-sans font-medium">Receipt {saleRef}</p>
+            <p className="text-[11px] text-muted-foreground font-sans font-medium">Receipt #{saleRef}</p>
             <p className="text-[10px] text-muted-foreground font-sans">{dateStr}</p>
           </div>
 
@@ -178,26 +179,37 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="p-3 bg-muted/20 border-t border-border flex items-center justify-between gap-3">
-          <Button
-            size="md"
-            variant="outline"
-            onClick={() => window.print()}
-            className="flex-1"
-          >
-            <Printer className="w-4 h-4 mr-1.5" />
-            Print Receipt
-          </Button>
-          <Button
-            size="md"
-            variant="primary"
-            className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white border-transparent"
-            onClick={() => window.open(whatsappUrl, "_blank", "noopener,noreferrer")}
-          >
-            <Share2 className="w-4 h-4 mr-1.5" />
-            WhatsApp
-          </Button>
+        {/* Action Buttons & Optional Storefront Link Toggle */}
+        <div className="p-3 bg-muted/20 border-t border-border space-y-2.5">
+          <label className="flex items-center justify-between gap-2 px-1 text-[11px] text-muted-foreground cursor-pointer select-none">
+            <span>Include online store link in WhatsApp receipt</span>
+            <input
+              type="checkbox"
+              checked={includeStoreLink}
+              onChange={(e) => setIncludeStoreLink(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border accent-primary"
+            />
+          </label>
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              size="md"
+              variant="outline"
+              onClick={() => window.print()}
+              className="flex-1"
+            >
+              <Printer className="w-4 h-4 mr-1.5" />
+              Print Receipt
+            </Button>
+            <Button
+              size="md"
+              variant="primary"
+              className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white border-transparent"
+              onClick={() => window.open(whatsappUrl, "_blank", "noopener,noreferrer")}
+            >
+              <Share2 className="w-4 h-4 mr-1.5" />
+              WhatsApp
+            </Button>
+          </div>
         </div>
       </div>
     </div>

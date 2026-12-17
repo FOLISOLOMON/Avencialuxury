@@ -7,6 +7,7 @@ import {
   Archive,
   BarChart3,
   BellRing,
+  Check,
   CheckCircle2,
   Copy,
   Edit3,
@@ -21,10 +22,13 @@ import {
   RotateCcw,
   Search,
   Send,
+  Share2,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
+import { getShareStoreWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Sheet } from "@/components/ui/Sheet";
@@ -94,6 +98,18 @@ export default function MarketingStudioPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | MarketingCampaignStatusValue>("ALL");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedStoreLink, setCopiedStoreLink] = useState(false);
+
+  const handleCopyStoreLink = async () => {
+    const storeUrl = buildStorefrontHomeUrl();
+    try {
+      await navigator.clipboard.writeText(storeUrl);
+      setCopiedStoreLink(true);
+      window.setTimeout(() => setCopiedStoreLink(false), 2000);
+    } catch {
+      setFeedback(`Online storefront URL: ${storeUrl}`);
+    }
+  };
 
   // Editor & preview sheets
   const [editorOpen, setEditorOpen] = useState(false);
@@ -285,6 +301,32 @@ export default function MarketingStudioPage() {
               <span>View Storefront</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
+            <a
+              href={getShareStoreWhatsAppUrl(buildStorefrontHomeUrl())}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-9 px-3.5 rounded-xl border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary inline-flex items-center gap-1.5"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share Store</span>
+            </a>
+            <button
+              type="button"
+              onClick={handleCopyStoreLink}
+              className="h-9 px-3.5 rounded-xl border border-border bg-card text-xs font-medium text-foreground hover:bg-secondary inline-flex items-center gap-1.5"
+            >
+              {copiedStoreLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Copied Link</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => loadCampaigns()}

@@ -17,6 +17,10 @@ import {
   Database,
   User,
   LogOut,
+  Share2,
+  Copy,
+  Check,
+  Store,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useSyncStatus, usePendingQueue } from "@/lib/mobile/hooks";
@@ -25,6 +29,8 @@ import { NotificationSettingsCard } from "@/components/notifications/Notificatio
 import { PwaSettingsCard } from "@/components/mobile/PwaSettingsCard";
 import { clearAllOfflineData } from "@/lib/mobile/db";
 import { clearQuickPriceCache } from "@/lib/quick-price/cache";
+import { getShareStoreWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
 
 export default function MobileMorePage() {
   const router = useRouter();
@@ -32,7 +38,19 @@ export default function MobileMorePage() {
   const { totalPending } = usePendingQueue();
   const { theme, setTheme } = useTheme();
   const [syncing, setSyncing] = useState(false);
+  const [copiedStoreUrl, setCopiedStoreUrl] = useState(false);
   const [user, setUser] = useState<{ name: string; email: string; role: string } | null>(null);
+
+  const storeHomeUrl = buildStorefrontHomeUrl();
+  const handleCopyStoreUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(storeHomeUrl);
+      setCopiedStoreUrl(true);
+      window.setTimeout(() => setCopiedStoreUrl(false), 2000);
+    } catch {
+      // Clipboard blocked on insecure context
+    }
+  };
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -98,6 +116,48 @@ export default function MobileMorePage() {
           >
             <LogOut className="w-3.5 h-3.5 mr-1" />
             Sign Out
+          </Button>
+        </div>
+      </div>
+
+      {/* 2B. SHARE ONLINE STOREFRONT (1-tap WhatsApp or Copy) */}
+      <div className="p-4 rounded-2xl bg-card border border-border shadow-xs space-y-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+            <Store className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-xs font-bold text-foreground">Share Avencia Online Store</h3>
+            <p className="text-[11px] text-muted-foreground truncate">{storeHomeUrl}</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <a
+            href={getShareStoreWhatsAppUrl(storeHomeUrl)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[40px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share on WhatsApp</span>
+          </a>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleCopyStoreUrl}
+            className="min-h-[40px]"
+          >
+            {copiedStoreUrl ? (
+              <>
+                <Check className="w-3.5 h-3.5 mr-1 text-emerald-600 dark:text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 mr-1" />
+                <span>Copy Link</span>
+              </>
+            )}
           </Button>
         </div>
       </div>

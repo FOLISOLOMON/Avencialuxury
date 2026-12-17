@@ -448,6 +448,7 @@ function MobileSellContent() {
               receiptNo: saleSuccessData.receipt,
               customerName: saleSuccessData.customerName || selectedCustomer?.name,
               customerPhone: saleSuccessData.customerPhone ?? selectedCustomer?.phone,
+              saleDate: new Date(),
               items: saleSuccessData.items.map((i) => ({
                 name: i.name,
                 quantity: i.quantity,

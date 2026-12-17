@@ -41,13 +41,15 @@ export function findActiveCustomerByNormalizedPhone<
   customers: readonly T[],
   rawPhone: string | null | undefined,
   formatPhone: FormatPhoneFn,
-  businessId?: string
+  businessId?: string,
+  excludeCustomerId?: string
 ): T | null {
   const normalizedTarget = formatPhone(rawPhone);
   if (!normalizedTarget) return null;
 
   for (const customer of customers) {
     if (customer.isActive === false) continue;
+    if (excludeCustomerId && customer.id === excludeCustomerId) continue;
     if (businessId && customer.businessId && customer.businessId !== businessId) {
       continue;
     }
@@ -139,6 +141,107 @@ export async function createCustomerWithDedupe(
         email: input.email?.trim() || null,
         notes: input.notes?.trim() || null,
       },
+    });
+  });
+}
+
+export interface UpdateCustomerWithDedupeInput {
+  id: string;
+  businessId: string;
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  notes?: string | null;
+  isActive?: boolean | null;
+}
+
+/**
+ * Update a customer with normalized phone formatting and active duplicate protection
+ * matching createCustomerWithDedupe.
+ */
+export async function updateCustomerWithDedupe(
+  input: UpdateCustomerWithDedupeInput,
+  deps: CreateCustomerWithDedupeDeps
+) {
+  await deps.ensureDefaultBusiness(input.businessId);
+
+  const hasPhoneUpdate = input.phone !== undefined;
+  const trimmedRawPhone = hasPhoneUpdate ? input.phone?.trim() || "" : "";
+  const formattedPhone = hasPhoneUpdate
+    ? trimmedRawPhone
+      ? deps.formatPhone(trimmedRawPhone)
+      : null
+    : undefined;
+
+  if (hasPhoneUpdate && trimmedRawPhone && !formattedPhone) {
+    throw new Error("Please provide a valid phone number.");
+  }
+
+  return deps.prisma.$transaction(async (tx: any) => {
+    const existingCustomer = await tx.customer.findFirst({
+      where: { id: input.id, businessId: input.businessId },
+    });
+    if (!existingCustomer) {
+      throw new Error("Customer not found");
+    }
+
+    const effectiveIsActive =
+      input.isActive !== undefined && input.isActive !== null
+        ? input.isActive
+        : existingCustomer.isActive !== false;
+
+    const phoneToCheck =
+      formattedPhone !== undefined ? formattedPhone : deps.formatPhone(existingCustomer.phone);
+
+    if (effectiveIsActive && phoneToCheck) {
+      await deps.acquireLock(
+        tx,
+        `customer_phone:${input.businessId}:${phoneToCheck}`
+      );
+
+      const activeCustomers = await tx.customer.findMany({
+        where: {
+          businessId: input.businessId,
+          isActive: true,
+          phone: { not: null },
+        },
+        select: {
+          id: true,
+          businessId: true,
+          name: true,
+          phone: true,
+          email: true,
+          notes: true,
+          isActive: true,
+        },
+        orderBy: { createdAt: "asc" },
+      });
+
+      const conflict = findActiveCustomerByNormalizedPhone<DedupeCustomerMatch>(
+        activeCustomers,
+        phoneToCheck,
+        deps.formatPhone,
+        input.businessId,
+        existingCustomer.id
+      );
+
+      if (conflict) {
+        throw new DuplicateCustomerError(conflict);
+      }
+    }
+
+    const data: Record<string, any> = {};
+    if (input.name && input.name.trim()) data.name = input.name.trim();
+    if (hasPhoneUpdate) data.phone = formattedPhone;
+    if (input.email !== undefined) data.email = input.email?.trim() || null;
+    if (input.notes !== undefined) data.notes = input.notes?.trim() || null;
+    if (input.isActive !== undefined && input.isActive !== null) {
+      data.isActive = input.isActive;
+    }
+
+    return tx.customer.update({
+      where: { id: existingCustomer.id },
+      data,
     });
   });
 }

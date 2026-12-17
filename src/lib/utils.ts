@@ -70,46 +70,48 @@ export function serializePlainObject<T>(obj: T): T {
 }
 
 /**
- * Formats a phone number into standard Ghana international format (+233XX...XX)
+ * Formats a phone number into normalized digits-only Ghana international format (233XXXXXXXXX)
+ * for deduplication and WhatsApp click-to-chat deep links.
  * Examples:
- * - "0554663443" -> "+233554663443"
- * - "+233554663443" -> "+233554663443"
- * - "+2330554663443" -> "+233554663443"
- * - "233554663443" -> "+233554663443"
- * - "554663443" -> "+233554663443"
+ * - "0554663443" -> "233554663443"
+ * - "+233554663443" -> "233554663443"
+ * - "+2330554663443" -> "233554663443"
+ * - "233554663443" -> "233554663443"
+ * - "554663443" -> "233554663443"
+ * - "invalid" -> null
  */
 export function formatGhanaPhoneNumber(phone: string | null | undefined): string | null {
   if (!phone) return null;
-  let cleaned = phone.trim().replace(/[\s\-\(\)]/g, "");
-  if (!cleaned) return null;
+  const trimmed = phone.trim();
+  if (!trimmed) return null;
 
-  // Extract pure digits to validate length
-  const digitsOnly = cleaned.replace(/\+/g, "");
-  if (digitsOnly.length < 9) return null;
+  const hasLeadingPlus = trimmed.startsWith("+");
+  const digits = trimmed.replace(/[^0-9]/g, "");
+  if (digits.length < 9) return null;
 
-  // If already starts with "+233"
-  if (cleaned.startsWith("+233")) {
-    const rest = cleaned.slice(4).replace(/^0+/, "");
-    return `233${rest}`;
+  // Starts with 233 (with or without leading +): strip any erroneous 0s right after 233
+  if (digits.startsWith("233")) {
+    const rest = digits.slice(3).replace(/^0+/, "");
+    return rest.length >= 9 ? `233${rest}` : null;
   }
 
-  // If starts with "233" (without plus)
-  if (cleaned.startsWith("233")) {
-    const rest = cleaned.slice(3).replace(/^0+/, "");
-    return `233${rest}`;
+  // Starts with explicit non-233 country code (+44..., +1...)
+  if (hasLeadingPlus) {
+    return digits;
   }
 
-  // If starts with "0"
-  if (cleaned.startsWith("0")) {
-    return `233${cleaned.slice(1)}`;
+  // Local Ghana 0XX... format
+  if (digits.startsWith("0")) {
+    const rest = digits.replace(/^0+/, "");
+    return rest.length >= 9 ? `233${rest}` : null;
   }
 
-  // If starts with another plus
-  if (cleaned.startsWith("+")) {
-    return cleaned.slice(1);
+  // 9-digit local Ghana mobile without leading zero
+  if (digits.length === 9) {
+    return `233${digits}`;
   }
 
-  return `233${cleaned}`;
+  return `233${digits}`;
 }
 
 /**

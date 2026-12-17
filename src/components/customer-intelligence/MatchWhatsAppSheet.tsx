@@ -64,6 +64,8 @@ export function MatchWhatsAppSheet({
       const topReason = reasons[0]?.label || null;
       const defaultMsg = buildNewStockMatchWhatsAppMessage({
         customerName: match.customer?.name || "Valued Client",
+        productId: match.product?.id || null,
+        productIsActive: match.product?.isActive ?? true,
         productName: match.product?.name || "Perfume",
         brand: match.product?.brand,
         concentration: match.product?.concentration,
@@ -97,6 +99,8 @@ export function MatchWhatsAppSheet({
     const immediateUrl = getNewStockMatchWhatsAppUrl({
       customerName: match.customer?.name || "Valued Client",
       customerPhone: match.customer?.phone || null,
+      productId: match.product?.id || null,
+      productIsActive: match.product?.isActive ?? true,
       productName: match.product?.name || "Perfume",
       customMessage: message,
     });

@@ -448,6 +448,7 @@ export default function MobileSalesPage() {
                   receiptNo: selectedSale.receiptNumber || selectedSale.id.slice(-6),
                   customerName: selectedSale.customer?.name,
                   customerPhone: (selectedSale.customer as any)?.phone,
+                  saleDate: selectedSale.saleDate || selectedSale.createdAt,
                   items: (selectedSale.items || []).map((it: any) => ({
                     name: it.product?.name || "Perfume Item",
                     quantity: it.quantity,

@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { formatCurrency, formatGhanaPhoneNumber } from "@/lib/utils";
+import { cleanPhoneForWhatsApp, getStoreIntroductionWhatsAppUrl } from "@/lib/mobile/whatsapp";
+import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
 import {
   Button,
   IconButton,
@@ -382,10 +384,9 @@ function CustomersContent() {
     const debt = c.totalOutstandingDebt || 0;
     if (debt <= 0) return null;
 
-    const msg = `Hello ${c.name}! 👋\n\nThis is a gentle payment reminder from *Avencia Perfumes* regarding your account balance.\n\n📌 *Account Summary*:\n• Customer: ${c.name}\n• Total Orders: ${c.totalOrders}\n• Outstanding Balance: GH₵ ${debt.toFixed(2)}\n\nPlease reply to this message or contact us to arrange payment or make a partial settlement. Thank you for your continued business! 🙏✨`;
+    const msg = `Hello ${c.name}! 👋\n\nThis is a gentle payment reminder from *Avencia Luxury* regarding your account balance.\n\n📌 *Account Summary*:\n• Customer: ${c.name}\n• Total Orders: ${c.totalOrders}\n• Outstanding Balance: GH₵ ${debt.toFixed(2)}\n\nPlease reply to this message or contact us to arrange payment or make a partial settlement. Thank you for your continued business! 🙏✨`;
 
-    const formattedPhone = formatGhanaPhoneNumber(c.phone);
-    const cleanPhone = formattedPhone ? formattedPhone.replace(/[^0-9]/g, "") : "";
+    const cleanPhone = cleanPhoneForWhatsApp(c.phone);
     if (cleanPhone) {
       return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
     }
@@ -395,10 +396,9 @@ function CustomersContent() {
   const getWhatsAppSingleSaleReminderUrl = (c: Customer, s: CustomerSale) => {
     const itemsStr = (s.saleItems || []).map(i => `${i.product.name} (x${i.quantity})`).join(", ") || "perfume order";
     const dueStr = s.dueDate ? new Date(s.dueDate).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "as soon as possible";
-    const msg = `Hello ${c.name}! 👋\n\nThis is a gentle payment reminder from *Avencia Perfumes* regarding your purchase on ${new Date(s.saleDate).toLocaleDateString()}.\n\n📌 *Order Details*:\n• Order Ref: #${s.id.slice(0, 8).toUpperCase()}\n• Items: ${itemsStr}\n• Total Amount: GH₵ ${s.totalAmount.toFixed(2)}\n• Amount Paid: GH₵ ${s.amountPaid.toFixed(2)}\n• *Remaining Balance*: *GH₵ ${s.balanceDue.toFixed(2)}*\n• *Payment Due Date*: *${dueStr}*\n\nPlease let us know if you need our MoMo or bank details to complete payment. Thank you for choosing Avencia! 🙏✨`;
+    const msg = `Hello ${c.name}! 👋\n\nThis is a gentle payment reminder from *Avencia Luxury* regarding your purchase on ${new Date(s.saleDate).toLocaleDateString()}.\n\n📌 *Order Details*:\n• Order Ref: #${s.id.slice(0, 8).toUpperCase()}\n• Items: ${itemsStr}\n• Total Amount: GH₵ ${s.totalAmount.toFixed(2)}\n• Amount Paid: GH₵ ${s.amountPaid.toFixed(2)}\n• *Remaining Balance*: *GH₵ ${s.balanceDue.toFixed(2)}*\n• *Payment Due Date*: *${dueStr}*\n\nPlease let us know if you need our MoMo or bank details to complete payment. Thank you for choosing Avencia Luxury! 🙏✨`;
 
-    const formattedPhone = formatGhanaPhoneNumber(c.phone);
-    const cleanPhone = formattedPhone ? formattedPhone.replace(/[^0-9]/g, "") : "";
+    const cleanPhone = cleanPhoneForWhatsApp(c.phone);
     if (cleanPhone) {
       return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
     }
@@ -640,6 +640,21 @@ function CustomersContent() {
                           >
                             Details
                           </Button>
+                          {!hasDebt && c.phone && (
+                            <a
+                              href={getStoreIntroductionWhatsAppUrl({
+                                name: c.name,
+                                phone: c.phone,
+                                storeUrl: buildStorefrontHomeUrl(),
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-secondary transition-colors"
+                              title="Introduce online store on WhatsApp"
+                            >
+                              Share Store
+                            </a>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -695,15 +710,41 @@ function CustomersContent() {
                       )}
                     </span>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {hasDebt && (
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => openDebtModal(c)}
+                        <>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            onClick={() => openDebtModal(c)}
+                          >
+                            Settle Debt
+                          </Button>
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-secondary transition-colors"
+                            >
+                              WhatsApp
+                            </a>
+                          )}
+                        </>
+                      )}
+                      {!hasDebt && c.phone && (
+                        <a
+                          href={getStoreIntroductionWhatsAppUrl({
+                            name: c.name,
+                            phone: c.phone,
+                            storeUrl: buildStorefrontHomeUrl(),
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border text-xs text-foreground hover:bg-secondary transition-colors"
                         >
-                          Settle Debt
-                        </Button>
+                          Share Store
+                        </a>
                       )}
                       <Link
                         href={`/customer-intelligence?tab=customers&customerId=${c.id}`}
@@ -1138,9 +1179,26 @@ function CustomersContent() {
                   )}
                 </>
               ) : (
-                <div className="w-full p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs flex items-center justify-center gap-1.5 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Account in good standing — no outstanding debt</span>
+                <div className="w-full flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <div className="flex-1 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs flex items-center justify-center gap-1.5 font-semibold">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Account in good standing — no outstanding debt</span>
+                  </div>
+                  {selectedCustomer.phone && (
+                    <a
+                      href={getStoreIntroductionWhatsAppUrl({
+                        name: selectedCustomer.name,
+                        phone: selectedCustomer.phone,
+                        storeUrl: buildStorefrontHomeUrl(),
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shrink-0"
+                    >
+                      <MessageSquare className="w-4 h-4" />
+                      Share Store on WhatsApp
+                    </a>
+                  )}
                 </div>
               )}
             </div>

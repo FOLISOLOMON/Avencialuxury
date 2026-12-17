@@ -442,17 +442,29 @@ export function createStockMatchingService(deps: StockMatchingDeps) {
     deps.cleanPhone ||
     ((phone?: string | null) => {
       if (!phone) return "";
-      const digits = phone.replace(/[^0-9]/g, "");
-      if (!digits) return "";
-      if (digits.startsWith("0") && digits.length === 10) return "233" + digits.slice(1);
-      if (digits.length === 9) return "233" + digits;
-      return digits;
+      const trimmed = phone.trim();
+      if (!trimmed) return "";
+      const hasPlus = trimmed.startsWith("+");
+      const digits = trimmed.replace(/[^0-9]/g, "");
+      if (digits.length < 9) return "";
+      if (digits.startsWith("233")) {
+        const rest = digits.slice(3).replace(/^0+/, "");
+        return rest.length >= 9 ? `233${rest}` : "";
+      }
+      if (hasPlus) return digits;
+      if (digits.startsWith("0")) {
+        const rest = digits.replace(/^0+/, "");
+        return rest.length >= 9 ? `233${rest}` : "";
+      }
+      return digits.length === 9 ? `233${digits}` : `233${digits}`;
     });
   const buildWhatsAppUrlFn =
     deps.buildMatchWhatsAppUrl ||
     ((params: {
       customerName: string;
       customerPhone?: string | null;
+      productId?: string | null;
+      productIsActive?: boolean | null;
       productName: string;
       customMessage?: string | null;
     }) => {
@@ -1099,6 +1111,7 @@ export function createStockMatchingService(deps: StockMatchingDeps) {
             size: true,
             sellingPrice: true,
             imageUrl: true,
+            isActive: true,
           },
         },
       },
@@ -1170,6 +1183,8 @@ export function createStockMatchingService(deps: StockMatchingDeps) {
     const whatsappUrl = buildWhatsAppUrlFn({
       customerName: match.customer?.name || "Valued Client",
       customerPhone: match.customer?.phone || null,
+      productId: match.product?.id || null,
+      productIsActive: match.product?.isActive ?? true,
       productName: match.product?.name || "Perfume",
       customMessage: preparedMessage,
     });

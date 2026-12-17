@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CampaignImageUploader } from "./CampaignImageUploader";
 import { CampaignPreview } from "./CampaignPreview";
+import { AccraDateTimePicker, formatAccraPickerDisplay } from "./AccraDateTimePicker";
 import {
   APPROVED_INTERNAL_PAGES,
   DEFAULT_CAMPAIGN_PRIORITY,
@@ -1012,7 +1013,14 @@ export function CampaignEditorSheet({
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
                     Priority {priorityInput || DEFAULT_CAMPAIGN_PRIORITY} ·{" "}
-                    {startsAt || endsAt ? "Scheduled window configured" : "Immediate · No end date"}
+                    {startsAt || endsAt
+                      ? [
+                          startsAt ? `Starts ${formatAccraPickerDisplay(startsAt)}` : null,
+                          endsAt ? `Ends ${formatAccraPickerDisplay(endsAt)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" → ")
+                      : "Immediate · No end date"}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1093,40 +1101,27 @@ export function CampaignEditorSheet({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label htmlFor="camp-starts-at" className="block text-xs font-semibold text-foreground mb-1.5">
-                        Start Date &amp; Time (Africa/Accra, Optional)
-                      </label>
-                      <input
-                        id="camp-starts-at"
-                        type="datetime-local"
-                        value={startsAt}
-                        aria-invalid={Boolean(fieldErrors.startsAt)}
-                        onChange={(e) => setStartsAt(e.target.value)}
-                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
-                      />
-                      {fieldErrors.startsAt && (
-                        <p className="text-[11px] text-destructive mt-1">{fieldErrors.startsAt}</p>
-                      )}
-                    </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                    <AccraDateTimePicker
+                      id="camp-starts-at"
+                      label="Start Date & Time (Africa/Accra, Optional)"
+                      mode="start"
+                      value={startsAt}
+                      onChange={setStartsAt}
+                      error={fieldErrors.startsAt}
+                      placeholder="Immediate upon publish"
+                    />
 
-                    <div>
-                      <label htmlFor="camp-ends-at" className="block text-xs font-semibold text-foreground mb-1.5">
-                        End Date &amp; Time (Africa/Accra, Optional)
-                      </label>
-                      <input
-                        id="camp-ends-at"
-                        type="datetime-local"
-                        value={endsAt}
-                        aria-invalid={Boolean(fieldErrors.endsAt)}
-                        onChange={(e) => setEndsAt(e.target.value)}
-                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground"
-                      />
-                      {fieldErrors.endsAt && (
-                        <p className="text-[11px] text-destructive mt-1">{fieldErrors.endsAt}</p>
-                      )}
-                    </div>
+                    <AccraDateTimePicker
+                      id="camp-ends-at"
+                      label="End Date & Time (Africa/Accra, Optional)"
+                      mode="end"
+                      value={endsAt}
+                      referenceStartValue={startsAt}
+                      onChange={setEndsAt}
+                      error={fieldErrors.endsAt}
+                      placeholder="No automatic expiry"
+                    />
                   </div>
                 </div>
               )}

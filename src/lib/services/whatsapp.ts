@@ -247,7 +247,7 @@ export async function sendOrQueueWhatsAppMessage(params: SendWhatsAppParams): Pr
   // 7. Create Deep Link URL
   const whatsappUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`;
 
-  // 8. Log Execution
+  // 8. Log Execution (Click-to-chat only; does NOT confirm WhatsApp delivery)
   const log = await prisma.whatsAppLog.create({
     data: {
       businessId,
@@ -255,16 +255,16 @@ export async function sendOrQueueWhatsAppMessage(params: SendWhatsAppParams): Pr
       messageType: params.messageType,
       phone: cleanPhone,
       message: messageText,
-      status: "SENT",
+      status: "QUEUED",
       dedupeKey: params.dedupeKey,
-      sentAt: new Date(),
+      sentAt: null,
     },
   });
 
   return {
     success: true,
-    status: "SENT",
-    message: "WhatsApp message generated and logged successfully.",
+    status: "QUEUED",
+    message: "WhatsApp click-to-chat link prepared (delivery occurs only after manual send).",
     url: whatsappUrl,
     phone: cleanPhone,
     logId: log.id,

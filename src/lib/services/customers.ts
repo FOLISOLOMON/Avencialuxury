@@ -7,6 +7,7 @@ import {
   createCustomerWithDedupe,
   DuplicateCustomerError,
   findActiveCustomerByNormalizedPhone,
+  updateCustomerWithDedupe,
 } from "./customer-dedupe-core";
 import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
@@ -272,25 +273,11 @@ export async function getCustomerById(id: string, businessId: string) {
 }
 
 export async function updateCustomer(input: UpdateCustomerInput) {
-  await ensureDefaultBusiness(input.businessId);
-
-  const existing = await prisma.customer.findFirst({
-    where: { id: input.id, businessId: input.businessId },
-  });
-  if (!existing) {
-    throw new Error("Customer not found");
-  }
-
-  const data: any = {};
-  if (input.name) data.name = input.name.trim();
-  if (input.phone !== undefined) data.phone = input.phone?.trim() || null;
-  if (input.email !== undefined) data.email = input.email?.trim() || null;
-  if (input.notes !== undefined) data.notes = input.notes?.trim() || null;
-  if (input.isActive !== undefined && input.isActive !== null) data.isActive = input.isActive;
-
-  return await prisma.customer.update({
-    where: { id: existing.id },
-    data,
+  return updateCustomerWithDedupe(input, {
+    ensureDefaultBusiness,
+    formatPhone: formatGhanaPhoneNumber,
+    acquireLock: acquireFailClosedAdvisoryLock,
+    prisma,
   });
 }
 

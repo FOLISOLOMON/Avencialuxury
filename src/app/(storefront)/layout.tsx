@@ -8,6 +8,7 @@ import { StorefrontHeader } from "@/components/storefront/StorefrontHeader";
 import { StorefrontFooter } from "@/components/storefront/StorefrontFooter";
 import { CartDrawer } from "@/components/storefront/CartDrawer";
 import { getCachedPublicMarketingForRequest } from "@/lib/marketing/service";
+import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://avencialuxury.vercel.app"),
+  metadataBase: new URL(getStorefrontBaseUrl()),
   title: {
     default: "Avencia Luxury | A Scent Worth Remembering.",
     template: "%s | Avencia Luxury",
