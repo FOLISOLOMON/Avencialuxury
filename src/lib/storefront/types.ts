@@ -23,6 +23,9 @@ export interface PublicStorefrontProduct {
   fragranceNotes: string[];
   concentration: string | null;
   occasionTags: string[];
+  gender: string | null;
+  longevity: string | null;
+  sillage: string | null;
   description: string | null;
   imageUrl: string | null;
   sellingPrice: number;
@@ -37,6 +40,8 @@ export interface StorefrontCatalogFacets {
   categories: string[];
   fragranceFamilies: string[];
   concentrations: string[];
+  brands: string[];
+  genders: string[];
   minPrice: number;
   maxPrice: number;
 }
@@ -108,6 +113,7 @@ export interface FragranceFinderInput {
   concentration?: string | null;
   budgetMax?: number | null;
   intendedFor?: string | null;
+  longevity?: string | null;
 }
 
 export interface FragranceRecommendation {

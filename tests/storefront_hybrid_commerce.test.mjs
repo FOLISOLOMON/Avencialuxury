@@ -206,8 +206,9 @@ describe("Avencia Luxury Hybrid Storefront — Unit, Security & Integration Cont
         budgetMax: 250,
       });
 
-      assert.equal(recs.length, 2);
+      assert.equal(recs.length, 1);
       assert.equal(recs[0].product.id, "f1");
+      assert.equal(recs.some((r) => r.product.id === "w1"), false);
       assert.equal(recs.some((r) => r.product.id === "so1"), false);
       assert.ok(recs[0].reasons.some((r) => r.includes("budget")));
     });

@@ -35,6 +35,8 @@ export function ShopCatalogClient({
   const [category, setCategory] = useState(initialCategory);
   const [fragranceFamily, setFragranceFamily] = useState(initialFamily);
   const [concentration, setConcentration] = useState("");
+  const [gender, setGender] = useState("");
+  const [brand, setBrand] = useState("");
   const [maxPrice, setMaxPrice] = useState<string>("");
   const [sort, setSort] = useState<
     "featured" | "newest" | "price-asc" | "price-desc" | "best-selling"
@@ -51,16 +53,20 @@ export function ShopCatalogClient({
       category,
       fragranceFamily,
       concentration,
+      gender,
+      brand,
       maxPrice: parsedMax !== null && Number.isFinite(parsedMax) ? parsedMax : null,
       sort,
     });
-  }, [initialProducts, search, category, fragranceFamily, concentration, maxPrice, sort]);
+  }, [initialProducts, search, category, fragranceFamily, concentration, gender, brand, maxPrice, sort]);
 
   const activeFilterCount = [
     search,
     category,
     fragranceFamily,
     concentration,
+    gender,
+    brand,
     maxPrice,
   ].filter(Boolean).length;
   const hasActiveFilters = activeFilterCount > 0;
@@ -70,6 +76,8 @@ export function ShopCatalogClient({
     setCategory("");
     setFragranceFamily("");
     setConcentration("");
+    setGender("");
+    setBrand("");
     setMaxPrice("");
   };
 
@@ -229,7 +237,53 @@ export function ShopCatalogClient({
               className="pt-3 border-t border-black/10 space-y-3"
             >
               {filtersOpen && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pb-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-1">
+                  <div>
+                    <label
+                      htmlFor="shop-filter-gender"
+                      className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                    >
+                      For Whom
+                    </label>
+                    <select
+                      id="shop-filter-gender"
+                      name="gender"
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                    >
+                      <option value="">All Genders</option>
+                      <option value="MEN">For Men</option>
+                      <option value="WOMEN">For Women</option>
+                      <option value="UNISEX">Unisex</option>
+                    </select>
+                  </div>
+
+                  {facets.brands.length > 0 && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-brand"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        Brand / House
+                      </label>
+                      <select
+                        id="shop-filter-brand"
+                        name="brand"
+                        value={brand}
+                        onChange={(e) => setBrand(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">All Brands</option>
+                        {facets.brands.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   {facets.categories.length > 0 && (
                     <div>
                       <label

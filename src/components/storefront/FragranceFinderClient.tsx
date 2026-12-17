@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ArrowRight, Check, MessageCircle, Sparkles } from "lucide-react";
 import { FRAGRANCE_FINDER_VIBES } from "@/lib/storefront/catalog-core";
+import { PRODUCT_LONGEVITY_OPTIONS } from "@/lib/storefront/fragrance-taxonomy";
 import type {
   FragranceRecommendation,
   StorefrontCatalogFacets,
@@ -32,6 +33,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
   const [selectedOccasions, setSelectedOccasions] = useState<string[]>([]);
   const [fragranceFamily, setFragranceFamily] = useState("");
   const [concentration, setConcentration] = useState("");
+  const [longevity, setLongevity] = useState("");
   const [intendedFor, setIntendedFor] = useState("anyone");
   const [budgetMax, setBudgetMax] = useState("");
   const [loading, setLoading] = useState(false);
@@ -39,6 +41,9 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
   const [recommendations, setRecommendations] = useState<
     FragranceRecommendation[] | null
   >(null);
+  const [closestAlternatives, setClosestAlternatives] = useState<
+    FragranceRecommendation[]
+  >([]);
 
   const resultsRef = useRef<HTMLElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
@@ -59,7 +64,11 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
     s1: selectedVibes.length > 0,
     s2: selectedOccasions.length > 0,
     s3: Boolean(
-      fragranceFamily || concentration || intendedFor !== "anyone" || budgetMax
+      fragranceFamily ||
+        concentration ||
+        longevity ||
+        intendedFor !== "anyone" ||
+        budgetMax
     ),
     s4: recommendations !== null,
   };
@@ -107,8 +116,24 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
     }
   }, [recommendations]);
 
+  const hasAnySelection =
+    selectedVibes.length > 0 ||
+    selectedOccasions.length > 0 ||
+    Boolean(fragranceFamily) ||
+    Boolean(concentration) ||
+    Boolean(longevity) ||
+    intendedFor !== "anyone" ||
+    Boolean(budgetMax.trim());
+
   const handleFind = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasAnySelection) {
+      setError(
+        "Please select at least one scent character, occasion, intended wearer, family, concentration, longevity, or target budget before revealing matches."
+      );
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -121,6 +146,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
           occasions: selectedOccasions,
           fragranceFamily: fragranceFamily || null,
           concentration: concentration || null,
+          longevity: longevity || null,
           intendedFor,
           budgetMax:
             parsedBudget !== null &&
@@ -135,6 +161,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
         throw new Error(json.error || "Could not match fragrances right now.");
       }
       setRecommendations(json.data.recommendations || []);
+      setClosestAlternatives(json.data.closestAlternatives || []);
     } catch (err: any) {
       setError(err.message || "Unable to compute recommendations.");
     } finally {
@@ -156,7 +183,9 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
     selectedOccasions.length > 0
       ? `${selectedOccasions.length} occasion${selectedOccasions.length === 1 ? "" : "s"}`
       : null,
+    intendedFor !== "anyone" ? `For ${intendedFor}` : null,
     fragranceFamily || null,
+    longevity || null,
     budgetMax ? `Max GH₵${budgetMax}` : null,
   ].filter(Boolean);
 
@@ -345,7 +374,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
               <DrawHairline />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div>
                 <label
                   htmlFor="finder-intended-for"
@@ -415,6 +444,29 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
 
               <div>
                 <label
+                  htmlFor="finder-longevity"
+                  className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
+                >
+                  Longevity
+                </label>
+                <select
+                  id="finder-longevity"
+                  name="longevity"
+                  value={longevity}
+                  onChange={(e) => setLongevity(e.target.value)}
+                  className="w-full h-11 px-3.5 border border-black/25 bg-white text-xs text-black focus:border-black focus:outline-none"
+                >
+                  <option value="">Any Wear Duration</option>
+                  {PRODUCT_LONGEVITY_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
                   htmlFor="finder-budget-max"
                   className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500 mb-1.5"
                 >
@@ -454,7 +506,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
               <div className="text-sm text-white">
                 {briefParts.length > 0
                   ? briefParts.join(" · ")
-                  : "Open brief — matching across all authentic in-stock fragrances"}
+                  : "Select at least one character, occasion, wearer profile, or budget above"}
               </div>
             </div>
 
@@ -484,7 +536,7 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
                 <h2 className="sf-serif text-4xl sm:text-5xl text-black">
                   {recommendations.length > 0
                     ? "Matched to Your Profile"
-                    : "No available perfumes matched right now"}
+                    : "No exact match in current stock"}
                 </h2>
               </div>
 
@@ -498,6 +550,26 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
                 <span>Ask Concierge on WhatsApp</span>
               </a>
             </div>
+
+            {recommendations.length === 0 && (
+              <div className="border border-black/20 bg-[#FDFCFA] p-7 sm:p-9 space-y-4">
+                <p className="text-sm text-neutral-700 leading-relaxed max-w-2xl">
+                  None of our currently in-stock bottles match all of those exact
+                  criteria at the moment. You can widen your budget or occasions,
+                  or message our Accra concierge directly on WhatsApp for a
+                  personal recommendation.
+                </p>
+                <a
+                  href={whatsappConsultHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="sf-btn-ink sf-btn-ink-neutral inline-flex items-center gap-2 px-6 py-3 bg-black text-white sf-mono text-[10px] uppercase tracking-[0.2em] transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Consult Concierge on WhatsApp</span>
+                </a>
+              </div>
+            )}
 
             {recommendations.length > 0 && (
               <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -522,6 +594,41 @@ export function FragranceFinderClient({ facets }: FragranceFinderClientProps) {
                   </div>
                 ))}
               </StaggerGrid>
+            )}
+
+            {recommendations.length === 0 && closestAlternatives.length > 0 && (
+              <div className="pt-6 border-t border-black/15 space-y-6">
+                <div className="space-y-1">
+                  <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
+                    Closest Alternatives
+                  </span>
+                  <h3 className="sf-serif text-3xl text-black">
+                    Adjacent In-Stock Options
+                  </h3>
+                </div>
+                <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+                  {closestAlternatives.map((alt, idx) => (
+                    <div
+                      key={alt.product.id}
+                      data-stagger-item
+                      className="flex flex-col justify-between gap-3"
+                    >
+                      <ProductCard
+                        product={alt.product}
+                        indexLabel={`ALT 0${idx + 1}`}
+                      />
+                      {alt.reasons.length > 0 && (
+                        <div className="bg-[#F4F4F4] text-black px-4 py-3 text-[11px] leading-relaxed border border-black/20">
+                          <span className="sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 block mb-1">
+                            Close Match Note
+                          </span>
+                          <span>{alt.reasons.join(" · ")}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </StaggerGrid>
+              </div>
             )}
           </section>
         )}

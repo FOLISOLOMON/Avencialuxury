@@ -1,5 +1,7 @@
 import React from "react";
+import type { Metadata } from "next";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
+import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 import { ShopCatalogClient } from "@/components/storefront/ShopCatalogClient";
 import { SplitHeading } from "@/components/storefront/motion/SplitHeading";
 import { DrawHairline } from "@/components/storefront/motion/DrawHairline";
@@ -7,10 +9,13 @@ import { AnimatedCounter } from "@/components/storefront/motion/AnimatedCounter"
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Shop Fragrances",
   description:
     "Browse available authentic perfumes from Avencia Luxury with live pricing and stock status.",
+  alternates: {
+    canonical: `${getStorefrontBaseUrl()}/shop`,
+  },
 };
 
 export default async function ShopPage({
@@ -19,7 +24,7 @@ export default async function ShopPage({
   searchParams: Promise<{ category?: string; family?: string; search?: string }>;
 }) {
   const sp = await searchParams;
-  const catalog = await getStorefrontCatalog({ page: 1, pageSize: 60 });
+  const catalog = await getStorefrontCatalog({ page: 1, pageSize: 250 });
 
   return (
     <div className="bg-white text-black">

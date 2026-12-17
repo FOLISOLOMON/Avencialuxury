@@ -6,6 +6,7 @@ export const metadata = {
   title: "Order Request Submitted",
   description:
     "Your Avencia Luxury order request reference and next confirmation steps.",
+  robots: { index: false, follow: false },
 };
 
 export default async function OrderConfirmationPage({

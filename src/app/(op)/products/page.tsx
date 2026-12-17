@@ -7,6 +7,14 @@ import { normalizeBarcode } from "@/lib/barcode/decoder";
 import { ProductImageUploader } from "@/components/products/ProductImageUploader";
 import { getOptimizedProductImageUrl } from "@/lib/media/cloudinary-core";
 import {
+  PRODUCT_CONCENTRATIONS,
+  PRODUCT_FRAGRANCE_FAMILIES,
+  PRODUCT_LONGEVITY_OPTIONS,
+  PRODUCT_OCCASION_OPTIONS,
+  PRODUCT_SILLAGE_OPTIONS,
+  formatGenderLabel,
+} from "@/lib/storefront/fragrance-taxonomy";
+import {
   Button,
   IconButton,
   Input,
@@ -54,6 +62,9 @@ interface Product {
   fragranceNotes?: string[] | null;
   concentration?: string | null;
   occasionTags?: string[] | null;
+  gender?: string | null;
+  longevity?: string | null;
+  sillage?: string | null;
   imageUrl?: string | null;
   sellingPriceNum: number;
   defaultCostPriceNum: number;
@@ -99,6 +110,11 @@ export default function ProductsPage() {
   const [concentration, setConcentration] = useState("");
   const [fragranceNotesCsv, setFragranceNotesCsv] = useState("");
   const [occasionTagsCsv, setOccasionTagsCsv] = useState("");
+  const [gender, setGender] = useState("");
+  const [longevity, setLongevity] = useState("");
+  const [sillage, setSillage] = useState("");
+  const [addAutofilling, setAddAutofilling] = useState(false);
+  const [addAutofillMsg, setAddAutofillMsg] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState("");
   const [addUploading, setAddUploading] = useState(false);
   const addTempUploadsRef = useRef<string[]>([]);
@@ -129,6 +145,11 @@ export default function ProductsPage() {
   const [editConcentration, setEditConcentration] = useState("");
   const [editFragranceNotesCsv, setEditFragranceNotesCsv] = useState("");
   const [editOccasionTagsCsv, setEditOccasionTagsCsv] = useState("");
+  const [editGender, setEditGender] = useState("");
+  const [editLongevity, setEditLongevity] = useState("");
+  const [editSillage, setEditSillage] = useState("");
+  const [editAutofilling, setEditAutofilling] = useState(false);
+  const [editAutofillMsg, setEditAutofillMsg] = useState<string | null>(null);
   const [editImageUrl, setEditImageUrl] = useState("");
 
   const fetchActiveBatches = async () => {
@@ -254,6 +275,10 @@ export default function ProductsPage() {
     setConcentration("");
     setFragranceNotesCsv("");
     setOccasionTagsCsv("");
+    setGender("");
+    setLongevity("");
+    setSillage("");
+    setAddAutofillMsg(null);
     setImageUrl("");
     setSku(generateProductSku("", "", "100ml"));
     fetchActiveBatches();
@@ -278,10 +303,100 @@ export default function ProductsPage() {
     setEditConcentration(p.concentration || "");
     setEditFragranceNotesCsv(Array.isArray(p.fragranceNotes) ? p.fragranceNotes.join(", ") : "");
     setEditOccasionTagsCsv(Array.isArray(p.occasionTags) ? p.occasionTags.join(", ") : "");
+    setEditGender(p.gender || "");
+    setEditLongevity(p.longevity || "");
+    setEditSillage(p.sillage || "");
+    setEditAutofillMsg(null);
     setEditImageUrl(p.imageUrl || "");
     editTempUploadsRef.current = [];
     setEditUploading(false);
     setEditError(null);
+  };
+
+  const toggleCsvTag = (csv: string, tag: string, setter: (v: string) => void) => {
+    const items = csv
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = items.some((i) => i.toLowerCase() === tag.toLowerCase());
+    const next = exists
+      ? items.filter((i) => i.toLowerCase() !== tag.toLowerCase())
+      : [...items, tag];
+    setter(next.join(", "));
+  };
+
+  const handleAutofillProfile = async (mode: "add" | "edit") => {
+    const targetName = mode === "add" ? name : editName;
+    const targetBrand = mode === "add" ? brand : editBrand;
+    const targetCategory = mode === "add" ? category : editCategory;
+    const targetSize = mode === "add" ? size : editSize;
+    const targetConc = mode === "add" ? concentration : editConcentration;
+
+    if (!targetName.trim()) {
+      const msg = "Enter the perfume name first so AI can draft the scent profile.";
+      if (mode === "add") setAddAutofillMsg(msg);
+      else setEditAutofillMsg(msg);
+      return;
+    }
+
+    if (mode === "add") {
+      setAddAutofilling(true);
+      setAddAutofillMsg(null);
+    } else {
+      setEditAutofilling(true);
+      setEditAutofillMsg(null);
+    }
+
+    try {
+      const res = await fetch("/api/products/autofill-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: targetName.trim(),
+          brand: targetBrand.trim() || undefined,
+          category: targetCategory.trim() || undefined,
+          size: targetSize.trim() || undefined,
+          concentration: targetConc.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!json.success || !json.data) {
+        const msg = json.error || "Failed to generate scent profile.";
+        if (mode === "add") setAddAutofillMsg(msg);
+        else setEditAutofillMsg(msg);
+        return;
+      }
+
+      const d = json.data;
+      if (mode === "add") {
+        if (d.gender) setGender(d.gender);
+        if (d.fragranceFamily) setFragranceFamily(d.fragranceFamily);
+        if (d.concentration) setConcentration(d.concentration);
+        if (d.longevity) setLongevity(d.longevity);
+        if (d.sillage) setSillage(d.sillage);
+        if (Array.isArray(d.fragranceNotes)) setFragranceNotesCsv(d.fragranceNotes.join(", "));
+        if (Array.isArray(d.occasionTags)) setOccasionTagsCsv(d.occasionTags.join(", "));
+        if (d.description) setDescription(d.description);
+        setAddAutofillMsg("Scent profile drafted. Review details before saving.");
+      } else {
+        if (d.gender) setEditGender(d.gender);
+        if (d.fragranceFamily) setEditFragranceFamily(d.fragranceFamily);
+        if (d.concentration) setEditConcentration(d.concentration);
+        if (d.longevity) setEditLongevity(d.longevity);
+        if (d.sillage) setEditSillage(d.sillage);
+        if (Array.isArray(d.fragranceNotes)) setEditFragranceNotesCsv(d.fragranceNotes.join(", "));
+        if (Array.isArray(d.occasionTags)) setEditOccasionTagsCsv(d.occasionTags.join(", "));
+        if (d.description) setEditDescription(d.description);
+        setEditAutofillMsg("Scent profile drafted. Review details before updating.");
+      }
+    } catch {
+      const msg = "Unable to connect to AI Auto-Fill right now.";
+      if (mode === "add") setAddAutofillMsg(msg);
+      else setEditAutofillMsg(msg);
+    } finally {
+      if (mode === "add") setAddAutofilling(false);
+      else setEditAutofilling(false);
+    }
   };
 
   // Barcode Lookup for Add Form
@@ -364,6 +479,9 @@ export default function ProductsPage() {
           occasionTags: occasionTagsCsv
             ? occasionTagsCsv.split(",").map((s) => s.trim()).filter(Boolean)
             : undefined,
+          gender: gender.trim() || undefined,
+          longevity: longevity.trim() || undefined,
+          sillage: sillage.trim() || undefined,
           imageUrl: imageUrl.trim() || undefined,
         }),
       });
@@ -424,7 +542,7 @@ export default function ProductsPage() {
           sellingPrice: parseFloat(editSellingPrice),
           defaultCostPrice: editDefaultCostPrice ? parseFloat(editDefaultCostPrice) : undefined,
           lowStockThreshold: parseInt(editLowStockThreshold || "3"),
-          description: editDescription.trim() || undefined,
+          description: editDescription.trim() || null,
           fragranceFamily: editFragranceFamily.trim() || null,
           concentration: editConcentration.trim() || null,
           fragranceNotes: editFragranceNotesCsv
@@ -433,6 +551,9 @@ export default function ProductsPage() {
           occasionTags: editOccasionTagsCsv
             ? editOccasionTagsCsv.split(",").map((s) => s.trim()).filter(Boolean)
             : [],
+          gender: editGender.trim() || null,
+          longevity: editLongevity.trim() || null,
+          sillage: editSillage.trim() || null,
           imageUrl: editImageUrl.trim() || null,
         }),
       });
@@ -731,6 +852,22 @@ export default function ProductsPage() {
                       <td className="py-3 px-4 text-muted-foreground">
                         <div>{p.category || "Perfumes"}</div>
                         {p.brand && <div className="text-[11px] text-muted-foreground/80">{p.brand}</div>}
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {formatGenderLabel(p.gender) && (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-secondary text-foreground text-[10px] font-medium">
+                              {formatGenderLabel(p.gender)}
+                            </span>
+                          )}
+                          {p.gender && p.fragranceFamily && p.description ? (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-success/10 text-success text-[10px] font-medium">
+                              Profile Ready
+                            </span>
+                          ) : (
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-warning/10 text-warning text-[10px] font-medium">
+                              Missing Profile
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4">
@@ -1054,34 +1191,137 @@ export default function ProductsPage() {
             />
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Fragrance Family (Optional)"
-              value={fragranceFamily}
-              onChange={(e) => setFragranceFamily(e.target.value)}
-              placeholder="e.g. Woody Spicy"
-            />
-            <Input
-              label="Concentration (Optional)"
-              value={concentration}
-              onChange={(e) => setConcentration(e.target.value)}
-              placeholder="e.g. EDP, Extrait"
-            />
-          </div>
+          <div className="p-3.5 rounded-2xl border border-border bg-secondary/20 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-foreground">
+                  Storefront Scent Profile
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Powers the customer Fragrance Finder &amp; product listings.
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                isLoading={addAutofilling}
+                onClick={() => handleAutofillProfile("add")}
+                className="gap-1.5 text-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Auto-Fill Scent Profile</span>
+              </Button>
+            </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Fragrance Notes (comma-separated)"
-              value={fragranceNotesCsv}
-              onChange={(e) => setFragranceNotesCsv(e.target.value)}
-              placeholder="Oud, Vanilla, Bergamot"
-            />
-            <Input
-              label="Occasion Tags (comma-separated)"
-              value={occasionTagsCsv}
-              onChange={(e) => setOccasionTagsCsv(e.target.value)}
-              placeholder="Evening, Office, Wedding"
-            />
+            {addAutofillMsg && (
+              <div className="text-[11px] font-medium text-muted-foreground">
+                {addAutofillMsg}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Select
+                label="Target Gender"
+                value={gender}
+                onChange={(e) => setGender(e.target.value)}
+                options={[
+                  { value: "", label: "Select gender..." },
+                  { value: "MEN", label: "For Men" },
+                  { value: "WOMEN", label: "For Women" },
+                  { value: "UNISEX", label: "Unisex (Both)" },
+                ]}
+              />
+              <Select
+                label="Fragrance Family"
+                value={fragranceFamily}
+                onChange={(e) => setFragranceFamily(e.target.value)}
+                options={[
+                  { value: "", label: "Select family..." },
+                  ...PRODUCT_FRAGRANCE_FAMILIES.map((f) => ({ value: f, label: f })),
+                  ...(fragranceFamily &&
+                  !PRODUCT_FRAGRANCE_FAMILIES.some(
+                    (f) => f.toLowerCase() === fragranceFamily.toLowerCase()
+                  )
+                    ? [{ value: fragranceFamily, label: fragranceFamily }]
+                    : []),
+                ]}
+              />
+              <Select
+                label="Concentration"
+                value={concentration}
+                onChange={(e) => setConcentration(e.target.value)}
+                options={[
+                  { value: "", label: "Select concentration..." },
+                  ...PRODUCT_CONCENTRATIONS.map((c) => ({ value: c, label: c })),
+                  ...(concentration &&
+                  !PRODUCT_CONCENTRATIONS.some(
+                    (c) => c.toLowerCase() === concentration.toLowerCase()
+                  )
+                    ? [{ value: concentration, label: concentration }]
+                    : []),
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Select
+                label="Longevity"
+                value={longevity}
+                onChange={(e) => setLongevity(e.target.value)}
+                options={[
+                  { value: "", label: "Select longevity..." },
+                  ...PRODUCT_LONGEVITY_OPTIONS.map((l) => ({ value: l, label: l })),
+                ]}
+              />
+              <Select
+                label="Projection / Sillage"
+                value={sillage}
+                onChange={(e) => setSillage(e.target.value)}
+                options={[
+                  { value: "", label: "Select projection..." },
+                  ...PRODUCT_SILLAGE_OPTIONS.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Key Scent Notes (comma-separated)"
+                value={fragranceNotesCsv}
+                onChange={(e) => setFragranceNotesCsv(e.target.value)}
+                placeholder="Bergamot, Oud, Vanilla"
+              />
+              <Input
+                label="Occasions (comma-separated)"
+                value={occasionTagsCsv}
+                onChange={(e) => setOccasionTagsCsv(e.target.value)}
+                placeholder="Daily, Evening, Date Night"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PRODUCT_OCCASION_OPTIONS.map((occ) => {
+                const active = occasionTagsCsv
+                  .split(",")
+                  .map((s) => s.trim().toLowerCase())
+                  .includes(occ.toLowerCase());
+                return (
+                  <button
+                    key={occ}
+                    type="button"
+                    onClick={() => toggleCsvTag(occasionTagsCsv, occ, setOccasionTagsCsv)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background text-muted-foreground border-border hover:border-foreground"
+                    }`}
+                  >
+                    {occ}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <ProductImageUploader
@@ -1093,10 +1333,10 @@ export default function ProductsPage() {
           />
 
           <Textarea
-            label="Product Description / Scent Notes"
+            label="Storefront Description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Top notes: Bergamot, Cardamom..."
+            placeholder="Describe the scent character, who wears it best, and its lasting impression..."
           />
 
           <div className="pt-2 flex gap-3">
@@ -1164,12 +1404,31 @@ export default function ProductsPage() {
               value={editBrand}
               onChange={(e) => setEditBrand(e.target.value)}
             />
-            <Input
-              label="Bottle Size"
-              value={editSize}
-              onChange={(e) => setEditSize(e.target.value)}
+            <Select
+              label="Category"
+              value={editCategory || "Perfumes"}
+              onChange={(e) => setEditCategory(e.target.value)}
+              options={[
+                { value: "Perfumes", label: "Perfumes" },
+                { value: "Oils", label: "Perfume Oils" },
+                { value: "Deodorants", label: "Deodorants & Sprays" },
+                { value: "Gift Sets", label: "Gift Sets" },
+                { value: "Accessories", label: "Accessories" },
+                ...(editCategory &&
+                !["Perfumes", "Oils", "Deodorants", "Gift Sets", "Accessories"].includes(
+                  editCategory
+                )
+                  ? [{ value: editCategory, label: editCategory }]
+                  : []),
+              ]}
             />
           </div>
+
+          <Input
+            label="Bottle Size"
+            value={editSize}
+            onChange={(e) => setEditSize(e.target.value)}
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <Input
@@ -1235,34 +1494,139 @@ export default function ProductsPage() {
               />
             )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Fragrance Family (Optional)"
-              value={editFragranceFamily}
-              onChange={(e) => setEditFragranceFamily(e.target.value)}
-              placeholder="e.g. Woody Spicy"
-            />
-            <Input
-              label="Concentration (Optional)"
-              value={editConcentration}
-              onChange={(e) => setEditConcentration(e.target.value)}
-              placeholder="e.g. EDP, Extrait"
-            />
-          </div>
+          <div className="p-3.5 rounded-2xl border border-border bg-secondary/20 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-foreground">
+                  Storefront Scent Profile
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  Powers the customer Fragrance Finder &amp; product listings.
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                isLoading={editAutofilling}
+                onClick={() => handleAutofillProfile("edit")}
+                className="gap-1.5 text-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Auto-Fill Scent Profile</span>
+              </Button>
+            </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Fragrance Notes (comma-separated)"
-              value={editFragranceNotesCsv}
-              onChange={(e) => setEditFragranceNotesCsv(e.target.value)}
-              placeholder="Oud, Vanilla, Bergamot"
-            />
-            <Input
-              label="Occasion Tags (comma-separated)"
-              value={editOccasionTagsCsv}
-              onChange={(e) => setEditOccasionTagsCsv(e.target.value)}
-              placeholder="Evening, Office, Wedding"
-            />
+            {editAutofillMsg && (
+              <div className="text-[11px] font-medium text-muted-foreground">
+                {editAutofillMsg}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Select
+                label="Target Gender"
+                value={editGender}
+                onChange={(e) => setEditGender(e.target.value)}
+                options={[
+                  { value: "", label: "Select gender..." },
+                  { value: "MEN", label: "For Men" },
+                  { value: "WOMEN", label: "For Women" },
+                  { value: "UNISEX", label: "Unisex (Both)" },
+                ]}
+              />
+              <Select
+                label="Fragrance Family"
+                value={editFragranceFamily}
+                onChange={(e) => setEditFragranceFamily(e.target.value)}
+                options={[
+                  { value: "", label: "Select family..." },
+                  ...PRODUCT_FRAGRANCE_FAMILIES.map((f) => ({ value: f, label: f })),
+                  ...(editFragranceFamily &&
+                  !PRODUCT_FRAGRANCE_FAMILIES.some(
+                    (f) => f.toLowerCase() === editFragranceFamily.toLowerCase()
+                  )
+                    ? [{ value: editFragranceFamily, label: editFragranceFamily }]
+                    : []),
+                ]}
+              />
+              <Select
+                label="Concentration"
+                value={editConcentration}
+                onChange={(e) => setEditConcentration(e.target.value)}
+                options={[
+                  { value: "", label: "Select concentration..." },
+                  ...PRODUCT_CONCENTRATIONS.map((c) => ({ value: c, label: c })),
+                  ...(editConcentration &&
+                  !PRODUCT_CONCENTRATIONS.some(
+                    (c) => c.toLowerCase() === editConcentration.toLowerCase()
+                  )
+                    ? [{ value: editConcentration, label: editConcentration }]
+                    : []),
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Select
+                label="Longevity"
+                value={editLongevity}
+                onChange={(e) => setEditLongevity(e.target.value)}
+                options={[
+                  { value: "", label: "Select longevity..." },
+                  ...PRODUCT_LONGEVITY_OPTIONS.map((l) => ({ value: l, label: l })),
+                ]}
+              />
+              <Select
+                label="Projection / Sillage"
+                value={editSillage}
+                onChange={(e) => setEditSillage(e.target.value)}
+                options={[
+                  { value: "", label: "Select projection..." },
+                  ...PRODUCT_SILLAGE_OPTIONS.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Key Scent Notes (comma-separated)"
+                value={editFragranceNotesCsv}
+                onChange={(e) => setEditFragranceNotesCsv(e.target.value)}
+                placeholder="Oud, Vanilla, Bergamot"
+              />
+              <Input
+                label="Occasions (comma-separated)"
+                value={editOccasionTagsCsv}
+                onChange={(e) => setEditOccasionTagsCsv(e.target.value)}
+                placeholder="Daily, Evening, Date Night"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PRODUCT_OCCASION_OPTIONS.map((occ) => {
+                const active = editOccasionTagsCsv
+                  .split(",")
+                  .map((s) => s.trim().toLowerCase())
+                  .includes(occ.toLowerCase());
+                return (
+                  <button
+                    key={occ}
+                    type="button"
+                    onClick={() =>
+                      toggleCsvTag(editOccasionTagsCsv, occ, setEditOccasionTagsCsv)
+                    }
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-background text-muted-foreground border-border hover:border-foreground"
+                    }`}
+                  >
+                    {occ}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <ProductImageUploader
@@ -1274,9 +1638,10 @@ export default function ProductsPage() {
           />
 
           <Textarea
-            label="Product Notes"
+            label="Storefront Description"
             value={editDescription}
             onChange={(e) => setEditDescription(e.target.value)}
+            placeholder="Describe the scent character, who wears it best, and its lasting impression..."
           />
 
           <div className="pt-2 flex gap-3">

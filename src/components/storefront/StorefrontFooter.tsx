@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowUpRight, MessageCircle, Phone } from "lucide-react";
 import { AVENCIA_CONNECT_CONFIG } from "@/lib/connect/config";
+import { getConfiguredDiscoveryLinks } from "@/lib/connect/contact";
 import {
   buildGeneralConciergeWhatsAppUrl,
   getAllStorefrontPhoneLines,
@@ -28,6 +29,7 @@ const STANDARD_PILLARS = [
 
 export function StorefrontFooter() {
   const lines = getAllStorefrontPhoneLines();
+  const discoveryLinks = getConfiguredDiscoveryLinks();
   const whatsappGeneral = buildGeneralConciergeWhatsAppUrl();
 
   return (
@@ -84,7 +86,7 @@ export function StorefrontFooter() {
           </div>
 
           {/* Boutique Index */}
-          <div className="md:col-span-3 space-y-4">
+          <div className="md:col-span-2 space-y-4">
             <h3 className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500">
               Boutique Index
             </h3>
@@ -119,6 +121,58 @@ export function StorefrontFooter() {
                   Customer Account
                 </Link>
               </li>
+            </ul>
+          </div>
+
+          {/* Client Care & Legal */}
+          <div className="md:col-span-2 space-y-4">
+            <h3 className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-500">
+              Client Care
+            </h3>
+            <ul className="space-y-2.5 sf-mono text-xs uppercase tracking-[0.14em] text-neutral-300">
+              <li>
+                <Link href="/about" className="hover:text-white transition-colors">
+                  Our House
+                </Link>
+              </li>
+              <li>
+                <Link href="/shipping-returns" className="hover:text-white transition-colors">
+                  Delivery &amp; Returns
+                </Link>
+              </li>
+              <li>
+                <Link href="/faq" className="hover:text-white transition-colors">
+                  FAQ
+                </Link>
+              </li>
+              <li>
+                <Link href="/contact" className="hover:text-white transition-colors">
+                  Concierge
+                </Link>
+              </li>
+              <li>
+                <Link href="/privacy" className="hover:text-white transition-colors">
+                  Privacy Policy
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" className="hover:text-white transition-colors">
+                  Terms of Service
+                </Link>
+              </li>
+              {discoveryLinks.instagramUrl && (
+                <li>
+                  <a
+                    href={discoveryLinks.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-white transition-colors inline-flex items-center gap-1"
+                  >
+                    <span>Instagram</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </a>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -157,6 +211,15 @@ export function StorefrontFooter() {
               ))}
             </div>
 
+            <div className="border border-white/15 bg-[#0A0A0A] px-4 py-3 space-y-1.5">
+              <div className="sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-400">
+                Mon–Sun · 8:00 AM – 7:00 PM GMT · Accra Delivery Only
+              </div>
+              <div className="sf-mono text-[10px] uppercase tracking-[0.14em] text-neutral-500">
+                MTN MoMo · Telecel Cash · Bank Transfer · Cash on Delivery
+              </div>
+            </div>
+
             <Link
               href="/connect"
               className="inline-flex items-center gap-1.5 sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400 hover:text-white underline underline-offset-4 pt-1"
@@ -177,9 +240,19 @@ export function StorefrontFooter() {
               aria-hidden="true"
               className="w-3.5 h-auto brightness-0 invert opacity-75"
             />
-            <span>Avencia Luxury Fragrances · Accra</span>
+            <span>© 2026 Avencia Luxury Fragrances · Accra</span>
           </div>
-          <div>Order requests verified personally prior to payment</div>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition-colors">
+              Terms
+            </Link>
+            <Link href="/shipping-returns" className="hover:text-white transition-colors">
+              48h Sealed Returns
+            </Link>
+          </div>
         </div>
       </div>
 

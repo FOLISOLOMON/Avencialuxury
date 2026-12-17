@@ -8,6 +8,7 @@ import {
   recordAndProcessStockArrival,
   buildStockArrivalIdempotencyKey,
 } from "./stock-matching";
+import { normalizeProductGender } from "@/lib/storefront/fragrance-taxonomy";
 
 export interface CreateProductInput {
   businessId: string;
@@ -22,6 +23,9 @@ export interface CreateProductInput {
   fragranceNotes?: string[] | null;
   concentration?: string | null;
   occasionTags?: string[] | null;
+  gender?: string | null;
+  longevity?: string | null;
+  sillage?: string | null;
   imageUrl?: string | null;
   sellingPrice: number;
   defaultCostPrice: number;
@@ -44,6 +48,9 @@ export interface UpdateProductInput {
   fragranceNotes?: string[] | null;
   concentration?: string | null;
   occasionTags?: string[] | null;
+  gender?: string | null;
+  longevity?: string | null;
+  sillage?: string | null;
   imageUrl?: string | null;
   sellingPrice?: number | null;
   defaultCostPrice?: number | null;
@@ -63,25 +70,33 @@ export async function createProduct(input: CreateProductInput) {
 
   const finalSku = input.sku?.trim() || generateProductSku(input.name, input.brand, input.size);
 
+  const normalizedGender =
+    input.gender !== undefined ? normalizeProductGender(input.gender) : undefined;
+
+  const createData: any = {
+    businessId: input.businessId,
+    name: input.name.trim(),
+    barcode: input.barcode?.trim() || null,
+    sku: finalSku,
+    description: input.description?.trim() || null,
+    category: input.category?.trim() || null,
+    brand: input.brand?.trim() || null,
+    size: input.size?.trim() || null,
+    fragranceFamily: input.fragranceFamily?.trim() || null,
+    fragranceNotes: normalizeStringList(input.fragranceNotes),
+    concentration: input.concentration?.trim() || null,
+    occasionTags: normalizeStringList(input.occasionTags),
+    imageUrl: input.imageUrl?.trim() || null,
+    sellingPrice: new Prisma.Decimal(input.sellingPrice),
+    defaultCostPrice: new Prisma.Decimal(input.defaultCostPrice),
+    lowStockThreshold: input.lowStockThreshold ?? 3,
+  };
+  if (normalizedGender !== undefined) createData.gender = normalizedGender;
+  if (input.longevity !== undefined) createData.longevity = input.longevity?.trim() || null;
+  if (input.sillage !== undefined) createData.sillage = input.sillage?.trim() || null;
+
   const product = await prisma.product.create({
-    data: {
-      businessId: input.businessId,
-      name: input.name.trim(),
-      barcode: input.barcode?.trim() || null,
-      sku: finalSku,
-      description: input.description?.trim() || null,
-      category: input.category?.trim() || null,
-      brand: input.brand?.trim() || null,
-      size: input.size?.trim() || null,
-      fragranceFamily: input.fragranceFamily?.trim() || null,
-      fragranceNotes: normalizeStringList(input.fragranceNotes),
-      concentration: input.concentration?.trim() || null,
-      occasionTags: normalizeStringList(input.occasionTags),
-      imageUrl: input.imageUrl?.trim() || null,
-      sellingPrice: new Prisma.Decimal(input.sellingPrice),
-      defaultCostPrice: new Prisma.Decimal(input.defaultCostPrice),
-      lowStockThreshold: input.lowStockThreshold ?? 3,
-    },
+    data: createData,
   });
 
   // If user entered initial stock, attach item to that batch (or fallback to latest active batch)
@@ -366,7 +381,7 @@ export async function getProductByBarcode(barcode: string, businessId: string) {
 export async function updateProduct(input: UpdateProductInput) {
   await ensureDefaultBusiness(input.businessId);
 
-  const data: Prisma.ProductUpdateInput = {};
+  const data: any = {};
   if (input.name) data.name = input.name.trim();
   if (input.barcode !== undefined) data.barcode = input.barcode?.trim() || null;
   if (input.sku !== undefined) data.sku = input.sku?.trim() || null;
@@ -378,6 +393,9 @@ export async function updateProduct(input: UpdateProductInput) {
   if (input.fragranceNotes !== undefined) data.fragranceNotes = normalizeStringList(input.fragranceNotes);
   if (input.concentration !== undefined) data.concentration = input.concentration?.trim() || null;
   if (input.occasionTags !== undefined) data.occasionTags = normalizeStringList(input.occasionTags);
+  if (input.gender !== undefined) data.gender = input.gender ? normalizeProductGender(input.gender) : null;
+  if (input.longevity !== undefined) data.longevity = input.longevity?.trim() || null;
+  if (input.sillage !== undefined) data.sillage = input.sillage?.trim() || null;
   if (input.imageUrl !== undefined) data.imageUrl = input.imageUrl?.trim() || null;
   if (input.sellingPrice !== undefined && input.sellingPrice !== null) {
     data.sellingPrice = new Prisma.Decimal(input.sellingPrice);

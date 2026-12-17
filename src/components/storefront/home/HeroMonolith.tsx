@@ -7,7 +7,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowDown, ArrowRight, Sparkles } from "lucide-react";
 import { MagneticButton } from "../motion/MagneticButton";
 import { ScentMistCanvas } from "../motion/ScentMistCanvas";
-import { HeroIntroCurtain } from "../motion/HeroIntroCurtain";
+import { HeroIntroCurtain, type HeroIntroCurtainState } from "../motion/HeroIntroCurtain";
 
 if (typeof window !== "undefined") {
   gsap.registerPlugin(ScrollTrigger);
@@ -28,7 +28,7 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const hudRefs = useRef<Array<HTMLElement | null>>([]);
 
-  const [playCurtain, setPlayCurtain] = useState(false);
+  const [curtainState, setCurtainState] = useState<HeroIntroCurtainState>("pending");
 
   useEffect(() => {
     const hero = heroRef.current;
@@ -37,17 +37,24 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
-    if (prefersReduced) return;
+    if (prefersReduced) {
+      document.documentElement.classList.add("sf-intro-seen");
+      setCurtainState("done");
+      return;
+    }
 
     let introDelay = 0;
     try {
       if (sessionStorage.getItem("avencia_intro_seen_v1") !== "1") {
         sessionStorage.setItem("avencia_intro_seen_v1", "1");
-        introDelay = 0.52;
-        setPlayCurtain(true);
+        introDelay = 1.18;
+        setCurtainState("play");
+      } else {
+        document.documentElement.classList.add("sf-intro-seen");
+        setCurtainState("done");
       }
     } catch {
-      // ignore sessionStorage access errors
+      setCurtainState("done");
     }
 
     const ctx = gsap.context(() => {
@@ -231,8 +238,8 @@ export function HeroMonolith({ tagline }: HeroMonolithProps) {
   return (
     <>
       <HeroIntroCurtain
-        active={playCurtain}
-        onComplete={() => setPlayCurtain(false)}
+        state={curtainState}
+        onComplete={() => setCurtainState("done")}
       />
 
       <section

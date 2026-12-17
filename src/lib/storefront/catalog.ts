@@ -35,6 +35,126 @@ async function getSoldUnitsByProductId(businessId: string): Promise<Map<string, 
   return map;
 }
 
+function isScentProfileColumnFallbackError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  const name = (err as { name?: string })?.name;
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return (
+    code === "P2022" ||
+    name === "PrismaClientValidationError" ||
+    ((msg.includes("Unknown field") || msg.includes("does not exist")) &&
+      (msg.includes("gender") || msg.includes("longevity") || msg.includes("sillage")))
+  );
+}
+
+function buildCatalogProductSelect(businessId: string, includeScentProfile: boolean): any {
+  return {
+    id: true,
+    name: true,
+    brand: true,
+    category: true,
+    size: true,
+    fragranceFamily: true,
+    fragranceNotes: true,
+    concentration: true,
+    occasionTags: true,
+    ...(includeScentProfile ? { gender: true, longevity: true, sillage: true } : {}),
+    description: true,
+    imageUrl: true,
+    sellingPrice: true,
+    lowStockThreshold: true,
+    isActive: true,
+    createdAt: true,
+    batchItems: {
+      where: {
+        quantityRemaining: { gt: 0 },
+        batch: {
+          businessId,
+          status: "ACTIVE",
+        },
+      },
+      select: {
+        quantityRemaining: true,
+        batch: {
+          select: { status: true },
+        },
+      },
+    },
+  };
+}
+
+async function fetchStorefrontProductsWithFallback(businessId: string) {
+  try {
+    return await prisma.product.findMany({
+      where: {
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, true),
+      orderBy: { createdAt: "desc" },
+    });
+  } catch (err) {
+    if (!isScentProfileColumnFallbackError(err)) throw err;
+    return await prisma.product.findMany({
+      where: {
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, false),
+      orderBy: { createdAt: "desc" },
+    });
+  }
+}
+
+async function fetchStorefrontProductByIdWithFallback(productId: string, businessId: string) {
+  try {
+    return await prisma.product.findFirst({
+      where: {
+        id: productId,
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, true),
+    });
+  } catch (err) {
+    if (!isScentProfileColumnFallbackError(err)) throw err;
+    return await prisma.product.findFirst({
+      where: {
+        id: productId,
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, false),
+    });
+  }
+}
+
+async function fetchStorefrontProductsByIdsWithFallback(
+  productIds: string[],
+  businessId: string
+): Promise<any[]> {
+  try {
+    return await prisma.product.findMany({
+      where: {
+        id: { in: productIds },
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, true),
+    });
+  } catch (err) {
+    if (!isScentProfileColumnFallbackError(err)) throw err;
+    return await prisma.product.findMany({
+      where: {
+        id: { in: productIds },
+        businessId,
+        isActive: true,
+      },
+      select: buildCatalogProductSelect(businessId, false),
+    });
+  }
+}
+
 /**
  * Fetches active, publicly displayable storefront products with strictly whitelisted fields.
  * Never queries or exposes purchase costs, batch costs, or supplier information.
@@ -58,49 +178,11 @@ export async function getStorefrontCatalog(
   const businessId = options.businessId || DEFAULT_BUSINESS_ID;
   const [currency, rawProducts, soldMap] = await Promise.all([
     getBusinessCurrency(businessId),
-    prisma.product.findMany({
-      where: {
-        businessId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        brand: true,
-        category: true,
-        size: true,
-        fragranceFamily: true,
-        fragranceNotes: true,
-        concentration: true,
-        occasionTags: true,
-        description: true,
-        imageUrl: true,
-        sellingPrice: true,
-        lowStockThreshold: true,
-        isActive: true,
-        createdAt: true,
-        batchItems: {
-          where: {
-            quantityRemaining: { gt: 0 },
-            batch: {
-              businessId,
-              status: "ACTIVE",
-            },
-          },
-          select: {
-            quantityRemaining: true,
-            batch: {
-              select: { status: true },
-            },
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
+    fetchStorefrontProductsWithFallback(businessId),
     getSoldUnitsByProductId(businessId),
   ]);
 
-  const mappedAll = rawProducts.map((p) =>
+  const mappedAll = rawProducts.map((p: any) =>
     toPublicStorefrontProduct(p, {
       currency,
       unitsSold: soldMap.get(p.id) || 0,
@@ -111,7 +193,7 @@ export async function getStorefrontCatalog(
   const facets = extractCatalogFacets(inStockAll);
 
   const filtered = filterAndSortStorefrontProducts(mappedAll, options);
-  const pageSize = Math.min(60, Math.max(1, options.pageSize || 24));
+  const pageSize = Math.min(250, Math.max(1, options.pageSize || 24));
   const totalFiltered = filtered.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
   const page = Math.min(totalPages, Math.max(1, options.page || 1));
@@ -138,43 +220,7 @@ export async function getStorefrontProductBySlugOrId(
 
   const [currency, product, soldAgg] = await Promise.all([
     getBusinessCurrency(businessId),
-    prisma.product.findFirst({
-      where: {
-        id: productId,
-        businessId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        brand: true,
-        category: true,
-        size: true,
-        fragranceFamily: true,
-        fragranceNotes: true,
-        concentration: true,
-        occasionTags: true,
-        description: true,
-        imageUrl: true,
-        sellingPrice: true,
-        lowStockThreshold: true,
-        isActive: true,
-        createdAt: true,
-        batchItems: {
-          where: {
-            quantityRemaining: { gt: 0 },
-            batch: {
-              businessId,
-              status: "ACTIVE",
-            },
-          },
-          select: {
-            quantityRemaining: true,
-            batch: { select: { status: true } },
-          },
-        },
-      },
-    }),
+    fetchStorefrontProductByIdWithFallback(productId, businessId),
     prisma.saleItem.aggregate({
       where: {
         productId,
@@ -188,7 +234,7 @@ export async function getStorefrontProductBySlugOrId(
   ]);
 
   if (!product) return null;
-  const dto = toPublicStorefrontProduct(product, {
+  const dto = toPublicStorefrontProduct(product as any, {
     currency,
     unitsSold: Number(soldAgg._sum.quantity || 0),
   });
@@ -205,50 +251,14 @@ export async function getStorefrontProductsByIds(
 
   const [currency, rows] = await Promise.all([
     getBusinessCurrency(businessId),
-    prisma.product.findMany({
-      where: {
-        id: { in: uniqueIds },
-        businessId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        brand: true,
-        category: true,
-        size: true,
-        fragranceFamily: true,
-        fragranceNotes: true,
-        concentration: true,
-        occasionTags: true,
-        description: true,
-        imageUrl: true,
-        sellingPrice: true,
-        lowStockThreshold: true,
-        isActive: true,
-        createdAt: true,
-        batchItems: {
-          where: {
-            quantityRemaining: { gt: 0 },
-            batch: {
-              businessId,
-              status: "ACTIVE",
-            },
-          },
-          select: {
-            quantityRemaining: true,
-            batch: { select: { status: true } },
-          },
-        },
-      },
-    }),
+    fetchStorefrontProductsByIdsWithFallback(uniqueIds, businessId),
   ]);
 
   const map = new Map<string, PublicStorefrontProduct>();
   for (const p of rows) {
     const dto = toPublicStorefrontProduct(p, { currency });
     if (dto.sellingPrice > 0) {
-      map.set(p.id, dto);
+      map.set(dto.id, dto);
     }
   }
   return map;

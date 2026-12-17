@@ -163,6 +163,14 @@
   .sf-card-sheen::after {
     transition: none !important;
   }
+  .sf-intro-curtain {
+    display: none !important;
+  }
+}
+
+/* Hide SSR intro curtain synchronously on repeat session views before hydration */
+html.sf-intro-seen .sf-intro-curtain {
+  display: none !important;
 }
 
 /* Keep desktop quick-add bar accessible on large touchscreens without hover */

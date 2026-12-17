@@ -42,6 +42,9 @@ export async function GET(
         fragranceNotes: p.fragranceNotes ?? [],
         concentration: p.concentration ?? null,
         occasionTags: p.occasionTags ?? [],
+        gender: p.gender ?? null,
+        longevity: p.longevity ?? null,
+        sillage: p.sillage ?? null,
         imageUrl: p.imageUrl ?? null,
         sellingPrice: p.sellingPrice,
         sellingPriceNum: p.sellingPriceNum ?? (typeof p.sellingPrice?.toNumber === "function" ? p.sellingPrice.toNumber() : Number(p.sellingPrice || 0)),
@@ -164,6 +167,24 @@ export async function PATCH(
           ? Array.isArray(body.occasionTags)
             ? body.occasionTags.map(String)
             : []
+          : undefined,
+      gender:
+        body.gender !== undefined
+          ? body.gender
+            ? String(body.gender).trim()
+            : null
+          : undefined,
+      longevity:
+        body.longevity !== undefined
+          ? body.longevity
+            ? String(body.longevity).trim()
+            : null
+          : undefined,
+      sillage:
+        body.sillage !== undefined
+          ? body.sillage
+            ? String(body.sillage).trim()
+            : null
           : undefined,
       imageUrl: validatedImageUrl,
       sellingPrice,

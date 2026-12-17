@@ -7,6 +7,7 @@ export const metadata = {
   title: "Shopping Bag",
   description:
     "Review your selected Avencia fragrances before submitting an order request.",
+  robots: { index: false, follow: false },
 };
 
 export default function CartPage() {

@@ -1,5 +1,7 @@
 import React from "react";
+import type { Metadata } from "next";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
+import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 import {
   CollectionsLookbookClient,
   type CollectionGroup,
@@ -7,14 +9,17 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Collections",
   description:
     "Explore Avencia Luxury fragrances grouped by category and fragrance family.",
+  alternates: {
+    canonical: `${getStorefrontBaseUrl()}/collections`,
+  },
 };
 
 export default async function CollectionsPage() {
-  const catalog = await getStorefrontCatalog({ page: 1, pageSize: 60 });
+  const catalog = await getStorefrontCatalog({ page: 1, pageSize: 250 });
 
   const groupsMap = new Map<string, typeof catalog.products>();
   for (const product of catalog.products) {

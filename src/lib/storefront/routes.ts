@@ -9,6 +9,11 @@ export const STOREFRONT_PUBLIC_PREFIXES = [
   "/order-status",
   "/contact",
   "/account",
+  "/privacy",
+  "/terms",
+  "/shipping-returns",
+  "/faq",
+  "/about",
 ] as const;
 
 export const INTERNAL_AUTH_PUBLIC_PREFIXES = [

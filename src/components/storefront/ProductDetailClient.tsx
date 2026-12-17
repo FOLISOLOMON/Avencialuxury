@@ -14,6 +14,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import type { PublicStorefrontProduct } from "@/lib/storefront/types";
+import { formatGenderLabel } from "@/lib/storefront/fragrance-taxonomy";
 import { formatCurrency } from "@/lib/utils";
 import { buildProductWhatsAppUrl } from "@/lib/storefront/whatsapp";
 import { ProductImage } from "./ProductImage";
@@ -186,13 +187,23 @@ export function ProductDetailClient({
     }, 2000);
   };
 
+  const genderLabel = formatGenderLabel(product.gender);
+  const specItems = [
+    product.size ? { label: "Volume", value: product.size } : null,
+    product.concentration ? { label: "Strength", value: product.concentration } : null,
+    product.fragranceFamily ? { label: "Family", value: product.fragranceFamily } : null,
+    genderLabel ? { label: "For Whom", value: genderLabel } : null,
+    product.longevity ? { label: "Longevity", value: product.longevity } : null,
+    product.sillage ? { label: "Projection", value: product.sillage } : null,
+  ].filter((item): item is { label: string; value: string } => Boolean(item));
+
   const whatsappUrl = buildProductWhatsAppUrl({
     name: product.name,
     size: product.size,
     concentration: product.concentration,
     sellingPrice: product.sellingPrice,
     currency: product.currency,
-    intent: "enquiry",
+    intent: isOut ? "availability" : "enquiry",
   });
 
   return (
@@ -299,32 +310,21 @@ export function ProductDetailClient({
           </div>
 
           {/* Hairline Spec Matrix */}
-          {(product.size || product.concentration || product.fragranceFamily) && (
-            <div className="grid grid-cols-3 border border-black/15 divide-x divide-black/15 bg-white">
-              <div className="p-3.5">
-                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
-                  Volume
+          {specItems.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 border-t border-l border-black/15 bg-white">
+              {specItems.map((item) => (
+                <div
+                  key={item.label}
+                  className="p-3.5 border-r border-b border-black/15"
+                >
+                  <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
+                    {item.label}
+                  </div>
+                  <div className="sf-mono text-xs font-medium text-black mt-1">
+                    {item.value}
+                  </div>
                 </div>
-                <div className="sf-mono text-xs font-medium text-black mt-1">
-                  {product.size || "—"}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
-                  Strength
-                </div>
-                <div className="sf-mono text-xs font-medium text-black mt-1">
-                  {product.concentration || "—"}
-                </div>
-              </div>
-              <div className="p-3.5">
-                <div className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
-                  Family
-                </div>
-                <div className="sf-mono text-xs font-medium text-black mt-1">
-                  {product.fragranceFamily || "—"}
-                </div>
-              </div>
+              ))}
             </div>
           )}
 
@@ -387,7 +387,11 @@ export function ProductDetailClient({
               className="sf-btn-ink sf-btn-ink-dark w-full h-12 px-6 border border-black text-black sf-mono text-[11px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>Enquire About This Scent on WhatsApp</span>
+              <span>
+                {isOut
+                  ? "Request Restock Alert on WhatsApp"
+                  : "Enquire About This Scent on WhatsApp"}
+              </span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
           </div>

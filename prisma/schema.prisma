@@ -231,6 +231,9 @@ model Product {
   fragranceNotes      String[]               @default([])
   concentration       String?
   occasionTags        String[]               @default([])
+  gender              String?
+  longevity           String?
+  sillage             String?
   imageUrl            String?
   sellingPrice        Decimal                @db.Decimal(12, 2)
   defaultCostPrice    Decimal                @db.Decimal(12, 2)

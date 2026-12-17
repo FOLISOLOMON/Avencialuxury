@@ -6,6 +6,7 @@ export const metadata = {
   title: "Customer Account",
   description:
     "Optional Avencia Luxury customer account for viewing order requests, purchase history, and scent preferences.",
+  robots: { index: false, follow: false },
 };
 
 export default function AccountPage() {

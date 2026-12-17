@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
-import { recommendFragrances } from "@/lib/storefront/catalog-core";
+import {
+  findClosestFragranceAlternatives,
+  recommendFragrances,
+} from "@/lib/storefront/catalog-core";
 import {
   checkDistributedRateLimit,
   getClientIpAddress,
@@ -14,6 +17,7 @@ const FinderSchema = z.object({
   concentration: z.string().max(60).optional().nullable(),
   budgetMax: z.number().positive().max(100000).optional().nullable(),
   intendedFor: z.string().max(40).optional().nullable(),
+  longevity: z.string().max(60).optional().nullable(),
 });
 
 export async function POST(req: Request) {
@@ -41,14 +45,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const catalog = await getStorefrontCatalog({ page: 1, pageSize: 60 });
+    const catalog = await getStorefrontCatalog({ page: 1, pageSize: 250 });
     const recommendations = recommendFragrances(catalog.products, parsed.data, 6);
+    const closestAlternatives =
+      recommendations.length === 0
+        ? findClosestFragranceAlternatives(catalog.products, parsed.data, 3)
+        : [];
 
     return NextResponse.json(
       {
         success: true,
         data: {
           recommendations,
+          closestAlternatives,
           facets: catalog.facets,
           totalAvailableCount: catalog.allInStockCount,
         },

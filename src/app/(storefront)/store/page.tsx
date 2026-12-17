@@ -1,6 +1,8 @@
 import React from "react";
+import type { Metadata } from "next";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
 import { buildGeneralConciergeWhatsAppUrl } from "@/lib/storefront/whatsapp";
+import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 import { AVENCIA_CONNECT_CONFIG } from "@/lib/connect/config";
 import { HeroMonolith } from "@/components/storefront/home/HeroMonolith";
 import { KineticMarquee } from "@/components/storefront/motion/KineticMarquee";
@@ -15,6 +17,15 @@ import { MarketingCampaignBanner } from "@/components/storefront/home/MarketingC
 import { getCachedPublicMarketingForRequest } from "@/lib/marketing/service";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Avencia Luxury — A Scent Worth Remembering",
+  description:
+    "Curated authentic luxury perfumes, Eau de Parfum, niche Extraits, and Accra boutique delivery by Avencia Luxury Fragrances.",
+  alternates: {
+    canonical: `${getStorefrontBaseUrl()}/store`,
+  },
+};
 
 export default async function StoreHomePage() {
   const [catalog, marketing] = await Promise.all([
@@ -85,9 +96,11 @@ export default async function StoreHomePage() {
   );
 
   const whatsappConcierge = buildGeneralConciergeWhatsAppUrl();
+  const introPrepaintScript = `(function(){try{if(window.matchMedia("(prefers-reduced-motion: reduce)").matches||sessionStorage.getItem("avencia_intro_seen_v1")==="1"){document.documentElement.classList.add("sf-intro-seen");}}catch(e){}})();`;
 
   return (
     <div className="bg-white text-black">
+      <script dangerouslySetInnerHTML={{ __html: introPrepaintScript }} />
       {/* 1. Layered Z-Depth Obsidian Cinema Hero */}
       <HeroMonolith tagline={AVENCIA_CONNECT_CONFIG.tagline} />
 
@@ -117,6 +130,27 @@ export default async function StoreHomePage() {
 
       {/* 6. High-Contrast 50/50 Atelier & Concierge Split */}
       <AtelierSplitBanner whatsappConcierge={whatsappConcierge} />
+
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Store",
+            name: "Avencia Luxury Fragrances",
+            description:
+              "Curated authentic luxury fragrances and boutique concierge delivery in Accra, Ghana.",
+            url: `${getStorefrontBaseUrl()}/store`,
+            telephone: AVENCIA_CONNECT_CONFIG.phoneLines[0]?.localNumber,
+            address: {
+              "@type": "PostalAddress",
+              addressLocality: "Accra",
+              addressCountry: "GH",
+            },
+            openingHours: "Mo-Su 08:00-19:00",
+          }).replace(/</g, "\\u003c"),
+        }}
+      />
     </div>
   );
 }

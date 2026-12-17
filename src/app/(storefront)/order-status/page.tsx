@@ -6,6 +6,7 @@ export const metadata = {
   title: "Track Order Request",
   description:
     "Check the confirmation status of your Avencia Luxury order request.",
+  robots: { index: false, follow: false },
 };
 
 export default async function OrderStatusPage({

@@ -343,15 +343,40 @@ export function CheckoutClient() {
 
           <div className="border-l-2 border-black bg-[#F4F4F4] p-4 flex items-start gap-3 text-xs text-neutral-700 leading-relaxed">
             <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-black" />
-            <div>
-              <strong className="text-black">
-                Order Request &amp; Confirmation:
-              </strong>{" "}
-              Submitting this form creates an order request awaiting Avencia&apos;s
-              review. You will not be charged here; we verify availability and
-              share final delivery &amp; payment instructions directly.
+            <div className="space-y-1.5">
+              <div>
+                <strong className="text-black">
+                  Order Request &amp; Confirmation:
+                </strong>{" "}
+                Submitting this form creates an order request awaiting Avencia&apos;s
+                review. You will not be charged here; we verify availability and
+                share final delivery &amp; payment instructions directly (Mon–Sun,
+                8:00 AM – 7:00 PM GMT).
+              </div>
+              <div className="text-[11px] text-neutral-600">
+                <strong className="text-black">Accra Delivery Only</strong> ·
+                Accepted after confirmation: MTN MoMo, Telecel Cash, Bank
+                Transfer, or Cash on Delivery. Unopened or damaged bottles may
+                be returned within 48 hours of delivery.
+              </div>
             </div>
           </div>
+
+          <p className="text-[11px] text-neutral-500 leading-relaxed">
+            By submitting this order request, you acknowledge our{" "}
+            <Link href="/terms" className="text-black underline">
+              Terms of Service
+            </Link>
+            ,{" "}
+            <Link href="/shipping-returns" className="text-black underline">
+              Delivery &amp; Returns Policy
+            </Link>
+            , and{" "}
+            <Link href="/privacy" className="text-black underline">
+              Privacy Policy
+            </Link>
+            .
+          </p>
 
           <button
             type="submit"

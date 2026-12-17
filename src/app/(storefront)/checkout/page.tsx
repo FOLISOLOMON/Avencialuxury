@@ -7,6 +7,7 @@ export const metadata = {
   title: "Order Request Checkout",
   description:
     "Submit an Avencia Luxury order request as a guest or signed-in customer.",
+  robots: { index: false, follow: false },
 };
 
 export default function CheckoutPage() {

@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowUpRight, Check, Plus, ShoppingBag } from "lucide-react";
 import type { PublicStorefrontProduct } from "@/lib/storefront/types";
+import { formatGenderLabel } from "@/lib/storefront/fragrance-taxonomy";
 import { formatCurrency } from "@/lib/utils";
 import { ProductImage } from "./ProductImage";
 import { useStorefrontCart } from "./StorefrontCartProvider";
@@ -26,6 +27,12 @@ export function ProductCard({
   const curtainRef = useRef<HTMLDivElement | null>(null);
   const addedTimerRef = useRef<number | null>(null);
   const isOut = product.availableQuantity <= 0;
+  const genderLabel = formatGenderLabel(product.gender);
+  const summaryText =
+    product.description?.trim() ||
+    (product.fragranceNotes.length > 0
+      ? product.fragranceNotes.slice(0, 3).join(" · ")
+      : null);
 
   useEffect(() => {
     const el = curtainRef.current;
@@ -158,13 +165,27 @@ export function ProductCard({
 
       {/* Typography & Pricing Below Image */}
       <div className="pt-4 flex-1 flex flex-col justify-between gap-3">
-        <div className="space-y-1">
-            {(product.fragranceFamily || product.concentration || product.category) && (
-            <p className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
-              {[product.fragranceFamily, product.concentration || product.category]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
+        <div className="space-y-1.5">
+          {(genderLabel || product.fragranceFamily || product.concentration || product.category || product.longevity) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {genderLabel && (
+                <span className="inline-block px-2 py-0.5 bg-black text-white sf-mono text-[9px] uppercase tracking-[0.18em]">
+                  {genderLabel}
+                </span>
+              )}
+              {(product.fragranceFamily || product.concentration || product.category) && (
+                <span className="sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-600">
+                  {[product.fragranceFamily, product.concentration || product.category]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+              {product.longevity && (
+                <span className="inline-block px-2 py-0.5 border border-black/15 bg-[#F4F4F4] text-neutral-700 sf-mono text-[9px] uppercase tracking-[0.14em]">
+                  {product.longevity}
+                </span>
+              )}
+            </div>
           )}
 
           <Link href={`/shop/${product.slug}`} className="block">
@@ -172,6 +193,12 @@ export function ProductCard({
               {product.name}
             </h3>
           </Link>
+
+          {summaryText && (
+            <p className="text-xs text-neutral-600 leading-relaxed line-clamp-2">
+              {summaryText}
+            </p>
+          )}
         </div>
 
         <div className="flex items-end justify-between gap-3 pt-1">

@@ -1,5 +1,7 @@
 import React from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 import {
   ArrowUpRight,
   Download,
@@ -15,10 +17,13 @@ import {
 import { ScentMistCanvas } from "@/components/storefront/motion/ScentMistCanvas";
 import { SplitHeading } from "@/components/storefront/motion/SplitHeading";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Concierge & Contact",
   description:
     "Connect directly with Avencia Luxury via WhatsApp, phone, or save our digital contact card.",
+  alternates: {
+    canonical: `${getStorefrontBaseUrl()}/contact`,
+  },
 };
 
 export default function ContactPage() {
