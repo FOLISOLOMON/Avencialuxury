@@ -21,12 +21,12 @@ export const AVENCIA_CONNECT_CONFIG = {
     {
       id: "phone-1",
       label: "CONTACT NUMBER",
-      localNumber: "0556703281",
+      localNumber: "0557513558",
     },
     {
       id: "phone-2",
       label: "CONTACT NUMBER",
-      localNumber: "0557513558",
+      localNumber: "0556703281",
     },
   ] as readonly ConnectPhoneLine[],
 } as const;

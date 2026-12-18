@@ -285,12 +285,12 @@ describe("Avencia Luxury Hybrid Storefront — Unit, Security & Integration Cont
 
   describe("4. WhatsApp Links & Rate Limiter", () => {
     it("uses real Avencia numbers from AVENCIA_CONNECT_CONFIG", () => {
-      assert.equal(AVENCIA_CONNECT_CONFIG.phoneLines[0].localNumber, "0556703281");
+      assert.equal(AVENCIA_CONNECT_CONFIG.phoneLines[0].localNumber, "0557513558");
       const url = buildWhatsAppHref(
         AVENCIA_CONNECT_CONFIG.phoneLines[0].localNumber,
         "Hello Avencia!"
       );
-      assert.ok(url.startsWith("https://wa.me/233556703281?text="));
+      assert.ok(url.startsWith("https://wa.me/233557513558?text="));
     });
 
     it("blocks requests exceeding sliding window limit", () => {

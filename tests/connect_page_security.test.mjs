@@ -216,8 +216,8 @@ describe("Avencia /connect Digital Contact Page & Security Contracts", () => {
         "FN:Avencia",
         "ORG:Avencia",
         "TITLE:Luxury Fragrances",
-        "TEL;TYPE=CELL,VOICE:+233556703281",
         "TEL;TYPE=CELL,VOICE:+233557513558",
+        "TEL;TYPE=CELL,VOICE:+233556703281",
         "NOTE:A Scent Worth Remembering.",
         "END:VCARD",
       ]);
