@@ -10,11 +10,11 @@ import { buildOrderWhatsAppUrl } from "@/lib/storefront/whatsapp";
 const STATUS_LABELS: Record<string, string> = {
   AWAITING_REVIEW: "Awaiting Avencia Confirmation",
   CONFIRMED: "Confirmed by Avencia",
-  AWAITING_PAYMENT: "Awaiting Payment",
+  PROCESSING: "Preparing Order",
+  READY_FOR_DELIVERY: "Ready for Pickup / Delivery",
+  AWAITING_PAYMENT: "Payment on Delivery",
   PARTIALLY_PAID: "Partially Paid",
   PAID: "Paid",
-  PROCESSING: "Preparing Order",
-  READY_FOR_DELIVERY: "Ready for Delivery",
   COMPLETED: "Completed",
   CANCELLED: "Cancelled",
   REJECTED: "Unavailable / Declined",
@@ -23,9 +23,9 @@ const STATUS_LABELS: Record<string, string> = {
 const TIMELINE_STAGES = [
   { key: "REQUESTED", label: "Requested" },
   { key: "CONFIRMED", label: "Confirmed" },
-  { key: "PAYMENT", label: "Payment" },
   { key: "PREPARING", label: "Preparing" },
   { key: "READY", label: "Ready" },
+  { key: "PAYMENT", label: "Payment" },
   { key: "COMPLETED", label: "Completed" },
 ] as const;
 
@@ -35,13 +35,13 @@ function getTimelineStageIndex(status: string): number {
       return 0;
     case "CONFIRMED":
       return 1;
+    case "PROCESSING":
+      return 2;
+    case "READY_FOR_DELIVERY":
+      return 3;
     case "AWAITING_PAYMENT":
     case "PARTIALLY_PAID":
     case "PAID":
-      return 2;
-    case "PROCESSING":
-      return 3;
-    case "READY_FOR_DELIVERY":
       return 4;
     case "COMPLETED":
       return 5;

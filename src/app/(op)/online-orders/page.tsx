@@ -70,9 +70,10 @@ const STATUS_TABS = [
   { key: "ALL", label: "All" },
   { key: "AWAITING_REVIEW", label: "Awaiting Review" },
   { key: "CONFIRMED", label: "Confirmed" },
-  { key: "AWAITING_PAYMENT", label: "Awaiting Payment" },
-  { key: "PAID", label: "Paid" },
+  { key: "PROCESSING", label: "Preparing" },
   { key: "READY_FOR_DELIVERY", label: "Ready" },
+  { key: "AWAITING_PAYMENT", label: "Payment" },
+  { key: "PAID", label: "Paid" },
   { key: "COMPLETED", label: "Completed" },
   { key: "CANCELLED", label: "Cancelled" },
   { key: "REJECTED", label: "Rejected" },
@@ -711,17 +712,22 @@ export default function OnlineOrdersPage() {
                         </button>
 
                         <div className="flex flex-wrap gap-1.5">
-                          {["AWAITING_PAYMENT", "PROCESSING", "READY_FOR_DELIVERY", "COMPLETED"].map(
+                          {[
+                            { key: "PROCESSING", label: "Mark Preparing" },
+                            { key: "READY_FOR_DELIVERY", label: "Mark Ready for Pickup / Delivery" },
+                            { key: "AWAITING_PAYMENT", label: "Mark Awaiting Payment" },
+                            { key: "COMPLETED", label: "Mark Completed" },
+                          ].map(
                             (st) =>
-                              st !== selectedOrder.status && (
+                              st.key !== selectedOrder.status && (
                                 <button
-                                  key={st}
+                                  key={st.key}
                                   type="button"
                                   disabled={busyId === selectedOrder.id}
-                                  onClick={() => handleStatusUpdate(selectedOrder, st)}
+                                  onClick={() => handleStatusUpdate(selectedOrder, st.key)}
                                   className="px-2.5 py-1 rounded-lg border border-border text-[10px] font-medium hover:bg-secondary"
                                 >
-                                  Mark {st.replace(/_/g, " ")}
+                                  {st.label}
                                 </button>
                               )
                           )}

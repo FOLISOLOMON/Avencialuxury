@@ -855,4 +855,54 @@ describe("Avencia Storefront — Poor-Network Retries, Customer Isolation, Parti
     assert.equal(completed.status, "COMPLETED");
     assert.ok(completed.completedAt instanceof Date);
   });
+
+  it("supports payment-on-delivery fulfillment lifecycle: CONFIRMED -> PROCESSING -> READY_FOR_DELIVERY -> PAID -> COMPLETED", async () => {
+    const res = await createOnlineOrder({
+      businessId: "biz_test",
+      customerName: "Ama Mensah",
+      customerPhone: "0551112222",
+      deliveryLocation: "Cantonments, Accra",
+      idempotencyKey: "sf_pod_lifecycle_001",
+      items: [{ productId: "prod_after12", quantity: 1 }],
+    });
+    const orderRecord = store.state.onlineOrders[0];
+
+    await updateOnlineOrderStatus({
+      orderId: orderRecord.id,
+      businessId: "biz_test",
+      actorId: "owner_1",
+      nextStatus: "CONFIRMED",
+    });
+    await updateOnlineOrderStatus({
+      orderId: orderRecord.id,
+      businessId: "biz_test",
+      actorId: "owner_1",
+      nextStatus: "PROCESSING",
+    });
+    await updateOnlineOrderStatus({
+      orderId: orderRecord.id,
+      businessId: "biz_test",
+      actorId: "owner_1",
+      nextStatus: "READY_FOR_DELIVERY",
+    });
+
+    // Convert to fully paid POS sale after order is already READY_FOR_DELIVERY
+    const conv = await convertOnlineOrderToSale({
+      orderId: orderRecord.id,
+      businessId: "biz_test",
+      actorId: "owner_1",
+      paymentMethod: "CASH",
+      amountPaid: 420,
+    });
+    assert.equal(conv.order.status, "PAID");
+    assert.equal(store.state.batchItems[0].quantityRemaining, 4);
+
+    const completed = await updateOnlineOrderStatus({
+      orderId: orderRecord.id,
+      businessId: "biz_test",
+      actorId: "owner_1",
+      nextStatus: "COMPLETED",
+    });
+    assert.equal(completed.status, "COMPLETED");
+  });
 });
