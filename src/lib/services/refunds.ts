@@ -338,6 +338,28 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
     { maxWait: 10000, timeout: 20000 }
   );
 
+  try {
+    const postSale = await prisma.sale.findUnique({
+      where: { id: input.saleId },
+      select: { id: true, status: true, subtotal: true, discount: true },
+    });
+    if (postSale && postSale.status === "REFUNDED") {
+      await prisma.promoRedemption.updateMany({
+        where: { businessId: input.businessId, saleId: postSale.id, status: "COMPLETED" },
+        data: { status: "REFUNDED", refundedAt: new Date() },
+      });
+      const { reverseReferralRewardForSale } = await import("@/lib/marketing/referrals");
+      await reverseReferralRewardForSale(
+        input.businessId,
+        postSale.id,
+        `Sale refunded (${createdRefund.refundNumber})`,
+        input.userId || null
+      );
+    }
+  } catch (err) {
+    console.error("Failed to sync promo/referral reversal after sale refund:", err);
+  }
+
   if (createdRefund.customerId) {
     try {
       await recomputeCustomerDerivedPreferences(input.businessId, createdRefund.customerId);

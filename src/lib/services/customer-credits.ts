@@ -31,9 +31,9 @@ export function computeNetCustomerCreditPesewas(
       e.amountPesewas !== null && e.amountPesewas !== undefined
         ? Number(e.amountPesewas)
         : toPesewas(e.amount as any);
-    if (e.type === "REFUND_ISSUANCE" || e.type === "REVERSAL") {
+    if (e.type === "REFUND_ISSUANCE" || e.type === "REVERSAL" || e.type === "REFERRAL_REWARD") {
       balanceP += amtP;
-    } else if (e.type === "CREDIT_REDEMPTION" || e.type === "CASH_PAYOUT") {
+    } else if (e.type === "CREDIT_REDEMPTION" || e.type === "CASH_PAYOUT" || e.type === "REFERRAL_REVERSAL") {
       balanceP -= amtP;
     }
   }
@@ -78,7 +78,7 @@ export async function redeemCustomerCredit(input: RedeemCustomerCreditInput) {
     throw new Error("Credit redemption amount must be greater than zero.");
   }
 
-  return prisma.$transaction(
+  const result = await prisma.$transaction(
     async (tx) => {
       await acquireFailClosedAdvisoryLock(tx, `${input.businessId}:cust_credit:${input.customerId}`);
 
@@ -141,6 +141,17 @@ export async function redeemCustomerCredit(input: RedeemCustomerCreditInput) {
     },
     { maxWait: 10000, timeout: 20000 }
   );
+
+  if (result.nextBalanceDue === 0) {
+    try {
+      const { issueReferralRewardForSale } = await import("@/lib/marketing/referrals");
+      await issueReferralRewardForSale(input.businessId, input.saleId, input.userId || null);
+    } catch (err) {
+      console.error("Failed to evaluate referral reward after customer credit settlement:", err);
+    }
+  }
+
+  return result;
 }
 
 /**
@@ -153,7 +164,7 @@ export async function payoutCustomerCredit(input: PayoutCustomerCreditInput) {
     throw new Error("Credit payout amount must be greater than zero.");
   }
 
-  return prisma.$transaction(
+  const result = await prisma.$transaction(
     async (tx) => {
       await acquireFailClosedAdvisoryLock(tx, `${input.businessId}:cust_credit:${input.customerId}`);
 

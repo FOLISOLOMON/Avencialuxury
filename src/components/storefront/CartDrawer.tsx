@@ -15,6 +15,7 @@ import {
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { formatCurrency } from "@/lib/utils";
 import { ProductImage } from "./ProductImage";
+import { FreeDeliveryProgressBar } from "./FreeDeliveryProgressBar";
 import { useDialogA11y } from "@/hooks/useDialogA11y";
 import { useStorefrontMotion } from "./motion/StorefrontMotionProvider";
 
@@ -30,6 +31,8 @@ export function CartDrawer() {
     updateQuantity,
     removeItem,
     estimatedSubtotal,
+    incentives,
+    deliveryZone,
   } = useStorefrontCart();
 
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -285,6 +288,12 @@ export function CartDrawer() {
         {/* Obsidian Summary Footer */}
         {entries.length > 0 && (
           <div className="px-6 py-5 bg-[#0A0A0A] text-white border-t border-white/15 space-y-4">
+            <FreeDeliveryProgressBar
+              incentives={incentives}
+              merchandiseSubtotal={estimatedSubtotal}
+              deliveryZone={deliveryZone}
+              variant="dark"
+            />
             <div className="flex items-center justify-between">
               <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
                 Estimated Subtotal

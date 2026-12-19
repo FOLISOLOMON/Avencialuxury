@@ -252,8 +252,27 @@ export async function recordSalePayments(
 
     // 3. Post to Financial Core Ledger if enabled
     if (autoPostLedger) {
+      const uniqueAccountCodes = Array.from(
+        new Set(["1210", ...payments.map((p) => getTenderAccountCode(p.paymentMethod))])
+      );
+      const accountByCode = new Map<string, any>();
+      if (typeof (tx as any).account?.findMany === "function") {
+        const fetchedAccounts = await (tx as any).account.findMany({
+          where: { businessId, code: { in: uniqueAccountCodes } },
+        });
+        for (const acc of fetchedAccounts) {
+          accountByCode.set(acc.code, acc);
+        }
+      }
+      const resolveAccount = async (code: string) => {
+        if (accountByCode.has(code)) return accountByCode.get(code);
+        const acc = await getAccountByCode(businessId, code, tx);
+        if (acc) accountByCode.set(code, acc);
+        return acc;
+      };
+
       // Find Accounts Receivable (1210)
-      const arAccount = await getAccountByCode(businessId, "1210", tx);
+      const arAccount = await resolveAccount("1210");
       if (!arAccount) {
         throw new Error("Financial Ledger Error: Accounts Receivable account (1210) not provisioned.");
       }
@@ -283,7 +302,7 @@ export async function recordSalePayments(
 
       for (const p of payments) {
         const tenderCode = getTenderAccountCode(p.paymentMethod);
-        const tenderAccount = await getAccountByCode(businessId, tenderCode, tx);
+        const tenderAccount = await resolveAccount(tenderCode);
         if (!tenderAccount) {
           throw new Error(`Financial Ledger Error: Tender account (${tenderCode}) not provisioned.`);
         }
@@ -316,12 +335,21 @@ export async function recordSalePayments(
         tx
       );
 
-      // Link eventId back to SalePayment records
-      for (const sp of recordedPayments) {
-        await tx.salePayment.update({
-          where: { id: sp.id },
-          data: { eventId: financialEvent.id },
-        });
+      // Batch-link eventId back to all recorded SalePayment rows in one query
+      if (recordedPayments.length > 0) {
+        if (typeof (tx as any).salePayment?.updateMany === "function") {
+          await tx.salePayment.updateMany({
+            where: { id: { in: recordedPayments.map((sp) => sp.id) } },
+            data: { eventId: financialEvent.id },
+          });
+        } else {
+          for (const sp of recordedPayments) {
+            await tx.salePayment.update({
+              where: { id: sp.id },
+              data: { eventId: financialEvent.id },
+            });
+          }
+        }
       }
     }
 

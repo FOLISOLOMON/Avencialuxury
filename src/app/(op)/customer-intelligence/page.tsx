@@ -87,6 +87,9 @@ function CustomerIntelligenceContent() {
   const [overview, setOverview] = useState<any>(null);
   const [profiles, setProfiles] = useState<any[]>([]);
   const [interests, setInterests] = useState<any[]>([]);
+  const [waitlistGroups, setWaitlistGroups] = useState<any[]>([]);
+  const [waitlistViewMode, setWaitlistViewMode] = useState<"GROUPED" | "LIST">("GROUPED");
+  const [expandedWaitlistProductId, setExpandedWaitlistProductId] = useState<string | null>(null);
   const [matches, setMatches] = useState<any[]>([]);
   const [contactHistory, setContactHistory] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -130,19 +133,21 @@ function CustomerIntelligenceContent() {
       if (eventIdFilter) matchParams.set("eventId", eventIdFilter);
       if (matchStatusFilter !== "ALL") matchParams.set("contactStatus", matchStatusFilter);
 
-      const [ovRes, profRes, intRes, matchRes, histRes, prodRes] = await Promise.all([
+      const [ovRes, profRes, intRes, waitlistRes, matchRes, histRes, prodRes] = await Promise.all([
         fetch("/api/customer-intelligence/overview"),
         fetch("/api/customer-intelligence/profiles"),
         fetch(`/api/customer-intelligence/interests?status=${interestStatusFilter}`),
+        fetch(`/api/customer-intelligence/waitlist?status=${interestStatusFilter}`),
         fetch(`/api/customer-intelligence/matches?${matchParams.toString()}`),
         fetch("/api/customer-intelligence/contact-history"),
         fetch("/api/products"),
       ]);
 
-      const [ovJson, profJson, intJson, matchJson, histJson, prodJson] = await Promise.all([
+      const [ovJson, profJson, intJson, waitlistJson, matchJson, histJson, prodJson] = await Promise.all([
         ovRes.json(),
         profRes.json(),
         intRes.json(),
+        waitlistRes.json(),
         matchRes.json(),
         histRes.json(),
         prodRes.json(),
@@ -151,6 +156,7 @@ function CustomerIntelligenceContent() {
       if (ovJson.success) setOverview(ovJson.data);
       if (profJson.success) setProfiles(profJson.data || []);
       if (intJson.success) setInterests(intJson.data || []);
+      if (waitlistJson.success) setWaitlistGroups(waitlistJson.data || []);
       if (matchJson.success) setMatches(matchJson.data || []);
       if (histJson.success) setContactHistory(histJson.data || []);
       if (prodJson.success) setProducts(prodJson.data || []);
@@ -688,18 +694,237 @@ function CustomerIntelligenceContent() {
                 </form>
               </Card>
 
-              <FilterChips
-                options={[
-                  { id: "ALL", label: "All Statuses" },
-                  { id: "ACTIVE", label: "Active" },
-                  { id: "FULFILLED", label: "Fulfilled" },
-                  { id: "CANCELLED", label: "Cancelled" },
-                ]}
-                selected={interestStatusFilter}
-                onChange={(v) => setInterestStatusFilter(v as any)}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <FilterChips
+                  options={[
+                    { id: "ALL", label: "All Statuses" },
+                    { id: "ACTIVE", label: "Active" },
+                    { id: "FULFILLED", label: "Fulfilled" },
+                    { id: "CANCELLED", label: "Cancelled" },
+                  ]}
+                  selected={interestStatusFilter}
+                  onChange={(v) => setInterestStatusFilter(v as any)}
+                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setWaitlistViewMode("GROUPED")}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                      waitlistViewMode === "GROUPED"
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-card text-muted-foreground border-border"
+                    }`}
+                  >
+                    By Product ({waitlistGroups.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWaitlistViewMode("LIST")}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border ${
+                      waitlistViewMode === "LIST"
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-card text-muted-foreground border-border"
+                    }`}
+                  >
+                    All Requests ({filteredInterests.length})
+                  </button>
+                </div>
+              </div>
 
-              {filteredInterests.length === 0 ? (
+              {waitlistViewMode === "GROUPED" ? (
+                waitlistGroups.length === 0 ? (
+                  <EmptyState
+                    title="No waitlist demand yet"
+                    description="Storefront Notify-Me requests and staff-recorded restock interests appear grouped by product here."
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {waitlistGroups.map((group) => {
+                      const isExpanded =
+                        expandedWaitlistProductId === group.productId ||
+                        waitlistGroups.length <= 3;
+                      return (
+                        <Card key={group.productId} className="p-4 border-border space-y-3">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-12 h-14 rounded border border-border bg-secondary/40 overflow-hidden shrink-0 flex items-center justify-center">
+                                {group.productImageUrl ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={group.productImageUrl}
+                                    alt={group.productName}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Heart className="w-4 h-4 text-muted-foreground" />
+                                )}
+                              </div>
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-semibold text-foreground">
+                                    {group.productName}
+                                    {group.productSize ? ` (${group.productSize})` : ""}
+                                  </span>
+                                  <Badge variant={group.isInStock ? "success" : "secondary"}>
+                                    {group.isInStock
+                                      ? `In Stock (${group.availableQuantity})`
+                                      : "Out of Stock"}
+                                  </Badge>
+                                  <Badge variant="gold">
+                                    {group.interestedCount} Interested
+                                  </Badge>
+                                  {group.readyToNotifyCount > 0 && (
+                                    <Badge variant="warning">
+                                      {group.readyToNotifyCount} Ready to Notify
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {group.productBrand || "Avencia"} • {group.contactedCount} contacted
+                                </div>
+                              </div>
+                            </div>
+
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setExpandedWaitlistProductId(
+                                  isExpanded && waitlistGroups.length > 3
+                                    ? null
+                                    : group.productId
+                                )
+                              }
+                            >
+                              {isExpanded ? "Hide Customers" : `View Customers (${group.customers.length})`}
+                            </Button>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="divide-y divide-border border-t border-border pt-2">
+                              {group.customers.map((c: any) => {
+                                const linkedMatch = c.matchId
+                                  ? matches.find((m) => m.id === c.matchId) || null
+                                  : null;
+                                return (
+                                  <div
+                                    key={c.interestId}
+                                    className="py-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5"
+                                  >
+                                    <div className="space-y-1 min-w-0">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="text-xs font-semibold text-foreground">
+                                          {c.customerName}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                          {c.whatsappNumber || "No phone"}
+                                        </span>
+                                        <Badge variant="outline">
+                                          {c.source === "CUSTOMER_REQUEST" ? "Storefront" : "Staff"}
+                                        </Badge>
+                                        <Badge
+                                          variant={
+                                            c.contactStatus === "NOT_CONTACTED"
+                                              ? "secondary"
+                                              : "info"
+                                          }
+                                        >
+                                          {String(c.contactStatus).replace(/_/g, " ")}
+                                        </Badge>
+                                        {c.identityConflictNote && (
+                                          <Badge variant="warning">Identity Review</Badge>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] text-muted-foreground">
+                                        Requested {new Date(c.requestedAt).toLocaleDateString()}
+                                        {c.whatsappOpenedAt
+                                          ? ` • WhatsApp opened ${new Date(c.whatsappOpenedAt).toLocaleDateString()}`
+                                          : ""}
+                                        {c.contactedAt
+                                          ? ` • Marked contacted ${new Date(c.contactedAt).toLocaleDateString()}`
+                                          : ""}
+                                      </div>
+                                      {c.identityConflictNote && (
+                                        <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                                          {c.identityConflictNote}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                      {group.isInStock && linkedMatch ? (
+                                        <>
+                                          <Button
+                                            size="sm"
+                                            className="bg-emerald-600 hover:bg-emerald-700 text-white border-transparent"
+                                            leftIcon={<Share2 className="w-3.5 h-3.5" />}
+                                            onClick={() => {
+                                              setSelectedMatch(linkedMatch);
+                                              setMatchSheetOpen(true);
+                                            }}
+                                          >
+                                            Notify on WhatsApp
+                                          </Button>
+                                          {c.contactStatus !== "MARKED_CONTACTED" && (
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={async () => {
+                                                await fetch(
+                                                  `/api/customer-intelligence/matches/${linkedMatch.id}/status`,
+                                                  {
+                                                    method: "PATCH",
+                                                    headers: { "Content-Type": "application/json" },
+                                                    body: JSON.stringify({
+                                                      status: "MARKED_CONTACTED",
+                                                      note: "Marked contacted from product waitlist",
+                                                    }),
+                                                  }
+                                                );
+                                                await fetchAll();
+                                              }}
+                                            >
+                                              Mark Sent
+                                            </Button>
+                                          )}
+                                        </>
+                                      ) : group.isInStock && c.manualWhatsAppUrl ? (
+                                        <a
+                                          href={c.manualWhatsAppUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium"
+                                        >
+                                          <Share2 className="w-3.5 h-3.5" />
+                                          <span>WhatsApp</span>
+                                        </a>
+                                      ) : (
+                                        <span className="text-[11px] text-muted-foreground">
+                                          Awaiting Stock
+                                        </span>
+                                      )}
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => {
+                                          setSelectedCustomerId(c.customerId);
+                                          setProfileSheetOpen(true);
+                                        }}
+                                      >
+                                        Profile
+                                      </Button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </Card>
+                      );
+                    })}
+                  </div>
+                )
+              ) : filteredInterests.length === 0 ? (
                 <EmptyState
                   title="No interested product records"
                   description="Record customer restock requests here or from any customer profile."
@@ -732,7 +957,7 @@ function CustomerIntelligenceContent() {
                           {item.notifyOnRestock && <Badge variant="gold">Restock Alert</Badge>}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {item.customer?.phone || "No phone"} • Recorded {new Date(item.createdAt).toLocaleDateString()}
+                          {item.requestedPhone || item.customer?.phone || "No phone"} • Recorded {new Date(item.createdAt).toLocaleDateString()}
                           {item.notes ? ` • ${item.notes}` : ""}
                         </div>
                       </div>

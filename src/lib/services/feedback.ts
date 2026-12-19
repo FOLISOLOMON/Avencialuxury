@@ -55,7 +55,7 @@ export interface FeedbackFilterOptions {
   offset?: number;
 }
 
-const VALID_SOURCES: FeedbackSourceType[] = ["PHONE", "WHATSAPP", "IN_PERSON", "OTHER"];
+const VALID_SOURCES: FeedbackSourceType[] = ["PHONE", "WHATSAPP", "IN_PERSON", "STOREFRONT_VERIFIED", "OTHER"];
 const VALID_CATEGORIES: FeedbackCategoryType[] = [
   "LONGEVITY",
   "FRAGRANCE_SCENT",
@@ -217,7 +217,10 @@ export async function createFeedback(input: CreateFeedbackInput, authUser: { id:
 export async function getFeedbackList(businessId: string, options: FeedbackFilterOptions) {
   await ensureDefaultBusiness(businessId);
 
-  const where: any = { businessId };
+  const where: any = {
+    businessId,
+    OR: [{ isVerifiedPurchase: false }, { reviewStatus: { not: "REQUESTED" } }],
+  };
 
   // Strict worker scoping: Workers only see feedback they personally recorded
   if (options.userRole === "WORKER") {
@@ -268,15 +271,16 @@ export async function getFeedbackList(businessId: string, options: FeedbackFilte
 
   if (options.search && options.search.trim()) {
     const q = options.search.trim();
-    where.OR = [
+    const searchClauses: any[] = [
       { comments: { contains: q, mode: "insensitive" } },
       { customer: { name: { contains: q, mode: "insensitive" } } },
       { product: { name: { contains: q, mode: "insensitive" } } },
     ];
     // Owners can also search in internal notes
     if (options.userRole === "OWNER") {
-      where.OR.push({ internalNotes: { contains: q, mode: "insensitive" } });
+      searchClauses.push({ internalNotes: { contains: q, mode: "insensitive" } });
     }
+    where.AND = [{ OR: searchClauses }];
   }
 
   const limit = Math.min(100, Math.max(1, options.limit || 50));
@@ -601,7 +605,10 @@ export async function getProductInsightsService(
     throw new Error("Forbidden: Product Insights are restricted to the business owner.");
   }
 
-  const where: any = { businessId };
+  const where: any = {
+    businessId,
+    OR: [{ isVerifiedPurchase: false }, { reviewStatus: { not: "REQUESTED" } }],
+  };
   if (options?.productId) {
     where.productId = options.productId;
   }

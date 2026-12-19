@@ -19,6 +19,7 @@ import { StaggerGrid } from "./motion/StaggerGrid";
 interface ShopCatalogClientProps {
   initialProducts: PublicStorefrontProduct[];
   facets: StorefrontCatalogFacets;
+  soldOutCount?: number;
   initialCategory?: string;
   initialFamily?: string;
   initialSearch?: string;
@@ -27,6 +28,7 @@ interface ShopCatalogClientProps {
 export function ShopCatalogClient({
   initialProducts,
   facets,
+  soldOutCount = 0,
   initialCategory = "",
   initialFamily = "",
   initialSearch = "",
@@ -38,6 +40,7 @@ export function ShopCatalogClient({
   const [gender, setGender] = useState("");
   const [brand, setBrand] = useState("");
   const [maxPrice, setMaxPrice] = useState<string>("");
+  const [showSoldOut, setShowSoldOut] = useState(false);
   const [sort, setSort] = useState<
     "featured" | "newest" | "price-asc" | "price-desc" | "best-selling"
   >("featured");
@@ -56,9 +59,10 @@ export function ShopCatalogClient({
       gender,
       brand,
       maxPrice: parsedMax !== null && Number.isFinite(parsedMax) ? parsedMax : null,
+      includeOutOfStock: showSoldOut,
       sort,
     });
-  }, [initialProducts, search, category, fragranceFamily, concentration, gender, brand, maxPrice, sort]);
+  }, [initialProducts, search, category, fragranceFamily, concentration, gender, brand, maxPrice, showSoldOut, sort]);
 
   const activeFilterCount = [
     search,
@@ -68,6 +72,7 @@ export function ShopCatalogClient({
     gender,
     brand,
     maxPrice,
+    showSoldOut ? "soldout" : "",
   ].filter(Boolean).length;
   const hasActiveFilters = activeFilterCount > 0;
 
@@ -79,6 +84,7 @@ export function ShopCatalogClient({
     setGender("");
     setBrand("");
     setMaxPrice("");
+    setShowSoldOut(false);
   };
 
   useEffect(() => {
@@ -145,6 +151,21 @@ export function ShopCatalogClient({
                   Filters{activeFilterCount > 0 ? ` [${activeFilterCount}]` : ""}
                 </span>
               </button>
+
+              {soldOutCount > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={showSoldOut}
+                  onClick={() => setShowSoldOut((v) => !v)}
+                  className={`h-10 px-3.5 border sf-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors ${
+                    showSoldOut
+                      ? "bg-black text-white border-black"
+                      : "bg-white text-black border-black/25 hover:border-black"
+                  }`}
+                >
+                  <span>Show Sold-Out Fragrances ({soldOutCount})</span>
+                </button>
+              )}
 
               <select
                 id="shop-sort-select"

@@ -39,6 +39,18 @@ interface OwnerOnlineOrder {
   deliveryNotes: string | null;
   status: string;
   subtotal: number;
+  promoCodeApplied?: string | null;
+  promoDiscountAmount?: number;
+  referralCodeApplied?: string | null;
+  referralDiscountAmount?: number;
+  discountAmount?: number;
+  giftWrapRequested?: boolean;
+  giftWrapFee?: number;
+  giftMessage?: string | null;
+  deliveryZone?: string | null;
+  freeDeliveryQualified?: boolean;
+  freeDeliveryThresholdApplied?: number | null;
+  orderTotal?: number;
   currency: string;
   convertedSaleId: string | null;
   convertedSale: {
@@ -184,7 +196,7 @@ export default function OnlineOrdersPage() {
     const converted = orders.filter((o) => Boolean(o.convertedSaleId)).length;
     const pendingValue = orders
       .filter((o) => !["CANCELLED", "REJECTED"].includes(o.status) && !o.convertedSaleId)
-      .reduce((s, o) => s + o.subtotal, 0);
+      .reduce((s, o) => s + (o.orderTotal ?? o.subtotal), 0);
     return { awaiting, confirmedActive, converted, pendingValue };
   }, [orders]);
 
@@ -227,7 +239,7 @@ export default function OnlineOrdersPage() {
 
   const openConvertModal = (order: OwnerOnlineOrder) => {
     setConvertOrder(order);
-    setAmountPaid(String(order.subtotal));
+    setAmountPaid(String(order.orderTotal ?? order.subtotal));
     setDiscount("0");
     setPaymentMethod("MOBILE_MONEY");
   };
@@ -423,14 +435,24 @@ export default function OnlineOrdersPage() {
                     <span className="text-muted-foreground">
                       {new Date(order.createdAt).toLocaleString()}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {order.giftWrapRequested && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                          Gift Wrap
+                        </span>
+                      )}
+                      {order.freeDeliveryQualified && (
+                        <span className="px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[10px] font-semibold">
+                          Free Delivery
+                        </span>
+                      )}
                       {order.convertedSaleId && (
                         <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
                           Sale Linked
                         </span>
                       )}
                       <span className="font-bold text-foreground">
-                        {formatCurrency(order.subtotal, order.currency)}
+                        {formatCurrency(order.orderTotal ?? order.subtotal, order.currency)}
                       </span>
                     </div>
                   </div>
@@ -485,8 +507,34 @@ export default function OnlineOrdersPage() {
                   <span className="text-muted-foreground">Delivery</span>
                   <span className="font-medium text-foreground text-right">
                     {selectedOrder.deliveryLocation}
+                    {selectedOrder.deliveryZone ? ` (${selectedOrder.deliveryZone})` : ""}
                   </span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Free Delivery Qualified</span>
+                  <span className="font-semibold text-foreground">
+                    {selectedOrder.freeDeliveryQualified ? "YES" : "NO"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">Gift Wrapping Requested</span>
+                  <span className="font-semibold text-foreground">
+                    {selectedOrder.giftWrapRequested ? "YES" : "NO"}
+                  </span>
+                </div>
+                {selectedOrder.giftWrapRequested && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Gift-Wrapping Fee</span>
+                    <span className="font-semibold text-foreground">
+                      {formatCurrency(selectedOrder.giftWrapFee ?? 0, selectedOrder.currency)}
+                    </span>
+                  </div>
+                )}
+                {selectedOrder.giftMessage && (
+                  <div className="rounded-xl bg-secondary/60 p-2.5 text-[11px] text-foreground">
+                    <strong>Gift Message:</strong> &ldquo;{selectedOrder.giftMessage}&rdquo;
+                  </div>
+                )}
                 {selectedOrder.deliveryNotes && (
                   <div className="rounded-xl bg-secondary/60 p-2.5 text-[11px] text-muted-foreground">
                     <strong>Customer Note:</strong> {selectedOrder.deliveryNotes}
@@ -498,7 +546,7 @@ export default function OnlineOrdersPage() {
                     customerPhone: selectedOrder.customerPhone,
                     customerName: selectedOrder.customerName,
                     orderReference: selectedOrder.orderReference,
-                    subtotal: selectedOrder.subtotal,
+                    subtotal: selectedOrder.orderTotal ?? selectedOrder.subtotal,
                     currency: selectedOrder.currency,
                   });
                   return waHref ? (
@@ -546,9 +594,39 @@ export default function OnlineOrdersPage() {
                     );
                   })}
                 </div>
-                <div className="flex justify-between text-sm font-bold pt-1">
-                  <span>Subtotal</span>
-                  <span>{formatCurrency(selectedOrder.subtotal, selectedOrder.currency)}</span>
+                <div className="space-y-1 pt-2 border-t border-border/60">
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Merchandise Subtotal</span>
+                    <span>{formatCurrency(selectedOrder.subtotal, selectedOrder.currency)}</span>
+                  </div>
+                  {(selectedOrder.discountAmount ?? 0) > 0 && (
+                    <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400">
+                      <span>
+                        {selectedOrder.referralCodeApplied ? "Referral Discount" : "Promo"} (
+                        {selectedOrder.promoCodeApplied || selectedOrder.referralCodeApplied})
+                      </span>
+                      <span>
+                        -{formatCurrency(selectedOrder.discountAmount ?? 0, selectedOrder.currency)}
+                      </span>
+                    </div>
+                  )}
+                  {selectedOrder.giftWrapRequested && (
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>Luxury Gift Wrapping</span>
+                      <span>
+                        +{formatCurrency(selectedOrder.giftWrapFee ?? 0, selectedOrder.currency)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-sm font-bold pt-1">
+                    <span>Order Total</span>
+                    <span>
+                      {formatCurrency(
+                        selectedOrder.orderTotal ?? selectedOrder.subtotal,
+                        selectedOrder.currency
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -794,6 +872,51 @@ export default function OnlineOrdersPage() {
               </p>
             </div>
 
+            <div className="rounded-xl border border-border bg-secondary/40 p-3 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Merchandise Subtotal</span>
+                <span>{formatCurrency(convertOrder.subtotal, convertOrder.currency)}</span>
+              </div>
+              {(convertOrder.discountAmount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                  <span>
+                    {convertOrder.referralCodeApplied ? "Referral Discount" : "Promo"} (
+                    {convertOrder.promoCodeApplied || convertOrder.referralCodeApplied})
+                  </span>
+                  <span>
+                    -{formatCurrency(convertOrder.discountAmount ?? 0, convertOrder.currency)}
+                  </span>
+                </div>
+              )}
+              {convertOrder.giftWrapRequested && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Gift Wrapping Fee</span>
+                  <span>
+                    +{formatCurrency(convertOrder.giftWrapFee ?? 0, convertOrder.currency)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Additional Discount</span>
+                <span>-{formatCurrency(Number(discount || 0), convertOrder.currency)}</span>
+              </div>
+              <div className="flex justify-between font-bold border-t border-border pt-1">
+                <span>Final Sale Total</span>
+                <span>
+                  {formatCurrency(
+                    Math.max(
+                      0,
+                      convertOrder.subtotal -
+                        (convertOrder.discountAmount ?? 0) -
+                        Number(discount || 0) +
+                        (convertOrder.giftWrapRequested ? convertOrder.giftWrapFee ?? 0 : 0)
+                    ),
+                    convertOrder.currency
+                  )}
+                </span>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">
                 Payment Method
@@ -827,7 +950,7 @@ export default function OnlineOrdersPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-foreground mb-1">
-                  Discount (GH₵)
+                  Additional Discount (GH₵)
                 </label>
                 <input
                   type="number"

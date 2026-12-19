@@ -9,6 +9,7 @@ import {
   recordAndProcessStockArrival,
   buildStockArrivalIdempotencyKey,
 } from "@/lib/services/stock-matching";
+import { validateZeroCostConfirmation } from "@/lib/calculations/reporting-engine";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -42,6 +43,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (isNaN(cost) || cost < 0) {
       return NextResponse.json({ success: false, error: "Unit cost must be a non-negative number (>= 0)" }, { status: 400 });
     }
+
+    const zeroCostCheck = validateZeroCostConfirmation({
+      unitCost: cost,
+      isZeroCostConfirmed: body.isZeroCostConfirmed === true,
+      zeroCostConfirmationReason:
+        typeof body.zeroCostConfirmationReason === "string"
+          ? body.zeroCostConfirmationReason
+          : null,
+    });
 
     // Verify batch belongs to this business and is ACTIVE
     const batch = await prisma.batch.findFirst({
@@ -101,6 +111,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             quantityRemaining: newQtyRemaining,
             unitCost: new Prisma.Decimal(weightedUnitCost),
             totalCost: new Prisma.Decimal(newTotalCost),
+            ...(weightedUnitCost === 0 && zeroCostCheck.isZeroCostConfirmed
+              ? {
+                  isZeroCostConfirmed: true,
+                  zeroCostConfirmedAt: new Date(),
+                  zeroCostConfirmedById: auth!.user.id,
+                  zeroCostConfirmationReason: zeroCostCheck.zeroCostConfirmationReason,
+                }
+              : weightedUnitCost > 0 && existingItem.isZeroCostConfirmed
+              ? {
+                  isZeroCostConfirmed: false,
+                  zeroCostConfirmedAt: null,
+                  zeroCostConfirmedById: null,
+                  zeroCostConfirmationReason: null,
+                }
+              : {}),
           },
           include: { product: true },
         });
@@ -145,6 +170,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           quantityRemaining: qty,
           unitCost: new Prisma.Decimal(cost),
           totalCost: new Prisma.Decimal(totalCost),
+          isZeroCostConfirmed: zeroCostCheck.isZeroCostConfirmed,
+          zeroCostConfirmedAt: zeroCostCheck.isZeroCostConfirmed ? new Date() : null,
+          zeroCostConfirmedById: zeroCostCheck.isZeroCostConfirmed ? auth!.user.id : null,
+          zeroCostConfirmationReason: zeroCostCheck.zeroCostConfirmationReason,
         },
         include: { product: true },
       });
@@ -187,8 +216,32 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       action: "BATCH_ITEM_ADDED",
       entityType: "BATCH",
       entityId: batch.id,
-      details: { productId: productId.trim(), quantityPurchased: qty, unitCost: cost },
+      details: {
+        productId: productId.trim(),
+        quantityPurchased: qty,
+        unitCost: cost,
+        isZeroCostConfirmed: zeroCostCheck.isZeroCostConfirmed,
+        zeroCostConfirmationReason: zeroCostCheck.zeroCostConfirmationReason,
+      },
     });
+
+    if (zeroCostCheck.isZeroCostConfirmed) {
+      await logAudit({
+        businessId,
+        userId: auth!.user.id,
+        action: "ZERO_COST_INVENTORY_CONFIRMED",
+        entityType: "BATCH_ITEM",
+        entityId: batchItem.id,
+        details: {
+          source: "BATCH_ITEM_ADD",
+          batchId: batch.id,
+          productId: productId.trim(),
+          quantityPurchased: qty,
+          unitCost: cost,
+          reason: zeroCostCheck.zeroCostConfirmationReason,
+        },
+      });
+    }
 
     try {
       await recordAndProcessStockArrival({

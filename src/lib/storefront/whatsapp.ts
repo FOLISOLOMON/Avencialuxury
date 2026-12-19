@@ -56,19 +56,45 @@ export function buildOrderWhatsAppUrl(params: {
   orderReference: string;
   customerName?: string;
   subtotal?: number;
+  orderTotal?: number;
+  promoCodeApplied?: string | null;
+  referralCodeApplied?: string | null;
+  discountAmount?: number;
+  giftWrapRequested?: boolean;
+  giftWrapFee?: number;
+  giftMessage?: string | null;
+  deliveryZone?: string | null;
+  freeDeliveryQualified?: boolean;
   currency?: string;
   itemNames?: string[];
 }): string {
   const curr = params.currency === "GHS" || !params.currency ? "GH₵" : params.currency;
+  const effectiveTotal =
+    typeof params.orderTotal === "number" ? params.orderTotal : params.subtotal;
+  const appliedCode = params.promoCodeApplied || params.referralCodeApplied;
+  const discPart =
+    appliedCode && typeof params.discountAmount === "number" && params.discountAmount > 0
+      ? ` Code ${appliedCode} (-${curr}${params.discountAmount.toFixed(2)}).`
+      : "";
   const totalPart =
-    typeof params.subtotal === "number" ? ` Total: ${curr}${params.subtotal.toFixed(2)}.` : "";
+    typeof effectiveTotal === "number" ? ` Total: ${curr}${effectiveTotal.toFixed(2)}.` : "";
+  const giftMsgPart =
+    params.giftWrapRequested && params.giftMessage?.trim()
+      ? ` Gift Message: "${params.giftMessage.trim()}".`
+      : "";
+  const giftPart =
+    params.giftWrapRequested && typeof params.giftWrapFee === "number"
+      ? ` Luxury Gift Wrap included (+${curr}${params.giftWrapFee.toFixed(2)}).${giftMsgPart}`
+      : "";
+  const zonePart = params.deliveryZone?.trim() ? ` Zone: ${params.deliveryZone.trim()}.` : "";
+  const freeDelPart = params.freeDeliveryQualified ? " Free Delivery Qualified." : "";
   const itemsPart =
     params.itemNames && params.itemNames.length > 0
       ? ` Items: ${params.itemNames.slice(0, 4).join(", ")}${params.itemNames.length > 4 ? "..." : ""}.`
       : "";
   const namePart = params.customerName ? ` Name: ${params.customerName}.` : "";
 
-  const message = `Hello Avencia! I have submitted Order Request ${params.orderReference}.${namePart}${itemsPart}${totalPart} Please let me know once availability and delivery are confirmed.`;
+  const message = `Hello Avencia! I have submitted Order Request ${params.orderReference}.${namePart}${itemsPart}${zonePart}${discPart}${giftPart}${freeDelPart}${totalPart} Please let me know once availability and delivery are confirmed.`;
   return buildWhatsAppHref(getPrimaryStorefrontPhone(), message);
 }
 

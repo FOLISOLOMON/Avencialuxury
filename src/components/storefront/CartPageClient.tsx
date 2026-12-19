@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { ProductImage } from "./ProductImage";
+import { FreeDeliveryProgressBar } from "./FreeDeliveryProgressBar";
+import { GiftWrapSelector } from "./GiftWrapSelector";
 import { formatCurrency } from "@/lib/utils";
 
 export function CartPageClient() {
@@ -23,7 +25,19 @@ export function CartPageClient() {
     removeItem,
     estimatedSubtotal,
     revalidateCart,
+    incentives,
+    giftWrapRequested,
+    setGiftWrapRequested,
+    giftMessage,
+    setGiftMessage,
+    deliveryZone,
   } = useStorefrontCart();
+
+  const activeGiftWrapFee =
+    incentives?.giftWrap.active && giftWrapRequested && incentives.giftWrap.price
+      ? incentives.giftWrap.price
+      : 0;
+  const estimatedOrderTotal = Math.round((estimatedSubtotal + activeGiftWrapFee) * 100) / 100;
 
   if (entries.length === 0) {
     return (
@@ -185,6 +199,14 @@ export function CartPageClient() {
             );
           })}
         </div>
+
+        <GiftWrapSelector
+          incentives={incentives}
+          giftWrapRequested={giftWrapRequested}
+          onToggleGiftWrap={setGiftWrapRequested}
+          giftMessage={giftMessage}
+          onChangeGiftMessage={setGiftMessage}
+        />
       </div>
 
       {/* Obsidian Sticky Order Summary Ledger */}
@@ -198,13 +220,38 @@ export function CartPageClient() {
           </h2>
         </div>
 
+        <FreeDeliveryProgressBar
+          incentives={incentives}
+          merchandiseSubtotal={estimatedSubtotal}
+          deliveryZone={deliveryZone}
+          variant="dark"
+        />
+
         <div className="space-y-3 border-y border-white/15 py-5">
           <div className="flex justify-between items-baseline">
             <span className="sf-mono text-[11px] uppercase tracking-[0.18em] text-neutral-400">
-              Subtotal
+              Merchandise Subtotal
+            </span>
+            <span className="sf-mono text-base font-medium text-white">
+              {formatCurrency(estimatedSubtotal)}
+            </span>
+          </div>
+          {activeGiftWrapFee > 0 && (
+            <div className="flex justify-between items-baseline">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">
+                Luxury Gift Packaging
+              </span>
+              <span className="sf-mono text-sm text-white">
+                +{formatCurrency(activeGiftWrapFee)}
+              </span>
+            </div>
+          )}
+          <div className="flex justify-between items-baseline pt-1 border-t border-white/10">
+            <span className="sf-mono text-[11px] uppercase tracking-[0.18em] text-neutral-300">
+              Estimated Total
             </span>
             <span className="sf-mono text-xl font-medium text-white">
-              {formatCurrency(estimatedSubtotal)}
+              {formatCurrency(estimatedOrderTotal)}
             </span>
           </div>
           <div className="flex justify-between sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400">

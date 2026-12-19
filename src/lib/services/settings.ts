@@ -1,11 +1,18 @@
 import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { PaymentMethod, Prisma } from "@prisma/client";
+import { validateStorefrontIncentivesUpdate } from "@/lib/storefront/incentives-core";
 
 export interface UpdateSettingsInput {
   businessId: string;
   lowStockThreshold?: number;
   currency?: string;
   defaultPaymentMethod?: PaymentMethod;
+  freeDeliveryEnabled?: boolean;
+  freeDeliveryMinAmount?: number | null;
+  freeDeliveryCurrency?: string | null;
+  freeDeliveryEligibleZones?: string[];
+  giftWrapEnabled?: boolean;
+  giftWrapPrice?: number | null;
   largeExpenseThreshold?: number;
   batchNearCompletionThreshold?: number;
   dormantCustomerDays?: number;
@@ -68,6 +75,20 @@ export async function getSettings(businessId: string) {
 
   return {
     ...setting,
+    freeDeliveryEnabled: Boolean(setting.freeDeliveryEnabled),
+    freeDeliveryMinAmount:
+      setting.freeDeliveryMinAmount !== null && setting.freeDeliveryMinAmount !== undefined
+        ? Number(setting.freeDeliveryMinAmount)
+        : null,
+    freeDeliveryCurrency: setting.freeDeliveryCurrency ?? null,
+    freeDeliveryEligibleZones: Array.isArray(setting.freeDeliveryEligibleZones)
+      ? setting.freeDeliveryEligibleZones
+      : [],
+    giftWrapEnabled: Boolean(setting.giftWrapEnabled),
+    giftWrapPrice:
+      setting.giftWrapPrice !== null && setting.giftWrapPrice !== undefined
+        ? Number(setting.giftWrapPrice)
+        : null,
     largeExpenseThreshold: notificationSetting.largeExpenseThreshold
       ? Number(notificationSetting.largeExpenseThreshold)
       : 1000,
@@ -94,9 +115,71 @@ export async function getSettings(businessId: string) {
 export async function updateSettings(input: UpdateSettingsInput) {
   await ensureDefaultBusiness(input.businessId);
 
-  const lowStockThreshold = input.lowStockThreshold ?? 3;
-  const currency = input.currency?.trim() || "GHS";
-  const defaultPaymentMethod = input.defaultPaymentMethod || "CASH";
+  const existingSetting = await prisma.setting.findUnique({
+    where: { businessId: input.businessId },
+  });
+
+  const lowStockThreshold =
+    input.lowStockThreshold ?? existingSetting?.lowStockThreshold ?? 3;
+  const currency =
+    input.currency?.trim() || existingSetting?.currency || "GHS";
+  const defaultPaymentMethod =
+    input.defaultPaymentMethod || existingSetting?.defaultPaymentMethod || "CASH";
+
+  const hasIncentivesUpdate =
+    input.freeDeliveryEnabled !== undefined ||
+    input.freeDeliveryMinAmount !== undefined ||
+    input.freeDeliveryCurrency !== undefined ||
+    input.freeDeliveryEligibleZones !== undefined ||
+    input.giftWrapEnabled !== undefined ||
+    input.giftWrapPrice !== undefined;
+
+  let incentivesPatch: Record<string, any> = {};
+  if (hasIncentivesUpdate) {
+    const validatedIncentives = validateStorefrontIncentivesUpdate({
+      freeDeliveryEnabled:
+        input.freeDeliveryEnabled ?? existingSetting?.freeDeliveryEnabled ?? false,
+      freeDeliveryMinAmount:
+        input.freeDeliveryMinAmount !== undefined
+          ? input.freeDeliveryMinAmount
+          : existingSetting?.freeDeliveryMinAmount !== null &&
+            existingSetting?.freeDeliveryMinAmount !== undefined
+          ? Number(existingSetting.freeDeliveryMinAmount)
+          : null,
+      freeDeliveryCurrency:
+        input.freeDeliveryCurrency !== undefined
+          ? input.freeDeliveryCurrency
+          : existingSetting?.freeDeliveryCurrency ?? null,
+      freeDeliveryEligibleZones:
+        input.freeDeliveryEligibleZones !== undefined
+          ? input.freeDeliveryEligibleZones
+          : existingSetting?.freeDeliveryEligibleZones ?? [],
+      giftWrapEnabled:
+        input.giftWrapEnabled ?? existingSetting?.giftWrapEnabled ?? false,
+      giftWrapPrice:
+        input.giftWrapPrice !== undefined
+          ? input.giftWrapPrice
+          : existingSetting?.giftWrapPrice !== null &&
+            existingSetting?.giftWrapPrice !== undefined
+          ? Number(existingSetting.giftWrapPrice)
+          : null,
+    });
+
+    incentivesPatch = {
+      freeDeliveryEnabled: validatedIncentives.freeDeliveryEnabled,
+      freeDeliveryMinAmount:
+        validatedIncentives.freeDeliveryMinAmount !== null
+          ? new Prisma.Decimal(validatedIncentives.freeDeliveryMinAmount)
+          : null,
+      freeDeliveryCurrency: validatedIncentives.freeDeliveryCurrency,
+      freeDeliveryEligibleZones: validatedIncentives.freeDeliveryEligibleZones,
+      giftWrapEnabled: validatedIncentives.giftWrapEnabled,
+      giftWrapPrice:
+        validatedIncentives.giftWrapPrice !== null
+          ? new Prisma.Decimal(validatedIncentives.giftWrapPrice)
+          : null,
+    };
+  }
 
   const updatedSetting = await prisma.setting.upsert({
     where: { businessId: input.businessId },
@@ -104,26 +187,32 @@ export async function updateSettings(input: UpdateSettingsInput) {
       lowStockThreshold,
       currency,
       defaultPaymentMethod,
+      ...incentivesPatch,
     },
     create: {
       businessId: input.businessId,
       lowStockThreshold,
       currency,
       defaultPaymentMethod,
+      ...incentivesPatch,
     },
   });
 
-  // Also update currency on the business record for consistency
-  await prisma.business.update({
-    where: { id: input.businessId },
-    data: { currency },
-  });
+  // Also update currency on the business record for consistency when currency was specified
+  if (input.currency !== undefined) {
+    await prisma.business.update({
+      where: { id: input.businessId },
+      data: { currency },
+    });
+  }
 
-  // Optionally update lowStockThreshold on active products if desired
-  await prisma.product.updateMany({
-    where: { businessId: input.businessId },
-    data: { lowStockThreshold },
-  });
+  // Optionally update lowStockThreshold on active products when explicitly provided
+  if (input.lowStockThreshold !== undefined) {
+    await prisma.product.updateMany({
+      where: { businessId: input.businessId },
+      data: { lowStockThreshold },
+    });
+  }
 
   // Prepare NotificationSetting updates for automation rules & push controls
   const notificationUpdateData: any = {};
@@ -198,6 +287,21 @@ export async function updateSettings(input: UpdateSettingsInput) {
 
   return {
     ...updatedSetting,
+    freeDeliveryEnabled: Boolean(updatedSetting.freeDeliveryEnabled),
+    freeDeliveryMinAmount:
+      updatedSetting.freeDeliveryMinAmount !== null &&
+      updatedSetting.freeDeliveryMinAmount !== undefined
+        ? Number(updatedSetting.freeDeliveryMinAmount)
+        : null,
+    freeDeliveryCurrency: updatedSetting.freeDeliveryCurrency ?? null,
+    freeDeliveryEligibleZones: Array.isArray(updatedSetting.freeDeliveryEligibleZones)
+      ? updatedSetting.freeDeliveryEligibleZones
+      : [],
+    giftWrapEnabled: Boolean(updatedSetting.giftWrapEnabled),
+    giftWrapPrice:
+      updatedSetting.giftWrapPrice !== null && updatedSetting.giftWrapPrice !== undefined
+        ? Number(updatedSetting.giftWrapPrice)
+        : null,
     largeExpenseThreshold: updatedNotificationSetting.largeExpenseThreshold
       ? Number(updatedNotificationSetting.largeExpenseThreshold)
       : 1000,

@@ -14,6 +14,7 @@ export const STOREFRONT_PUBLIC_PREFIXES = [
   "/shipping-returns",
   "/faq",
   "/about",
+  "/review",
 ] as const;
 
 export const INTERNAL_AUTH_PUBLIC_PREFIXES = [

@@ -78,8 +78,19 @@ export function OrderConfirmationClient({
     orderReference: refCode,
     customerName: order?.customerName,
     subtotal: order?.subtotal,
+    orderTotal: order?.orderTotal,
+    promoCodeApplied: order?.promoCodeApplied,
+    referralCodeApplied: order?.referralCodeApplied,
+    discountAmount: order?.discountAmount,
+    giftWrapRequested: order?.giftWrapRequested,
+    giftWrapFee: order?.giftWrapFee,
+    giftMessage: order?.giftMessage,
+    deliveryZone: order?.deliveryZone,
+    freeDeliveryQualified: order?.freeDeliveryQualified,
     currency: order?.currency,
-    itemNames: order?.items.map((i) => i.productName),
+    itemNames: order?.items.map((i) =>
+      i.quantity > 1 ? `${i.productName} × ${i.quantity}` : i.productName
+    ),
   });
 
   const handleCopyRef = async () => {
@@ -128,8 +139,8 @@ export function OrderConfirmationClient({
           <div className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
             Your Order Reference
           </div>
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <span className="sf-mono text-2xl sm:text-3xl font-semibold tracking-wider text-black">
+          <div className="flex items-center justify-center gap-3 flex-wrap max-w-full">
+            <span className="sf-mono text-base sm:text-2xl font-semibold tracking-wider text-black break-all max-w-full">
               {refCode}
             </span>
             <button
@@ -163,7 +174,9 @@ export function OrderConfirmationClient({
                 Delivery Location
               </span>
               <strong className="text-black text-right">
-                {order.deliveryLocation}
+                {order.deliveryZone
+                  ? `${order.deliveryLocation} (${order.deliveryZone})`
+                  : order.deliveryLocation}
               </strong>
             </div>
 
@@ -186,13 +199,61 @@ export function OrderConfirmationClient({
               ))}
             </div>
 
-            <div className="flex justify-between items-baseline">
-              <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-                Requested Subtotal
-              </span>
-              <span className="sf-mono text-lg font-medium text-black">
-                {formatCurrency(order.subtotal, order.currency)}
-              </span>
+            <div className="space-y-2">
+              <div className="flex justify-between items-baseline text-xs">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                  Merchandise Subtotal
+                </span>
+                <span className="sf-mono text-sm text-black">
+                  {formatCurrency(order.subtotal, order.currency)}
+                </span>
+              </div>
+              {(order.discountAmount ?? 0) > 0 && (
+                <div className="flex justify-between items-baseline text-xs">
+                  <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-emerald-700">
+                    {order.referralCodeApplied ? "Referral Discount" : "Promo"} (
+                    {order.promoCodeApplied || order.referralCodeApplied})
+                  </span>
+                  <span className="sf-mono text-sm text-emerald-700">
+                    -{formatCurrency(order.discountAmount ?? 0, order.currency)}
+                  </span>
+                </div>
+              )}
+              {order.giftWrapRequested && (order.giftWrapFee ?? 0) > 0 && (
+                <div className="space-y-1">
+                  <div className="flex justify-between items-baseline text-xs">
+                    <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                      Luxury Gift Packaging
+                    </span>
+                    <span className="sf-mono text-sm text-black">
+                      +{formatCurrency(order.giftWrapFee ?? 0, order.currency)}
+                    </span>
+                  </div>
+                  {order.giftMessage && (
+                    <div className="text-xs text-neutral-600 bg-[#F4F4F4] border-l-2 border-black px-3 py-1.5">
+                      Gift Message: &ldquo;{order.giftMessage}&rdquo;
+                    </div>
+                  )}
+                </div>
+              )}
+              {order.freeDeliveryQualified && (
+                <div className="flex justify-between items-baseline text-xs">
+                  <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                    Delivery
+                  </span>
+                  <span className="sf-mono text-[10px] uppercase tracking-[0.18em] text-black font-medium">
+                    Free Delivery Qualified
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-2 border-t border-black/15">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-black">
+                  Order Total
+                </span>
+                <span className="sf-mono text-lg font-medium text-black">
+                  {formatCurrency(order.orderTotal ?? order.subtotal, order.currency)}
+                </span>
+              </div>
             </div>
           </div>
         )}

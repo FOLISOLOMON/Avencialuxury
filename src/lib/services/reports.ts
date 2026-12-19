@@ -280,6 +280,7 @@ export async function getSalesReport(businessId: string, filter?: ReportFilter) 
       unpaidCount: engineSummary.orderCounts.unpaid,
       voidedSalesCount: engineSummary.orderCounts.voided,
       refundedSalesCount: engineSummary.orderCounts.refunded,
+      costCoverage: engineSummary.costCoverage,
       reconciliation: engineSummary.reconciliation,
     },
     paymentMethodBreakdown,

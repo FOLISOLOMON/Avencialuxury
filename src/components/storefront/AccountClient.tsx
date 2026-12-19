@@ -6,6 +6,7 @@ import { ArrowUpRight, LogOut, Package, Sparkles, UserCheck } from "lucide-react
 import type { StorefrontCustomerProfileDTO } from "@/lib/storefront/types";
 import { FRAGRANCE_FINDER_VIBES } from "@/lib/storefront/catalog-core";
 import { formatCurrency } from "@/lib/utils";
+import { ScentCircleCard } from "./ScentCircleCard";
 
 export function AccountClient() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -467,6 +468,7 @@ export function AccountClient() {
 
         {/* Right: Order Requests & Completed Purchase History */}
         <div className="lg:col-span-7 space-y-8">
+          <ScentCircleCard />
           <div className="border border-black/15 bg-white p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-black/12 pb-3">
               <div className="flex items-center gap-2 text-black">

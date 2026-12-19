@@ -61,6 +61,8 @@ interface BatchItem {
   quantityRemaining: number;
   unitCost: number;
   totalCost: number;
+  isZeroCostConfirmed?: boolean;
+  zeroCostConfirmationReason?: string | null;
   product: Product;
 }
 
@@ -109,6 +111,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   // Form Fields for Item
   const [itemQuantity, setItemQuantity] = useState("1");
   const [itemUnitCost, setItemUnitCost] = useState("0");
+  const [itemZeroCostConfirmed, setItemZeroCostConfirmed] = useState(false);
+  const [itemZeroCostReason, setItemZeroCostReason] = useState("");
 
   // Form Fields for Inline New Product
   const [newName, setNewName] = useState("");
@@ -126,6 +130,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [editingItem, setEditingItem] = useState<BatchItem | null>(null);
   const [editItemQty, setEditItemQty] = useState("");
   const [editItemUnitCost, setEditItemUnitCost] = useState("");
+  const [editItemZeroCostConfirmed, setEditItemZeroCostConfirmed] = useState(false);
+  const [editItemZeroCostReason, setEditItemZeroCostReason] = useState("");
   const [editItemReason, setEditItemReason] = useState("");
   const [editItemSubmitting, setEditItemSubmitting] = useState(false);
   const [editItemError, setEditItemError] = useState<string | null>(null);
@@ -230,6 +236,15 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       setAddItemError("Quantity must be greater than 0.");
       return;
     }
+    const cost = parseFloat(itemUnitCost || "0");
+    if (isNaN(cost) || cost < 0) {
+      setAddItemError("Unit cost must be a valid non-negative number.");
+      return;
+    }
+    if (Math.round(cost * 100) === 0 && (!itemZeroCostConfirmed || itemZeroCostReason.trim().length < 3)) {
+      setAddItemError("Zero unit cost requires explicit confirmation and a brief reason (at least 3 characters).");
+      return;
+    }
 
     setAddItemSubmitting(true);
     try {
@@ -239,7 +254,10 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         body: JSON.stringify({
           productId: selectedProduct.id,
           quantityPurchased: qty,
-          unitCost: parseFloat(itemUnitCost || "0"),
+          unitCost: cost,
+          isZeroCostConfirmed: Math.round(cost * 100) === 0 ? itemZeroCostConfirmed : false,
+          zeroCostConfirmationReason:
+            Math.round(cost * 100) === 0 ? itemZeroCostReason.trim() : undefined,
         }),
       });
 
@@ -249,6 +267,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         setIsAddItemOpen(false);
         setSelectedProduct(null);
         setProductQuery("");
+        setItemZeroCostConfirmed(false);
+        setItemZeroCostReason("");
       } else {
         setAddItemError(json.error || "Failed to add item to batch");
       }
@@ -277,6 +297,15 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       setAddItemError("Quantity must be greater than 0.");
       return;
     }
+    const cost = parseFloat(itemUnitCost || "0");
+    if (isNaN(cost) || cost < 0) {
+      setAddItemError("Unit cost must be a valid non-negative number.");
+      return;
+    }
+    if (Math.round(cost * 100) === 0 && (!itemZeroCostConfirmed || itemZeroCostReason.trim().length < 3)) {
+      setAddItemError("Zero unit cost requires explicit confirmation and a brief reason (at least 3 characters).");
+      return;
+    }
 
     setAddItemSubmitting(true);
     try {
@@ -292,7 +321,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           sku: newSku.trim() || undefined,
           barcode: newBarcode.trim() || undefined,
           sellingPrice: sellPrice,
-          defaultCostPrice: parseFloat(itemUnitCost || "0"),
+          defaultCostPrice: cost,
         }),
       });
 
@@ -310,7 +339,10 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         body: JSON.stringify({
           productId: prodJson.data.id,
           quantityPurchased: qty,
-          unitCost: parseFloat(itemUnitCost || "0"),
+          unitCost: cost,
+          isZeroCostConfirmed: Math.round(cost * 100) === 0 ? itemZeroCostConfirmed : false,
+          zeroCostConfirmationReason:
+            Math.round(cost * 100) === 0 ? itemZeroCostReason.trim() : undefined,
         }),
       });
 
@@ -321,6 +353,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         setNewName("");
         setNewBrand("");
         setNewSellingPrice("");
+        setItemZeroCostConfirmed(false);
+        setItemZeroCostReason("");
       } else {
         setAddItemError(itemJson.error || "Product created but failed to link to batch");
       }
@@ -335,6 +369,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     setEditingItem(item);
     setEditItemQty(String(item.quantityPurchased));
     setEditItemUnitCost(String(item.unitCost));
+    setEditItemZeroCostConfirmed(Boolean(item.isZeroCostConfirmed));
+    setEditItemZeroCostReason(item.zeroCostConfirmationReason || "");
     setEditItemReason("");
     setEditItemError(null);
   };
@@ -363,6 +399,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       return;
     }
 
+    const effectiveZeroCostP = Math.round((consumed === 0 ? cost : editingItem.unitCost) * 100);
+    if (
+      effectiveZeroCostP === 0 &&
+      !editingItem.isZeroCostConfirmed &&
+      (!editItemZeroCostConfirmed || editItemZeroCostReason.trim().length < 3)
+    ) {
+      setEditItemError("Zero unit cost requires explicit owner confirmation and a brief reason.");
+      return;
+    }
+
     setEditItemSubmitting(true);
     try {
       const res = await fetch(`/api/batches/${batchId}/items/${editingItem.id}`, {
@@ -371,6 +417,12 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         body: JSON.stringify({
           quantityPurchased: qty,
           unitCost: consumed === 0 ? cost : undefined,
+          isZeroCostConfirmed:
+            effectiveZeroCostP === 0 ? editItemZeroCostConfirmed : undefined,
+          zeroCostConfirmationReason:
+            effectiveZeroCostP === 0 && editItemZeroCostReason.trim()
+              ? editItemZeroCostReason.trim()
+              : undefined,
           reason: editItemReason.trim() || undefined,
         }),
       });
@@ -839,6 +891,31 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                     />
                   </div>
 
+                  {Math.round((parseFloat(itemUnitCost || "0") || 0) * 100) === 0 && (
+                    <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5">
+                      <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={itemZeroCostConfirmed}
+                          onChange={(e) => setItemZeroCostConfirmed(e.target.checked)}
+                          className="mt-0.5 rounded border-border"
+                        />
+                        <span>
+                          Confirm genuine zero acquisition cost (e.g., promotional sample or bonus stock). Unconfirmed zero-cost stock is blocked to protect profit reporting.
+                        </span>
+                      </label>
+                      {itemZeroCostConfirmed && (
+                        <Input
+                          label="Zero-Cost Confirmation Reason"
+                          value={itemZeroCostReason}
+                          onChange={(e) => setItemZeroCostReason(e.target.value)}
+                          placeholder="e.g., Supplier promotional bonus bottles"
+                          required
+                        />
+                      )}
+                    </div>
+                  )}
+
                   <div className="pt-2 flex gap-3">
                     <Button
                       type="button"
@@ -921,6 +998,31 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 onChange={(e) => setItemQuantity(e.target.value)}
                 required
               />
+
+              {Math.round((parseFloat(itemUnitCost || "0") || 0) * 100) === 0 && (
+                <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5">
+                  <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={itemZeroCostConfirmed}
+                      onChange={(e) => setItemZeroCostConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded border-border"
+                    />
+                    <span>
+                      Confirm genuine zero acquisition cost (e.g., promotional sample or bonus stock).
+                    </span>
+                  </label>
+                  {itemZeroCostConfirmed && (
+                    <Input
+                      label="Zero-Cost Confirmation Reason"
+                      value={itemZeroCostReason}
+                      onChange={(e) => setItemZeroCostReason(e.target.value)}
+                      placeholder="e.g., Complimentary gift stock from vendor"
+                      required
+                    />
+                  )}
+                </div>
+              )}
 
               <div className="pt-2 flex gap-3">
                 <Button
@@ -1010,6 +1112,31 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   </p>
                 )}
               </div>
+
+              {Math.round(effectiveUnitCost * 100) === 0 && (
+                <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5">
+                  <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editItemZeroCostConfirmed}
+                      onChange={(e) => setEditItemZeroCostConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded border-border"
+                    />
+                    <span>
+                      Confirm genuine zero acquisition cost for this batch item.
+                    </span>
+                  </label>
+                  {editItemZeroCostConfirmed && (
+                    <Input
+                      label="Zero-Cost Confirmation Reason"
+                      value={editItemZeroCostReason}
+                      onChange={(e) => setEditItemZeroCostReason(e.target.value)}
+                      placeholder="e.g., Vendor bonus stock"
+                      required
+                    />
+                  )}
+                </div>
+              )}
 
               <div className="p-2.5 rounded-lg bg-muted/30 border border-border flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Updated Line Total Cost</span>

@@ -83,6 +83,7 @@ self.addEventListener("fetch", (event) => {
       "/order-status",
       "/contact",
       "/account",
+      "/review",
       "/api/storefront",
     ].some((prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
   ) {

@@ -194,6 +194,7 @@ export async function getFinancialSummary(businessId: string) {
     totalExpenses: engine.operatingExpenses,
     totalNetProfit: cashSummary.realizedNetProfit,
     totalAccrualNetProfit,
+    costCoverage: engine.costCoverage,
     reconciliation: engine.reconciliation,
     allocations: {
       savings: totalSavingsAllocated,

@@ -11,7 +11,11 @@ const CreateOrderSchema = z.object({
   customerName: z.string().trim().min(2, "Full name is required").max(120),
   customerPhone: z.string().trim().min(9, "Valid phone number is required").max(30),
   deliveryLocation: z.string().trim().min(3, "Delivery location is required").max(300),
+  deliveryZone: z.string().trim().max(120).optional().nullable(),
   deliveryNotes: z.string().trim().max(500).optional().nullable(),
+  promoOrReferralCode: z.string().trim().max(50).optional().nullable(),
+  giftWrapRequested: z.boolean().optional().default(false),
+  giftMessage: z.string().trim().max(300).optional().nullable(),
   idempotencyKey: z.string().trim().min(8).max(128),
   items: z
     .array(
@@ -60,7 +64,11 @@ export async function POST(req: Request) {
       customerName: parsed.data.customerName,
       customerPhone: parsed.data.customerPhone,
       deliveryLocation: parsed.data.deliveryLocation,
+      deliveryZone: parsed.data.deliveryZone || null,
       deliveryNotes: parsed.data.deliveryNotes || null,
+      promoOrReferralCode: parsed.data.promoOrReferralCode || null,
+      giftWrapRequested: Boolean(parsed.data.giftWrapRequested),
+      giftMessage: parsed.data.giftMessage || null,
       idempotencyKey: parsed.data.idempotencyKey,
       items: parsed.data.items,
     });
@@ -88,8 +96,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const message = err?.message || "Could not submit order request.";
-    if (message.includes("IDEMPOTENCY_KEY_CONFLICT")) {
+    const message = (err?.message || "Could not submit order request.")
+      .replace(/^PROMO_INVALID:\s*/, "")
+      .replace(/^REFERRAL_INVALID:\s*/, "");
+    if (err?.message?.includes("IDEMPOTENCY_KEY_CONFLICT")) {
       return NextResponse.json(
         {
           success: false,
@@ -100,9 +110,13 @@ export async function POST(req: Request) {
     }
 
     const isClientError =
+      err?.message?.includes("PROMO_INVALID:") ||
+      err?.message?.includes("REFERRAL_INVALID:") ||
       message.includes("Invalid Ghana") ||
       message.includes("empty") ||
       message.includes("unavailable") ||
+      message.includes("GIFT_WRAP_UNAVAILABLE") ||
+      message.includes("Gift message") ||
       message.includes("remaining in stock") ||
       message.includes("name") ||
       message.includes("location") ||

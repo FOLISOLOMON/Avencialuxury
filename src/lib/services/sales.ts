@@ -31,6 +31,11 @@ import {
   validateSaleEditAuthorization,
   validateSaleCancellationRequestAuthorization,
 } from "./sales-idempotency-auth";
+import {
+  runDeferredPostCommitTasks,
+  type DeferredPostCommitLogger,
+  type DeferredPostCommitTask,
+} from "./sales-post-commit";
 
 export {
   buildIdempotencyMarker,
@@ -40,6 +45,7 @@ export {
   hasActiveDebtPaymentsForSale,
   validateSaleEditAuthorization,
   validateSaleCancellationRequestAuthorization,
+  runDeferredPostCommitTasks,
 };
 
 export interface SaleProductInput {
@@ -73,6 +79,9 @@ export interface CreateSaleInput {
   saleDate?: Date | null;
   dueDate?: Date | string | null;
   discount?: number | null;
+  giftWrapFee?: number | null;
+  giftMessage?: string | null;
+  freeDeliveryQualified?: boolean;
   paymentMethod?: PaymentMethod | string | null;
   amountPaid?: number | null;
   payments?: SplitTenderItem[] | null;
@@ -88,6 +97,9 @@ export interface SalesServiceDeps {
   emitEvent?: (event: any) => void;
   evalInventory?: typeof evaluateInventoryTransitions;
   ensureBiz?: typeof ensureDefaultBusiness;
+  skipEnsureBusiness?: boolean;
+  deferPostCommit?: (fn: () => Promise<void>) => void;
+  deferredLogger?: DeferredPostCommitLogger;
 }
 
 export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps) {
@@ -98,7 +110,9 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
   const evalInvFn = deps?.evalInventory || evaluateInventoryTransitions;
   const ensureBizFn = deps?.ensureBiz || ensureDefaultBusiness;
 
-  await ensureBizFn(input.businessId);
+  if (!deps?.skipEnsureBusiness) {
+    await ensureBizFn(input.businessId);
+  }
 
   if (!input.items || input.items.length === 0) {
     throw new Error("A sale must contain at least one item");
@@ -232,6 +246,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         revenue: number;
         cost: number;
         costPesewas: bigint | null;
+        isZeroCostConfirmed: boolean;
         profit: number;
       }> = [];
 
@@ -365,6 +380,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
               revenue,
               cost,
               costPesewas,
+              isZeroCostConfirmed: Boolean(matchingBatchItem.isZeroCostConfirmed),
               profit,
             });
 
@@ -384,6 +400,18 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         }
       }
 
+      const rawGiftWrapFee = input.giftWrapFee ?? 0;
+      if (
+        typeof rawGiftWrapFee !== "number" ||
+        !Number.isFinite(rawGiftWrapFee) ||
+        rawGiftWrapFee < 0
+      ) {
+        throw new Error("Gift-wrapping fee must be a valid non-negative number");
+      }
+      const giftWrapFee = Math.round(rawGiftWrapFee * 100) / 100;
+      const giftMessage = input.giftMessage?.trim() || null;
+      const freeDeliveryQualified = Boolean(input.freeDeliveryQualified);
+
       const rawDiscount = input.discount ?? 0;
       if (typeof rawDiscount !== "number" || !Number.isFinite(rawDiscount) || rawDiscount < 0) {
         throw new Error("Discount must be a valid non-negative number");
@@ -395,7 +423,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         throw new Error("Discount cannot exceed subtotal");
       }
 
-      const totalAmount = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
+      const totalAmount = Math.max(0, Math.round((subtotal - discount + giftWrapFee) * 100) / 100);
       const totalCost = Math.round(grandTotalCost * 100) / 100;
       const grossProfit = Math.round((totalAmount - totalCost) * 100) / 100;
 
@@ -463,6 +491,9 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
           dueDate: input.dueDate ? new Date(input.dueDate) : null,
           subtotal: new Prisma.Decimal(subtotal),
           discount: new Prisma.Decimal(discount),
+          giftWrapFee: new Prisma.Decimal(giftWrapFee),
+          giftMessage,
+          freeDeliveryQualified,
           totalAmount: new Prisma.Decimal(totalAmount),
           totalCost: new Prisma.Decimal(totalCost),
           grossProfit: new Prisma.Decimal(grossProfit),
@@ -482,6 +513,7 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
               revenue: new Prisma.Decimal(sa.revenue),
               cost: new Prisma.Decimal(sa.cost),
               costPesewas: sa.costPesewas,
+              isZeroCostConfirmed: sa.isZeroCostConfirmed,
               profit: new Prisma.Decimal(sa.profit),
             })),
           },
@@ -630,57 +662,58 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
     return Object.assign(createdSale, { idempotentReplay: true });
   }
 
-  // 5. Trigger Notifications & Inventory Transition Checks & Automation Events
+  // 5. Trigger Synchronous Business Events & Audit Log, plus Notifications / Inventory Checks / Preference Recomputation
   try {
     const isPartial = createdSale.paymentStatus === "PARTIAL";
     const isUnpaid = createdSale.paymentStatus === "UNPAID";
 
-    let eventType = BusinessEventType.SALE_COMPLETED;
-    if (isPartial) {
-      eventType = BusinessEventType.SALE_PARTIAL_PAYMENT;
-      await notifyFn({
-        businessId: input.businessId,
-        type: "PARTIAL_PAYMENT",
-        category: "SALES",
-        severity: "WARNING",
-        title: "Partial Payment Received",
-        message: `Sale #${createdSale.id.slice(-6)} received GH₵${Number(createdSale.amountPaid).toFixed(2)}. GH₵${Number(createdSale.balanceDue).toFixed(2)} remains outstanding.`,
-        actionLabel: "View Sales",
-        actionUrl: "/sales",
-        entityType: "SALE",
-        entityId: createdSale.id,
-        dedupeKey: `SALE:${createdSale.id}`,
-      });
-    } else if (isUnpaid) {
-      eventType = BusinessEventType.SALE_UNPAID;
-      await notifyFn({
-        businessId: input.businessId,
-        type: "UNPAID_SALE",
-        category: "SALES",
-        severity: "WARNING",
-        title: "Unpaid Sale Recorded",
-        message: `Sale #${createdSale.id.slice(-6)} has an outstanding balance of GH₵${Number(createdSale.totalAmount).toFixed(2)}.`,
-        actionLabel: "View Sales",
-        actionUrl: "/sales",
-        entityType: "SALE",
-        entityId: createdSale.id,
-        dedupeKey: `SALE:${createdSale.id}`,
-      });
-    } else {
-      await notifyFn({
-        businessId: input.businessId,
-        type: "SALE_COMPLETED",
-        category: "SALES",
-        severity: "SUCCESS",
-        title: "Sale Completed",
-        message: `Sale #${createdSale.id.slice(-6)} for GH₵${Number(createdSale.totalAmount).toFixed(2)} was completed successfully.`,
-        actionLabel: "View Sales",
-        actionUrl: "/sales",
-        entityType: "SALE",
-        entityId: createdSale.id,
-        dedupeKey: `SALE:${createdSale.id}`,
-      });
-    }
+    const eventType = isPartial
+      ? BusinessEventType.SALE_PARTIAL_PAYMENT
+      : isUnpaid
+      ? BusinessEventType.SALE_UNPAID
+      : BusinessEventType.SALE_COMPLETED;
+
+    const notificationPayload = isPartial
+      ? {
+          businessId: input.businessId,
+          type: "PARTIAL_PAYMENT",
+          category: "SALES" as const,
+          severity: "WARNING" as const,
+          title: "Partial Payment Received",
+          message: `Sale #${createdSale.id.slice(-6)} received GH₵${Number(createdSale.amountPaid).toFixed(2)}. GH₵${Number(createdSale.balanceDue).toFixed(2)} remains outstanding.`,
+          actionLabel: "View Sales",
+          actionUrl: "/sales",
+          entityType: "SALE",
+          entityId: createdSale.id,
+          dedupeKey: `SALE:${createdSale.id}`,
+        }
+      : isUnpaid
+      ? {
+          businessId: input.businessId,
+          type: "UNPAID_SALE",
+          category: "SALES" as const,
+          severity: "WARNING" as const,
+          title: "Unpaid Sale Recorded",
+          message: `Sale #${createdSale.id.slice(-6)} has an outstanding balance of GH₵${Number(createdSale.totalAmount).toFixed(2)}.`,
+          actionLabel: "View Sales",
+          actionUrl: "/sales",
+          entityType: "SALE",
+          entityId: createdSale.id,
+          dedupeKey: `SALE:${createdSale.id}`,
+        }
+      : {
+          businessId: input.businessId,
+          type: "SALE_COMPLETED",
+          category: "SALES" as const,
+          severity: "SUCCESS" as const,
+          title: "Sale Completed",
+          message: `Sale #${createdSale.id.slice(-6)} for GH₵${Number(createdSale.totalAmount).toFixed(2)} was completed successfully.`,
+          actionLabel: "View Sales",
+          actionUrl: "/sales",
+          entityType: "SALE",
+          entityId: createdSale.id,
+          dedupeKey: `SALE:${createdSale.id}`,
+        };
 
     emitFn({
       eventType,
@@ -715,12 +748,40 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
     }
 
     const soldProductIds = Array.from(new Set(input.items.map((i) => i.productId)));
-    await Promise.all(
-      soldProductIds.map((pId) => evalInvFn(pId, input.businessId))
-    );
 
-    // 6. Record Audit Log Entry
-    await auditFn({
+    const runDeferredPostCommitWork = async () => {
+      const tasks: DeferredPostCommitTask[] = [
+        {
+          taskName: "sale_notification",
+          businessId: input.businessId,
+          saleId: createdSale.id,
+          run: () => notifyFn(notificationPayload),
+        },
+        ...soldProductIds.map(
+          (pId): DeferredPostCommitTask => ({
+            taskName: "inventory_transition",
+            businessId: input.businessId,
+            saleId: createdSale.id,
+            productId: pId,
+            run: () => evalInvFn(pId, input.businessId),
+          })
+        ),
+        {
+          taskName: "customer_preferences_recompute",
+          businessId: input.businessId,
+          saleId: createdSale.id,
+          run: async () => {
+            if (createdSale.customerId && !deps?.db) {
+              await recomputeCustomerDerivedPreferences(input.businessId, createdSale.customerId);
+            }
+          },
+        },
+      ];
+
+      await runDeferredPostCommitTasks(tasks, deps?.deferredLogger);
+    };
+
+    const auditPromise = auditFn({
       businessId: input.businessId,
       userId: input.creatorId,
       action: "SALE_CREATED",
@@ -735,8 +796,11 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
       },
     });
 
-    if (createdSale.customerId && !deps?.db) {
-      await recomputeCustomerDerivedPreferences(input.businessId, createdSale.customerId);
+    if (deps?.deferPostCommit) {
+      await auditPromise;
+      deps.deferPostCommit(runDeferredPostCommitWork);
+    } else {
+      await Promise.all([auditPromise, runDeferredPostCommitWork()]);
     }
   } catch (err) {
     console.error("Failed to trigger sale notification/automation event:", err);
@@ -1420,6 +1484,22 @@ export async function reviewSaleCancellation(
       totalAmount: Number(sale.totalAmount),
     },
   });
+
+  try {
+    await prisma.promoRedemption.updateMany({
+      where: { businessId: request.businessId, saleId: sale.id, status: { in: ["RESERVED", "COMPLETED"] } },
+      data: { status: "CANCELLED", cancelledAt: new Date() },
+    });
+    const { reverseReferralRewardForSale } = await import("@/lib/marketing/referrals");
+    await reverseReferralRewardForSale(
+      request.businessId,
+      sale.id,
+      `Sale voided: ${request.reason}`,
+      params.reviewerId
+    );
+  } catch (err) {
+    console.error("Failed to sync promo/referral reversal after sale void:", err);
+  }
 
   if (sale.customerId) {
     try {

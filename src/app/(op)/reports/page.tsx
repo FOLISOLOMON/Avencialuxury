@@ -1279,6 +1279,21 @@ export default function ReportsPage() {
             </div>
           </Card>
 
+          {activeSummary.costCoverage.hasUnverifiedZeroCost && (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div>
+                <p className="font-semibold">
+                  Cost Coverage Warning ({activeSummary.costCoverage.verifiedCostCoveragePercent}% verified)
+                </p>
+                <p className="mt-0.5 text-amber-700/90 dark:text-amber-300/90">
+                  {activeSummary.costCoverage.unverifiedZeroCostSalesCount} sale(s) totaling{" "}
+                  {formatCurrency(activeSummary.costCoverage.unverifiedZeroCostRevenue)} use unverified GH₵0 landed cost. Gross profit on those sales may be overstated; add confirmed landed batch costs before relying on margin figures.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Period Executive Financial Ledger Bento */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="animate-fade-up" style={{ animationDelay: "0ms" }}>

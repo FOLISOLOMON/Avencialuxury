@@ -560,6 +560,33 @@ function createTestDb() {
       findFirst: async () => null,
       create: async () => ({ id: nextId("auto") }),
     },
+    setting: {
+      findUnique: async () => null,
+    },
+    promoCode: {
+      findUnique: async () => null,
+      update: async () => ({}),
+    },
+    promoRedemption: {
+      findUnique: async () => null,
+      create: async ({ data }) => ({ id: nextId("pr"), ...data }),
+      updateMany: async () => ({ count: 0 }),
+    },
+    referralProgramSettings: {
+      findUnique: async () => null,
+    },
+    referralAttribution: {
+      findUnique: async () => null,
+      create: async ({ data }) => ({ id: nextId("ra"), ...data }),
+      updateMany: async () => ({ count: 0 }),
+    },
+    referralCode: {
+      findUnique: async () => null,
+      findFirst: async () => null,
+    },
+    customerCreditEntry: {
+      findMany: async () => [],
+    },
   };
 
   return { state, db, lockCalls };

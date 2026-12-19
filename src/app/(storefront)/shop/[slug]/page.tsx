@@ -5,6 +5,8 @@ import {
   getStorefrontCatalog,
   getStorefrontProductBySlugOrId,
 } from "@/lib/storefront/catalog";
+import { getApprovedProductReviews } from "@/lib/services/verified-reviews";
+import { buildProductReviewJsonLd } from "@/lib/services/verified-reviews-core";
 import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
 import { ProductDetailClient } from "@/components/storefront/ProductDetailClient";
 
@@ -64,6 +66,12 @@ export default async function ProductDetailPage({
     notFound();
   }
 
+  const reviewsData = await getApprovedProductReviews(product.id);
+  const reviewJsonLd = buildProductReviewJsonLd(
+    reviewsData.reviews,
+    reviewsData.summary
+  );
+
   const others = catalog.products.filter((p) => p.id !== product.id);
   const matchedFamilyOrCategory = others.filter(
     (p) =>
@@ -94,6 +102,7 @@ export default async function ProductDetailPage({
           ? { brand: { "@type": "Brand", name: product.brand } }
           : {}),
         ...(product.category ? { category: product.category } : {}),
+        ...(reviewJsonLd ? reviewJsonLd : {}),
         offers: {
           "@type": "Offer",
           url: canonicalUrl,
@@ -146,6 +155,7 @@ export default async function ProductDetailPage({
       <ProductDetailClient
         product={product}
         relatedProducts={relatedProducts}
+        reviewsData={reviewsData}
       />
     </div>
   );

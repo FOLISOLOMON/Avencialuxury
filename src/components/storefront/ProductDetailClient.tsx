@@ -14,11 +14,17 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import type { PublicStorefrontProduct } from "@/lib/storefront/types";
+import type {
+  ApprovedProductReviewSummary,
+  ApprovedPublicReviewDTO,
+} from "@/lib/services/verified-reviews-core";
 import { formatGenderLabel } from "@/lib/storefront/fragrance-taxonomy";
 import { formatCurrency } from "@/lib/utils";
 import { buildProductWhatsAppUrl } from "@/lib/storefront/whatsapp";
 import { ProductImage } from "./ProductImage";
 import { ProductCard } from "./ProductCard";
+import { NotifyMeWaitlistCard } from "./NotifyMeWaitlistCard";
+import { ProductReviewsSection } from "./ProductReviewsSection";
 import { useStorefrontCart } from "./StorefrontCartProvider";
 import { StaggerGrid } from "./motion/StaggerGrid";
 import { SplitHeading } from "./motion/SplitHeading";
@@ -27,9 +33,14 @@ import { DrawHairline } from "./motion/DrawHairline";
 export function ProductDetailClient({
   product,
   relatedProducts = [],
+  reviewsData,
 }: {
   product: PublicStorefrontProduct;
   relatedProducts?: PublicStorefrontProduct[];
+  reviewsData?: {
+    reviews: ApprovedPublicReviewDTO[];
+    summary: ApprovedProductReviewSummary;
+  };
 }) {
   const { addItem } = useStorefrontCart();
   const [quantity, setQuantity] = useState(1);
@@ -379,6 +390,13 @@ export function ProductDetailClient({
               </button>
             </div>
 
+              {isOut && (
+                <NotifyMeWaitlistCard
+                  productId={product.id}
+                  productName={product.name}
+                />
+              )}
+
             <a
               href={whatsappUrl}
               target="_blank"
@@ -456,6 +474,15 @@ export function ProductDetailClient({
           )}
         </div>
       </div>
+
+      {/* Verified Buyer Reviews Section */}
+      {reviewsData && (
+        <ProductReviewsSection
+          productName={product.name}
+          reviews={reviewsData.reviews}
+          summary={reviewsData.summary}
+        />
+      )}
 
       {/* Related Fragrances Section */}
       {relatedProducts.length > 0 && (

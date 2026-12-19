@@ -193,7 +193,7 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
               <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-500">
                 Order Reference
               </span>
-              <h2 className="sf-mono text-2xl sm:text-3xl font-semibold text-black mt-0.5">
+              <h2 className="sf-mono text-lg sm:text-2xl font-semibold text-black mt-0.5 break-all">
                 {order.orderReference}
               </h2>
               <p className="sf-mono text-[10px] uppercase tracking-[0.16em] text-neutral-500 mt-1">
@@ -289,14 +289,57 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 mr-3">
-                Order Subtotal
-              </span>
-              <strong className="sf-mono text-xl text-black">
-                {formatCurrency(order.subtotal, order.currency)}
-              </strong>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-1.5">
+              <div>
+                <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 mr-3">
+                  Merchandise Subtotal
+                </span>
+                <span className="sf-mono text-sm text-black">
+                  {formatCurrency(order.subtotal, order.currency)}
+                </span>
+              </div>
+              {(order.discountAmount ?? 0) > 0 && (
+                <div>
+                  <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-emerald-700 mr-3">
+                    {order.referralCodeApplied ? "Referral Discount" : "Promo"} (
+                    {order.promoCodeApplied || order.referralCodeApplied})
+                  </span>
+                  <span className="sf-mono text-sm text-emerald-700">
+                    -{formatCurrency(order.discountAmount ?? 0, order.currency)}
+                  </span>
+                </div>
+              )}
+              {order.giftWrapRequested && (order.giftWrapFee ?? 0) > 0 && (
+                <div className="space-y-1.5">
+                  <div>
+                    <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 mr-3">
+                      Luxury Gift Packaging
+                    </span>
+                    <span className="sf-mono text-sm text-black">
+                      +{formatCurrency(order.giftWrapFee ?? 0, order.currency)}
+                    </span>
+                  </div>
+                  {order.giftMessage && (
+                    <div className="text-xs text-neutral-700 bg-[#F4F4F4] border-l-2 border-black px-3 py-1.5">
+                      Gift Message: &ldquo;{order.giftMessage}&rdquo;
+                    </div>
+                  )}
+                </div>
+              )}
+              {order.freeDeliveryQualified && (
+                <div className="sf-mono text-[10px] uppercase tracking-[0.16em] text-black">
+                  Free Delivery Qualified{order.deliveryZone ? ` (${order.deliveryZone})` : ""}
+                </div>
+              )}
+              <div>
+                <span className="sf-mono uppercase tracking-[0.18em] text-[10px] text-neutral-500 mr-3">
+                  Order Total
+                </span>
+                <strong className="sf-mono text-xl text-black">
+                  {formatCurrency(order.orderTotal ?? order.subtotal, order.currency)}
+                </strong>
+              </div>
             </div>
 
             <a
@@ -304,8 +347,19 @@ export function OrderStatusClient({ initialRef = "" }: { initialRef?: string }) 
                 orderReference: order.orderReference,
                 customerName: order.customerName,
                 subtotal: order.subtotal,
+                orderTotal: order.orderTotal,
+                promoCodeApplied: order.promoCodeApplied,
+                referralCodeApplied: order.referralCodeApplied,
+                discountAmount: order.discountAmount,
+                giftWrapRequested: order.giftWrapRequested,
+                giftWrapFee: order.giftWrapFee,
+                giftMessage: order.giftMessage,
+                deliveryZone: order.deliveryZone,
+                freeDeliveryQualified: order.freeDeliveryQualified,
                 currency: order.currency,
-                itemNames: order.items.map((i) => i.productName),
+                itemNames: order.items.map((i) =>
+                  i.quantity > 1 ? `${i.productName} × ${i.quantity}` : i.productName
+                ),
               })}
               target="_blank"
               rel="noopener noreferrer"

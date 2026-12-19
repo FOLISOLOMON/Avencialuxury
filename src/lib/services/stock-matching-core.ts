@@ -1121,8 +1121,23 @@ export function createStockMatchingService(deps: StockMatchingDeps) {
     }
 
     const now = new Date();
-    const cleanedPhone = cleanPhoneFn(match.customer?.phone);
-    const loggedPhone = cleanedPhone || match.customer?.phone?.trim() || "UNSPECIFIED";
+    let targetPhone = match.customer?.phone || null;
+    if (!targetPhone && db.customerInterestedProduct?.findFirst) {
+      const interestFallback = await db.customerInterestedProduct.findFirst({
+        where: {
+          businessId: input.businessId,
+          customerId: match.customerId,
+          productId: match.productId,
+          status: "ACTIVE",
+          requestedPhone: { not: null },
+        },
+        select: { requestedPhone: true },
+      });
+      targetPhone = interestFallback?.requestedPhone || null;
+    }
+
+    const cleanedPhone = cleanPhoneFn(targetPhone);
+    const loggedPhone = cleanedPhone || targetPhone?.trim() || "UNSPECIFIED";
 
     const waLog = await db.whatsAppLog.create({
       data: {
@@ -1182,7 +1197,7 @@ export function createStockMatchingService(deps: StockMatchingDeps) {
 
     const whatsappUrl = buildWhatsAppUrlFn({
       customerName: match.customer?.name || "Valued Client",
-      customerPhone: match.customer?.phone || null,
+      customerPhone: targetPhone,
       productId: match.product?.id || null,
       productIsActive: match.product?.isActive ?? true,
       productName: match.product?.name || "Perfume",

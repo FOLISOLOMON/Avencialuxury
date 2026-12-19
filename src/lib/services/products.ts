@@ -9,6 +9,8 @@ import {
   buildStockArrivalIdempotencyKey,
 } from "./stock-matching";
 import { normalizeProductGender } from "@/lib/storefront/fragrance-taxonomy";
+import { validateZeroCostConfirmation } from "@/lib/calculations/reporting-engine";
+import { logAudit } from "./audit";
 
 export interface CreateProductInput {
   businessId: string;
@@ -32,6 +34,9 @@ export interface CreateProductInput {
   lowStockThreshold?: number | null;
   initialStock?: number | null;
   batchId?: string | null;
+  actorId?: string | null;
+  isZeroCostConfirmed?: boolean;
+  zeroCostConfirmationReason?: string | null;
 }
 
 export interface UpdateProductInput {
@@ -67,6 +72,15 @@ export async function createProduct(input: CreateProductInput) {
   if (input.sellingPrice < 0 || input.defaultCostPrice < 0) {
     throw new Error("Prices cannot be negative");
   }
+
+  const zeroCostCheck =
+    input.initialStock && input.initialStock > 0
+      ? validateZeroCostConfirmation({
+          unitCost: input.defaultCostPrice,
+          isZeroCostConfirmed: input.isZeroCostConfirmed,
+          zeroCostConfirmationReason: input.zeroCostConfirmationReason,
+        })
+      : null;
 
   const finalSku = input.sku?.trim() || generateProductSku(input.name, input.brand, input.size);
 
@@ -166,6 +180,14 @@ export async function createProduct(input: CreateProductInput) {
               quantityRemaining: newQtyRemaining,
               unitCost: new Prisma.Decimal(cost),
               totalCost: new Prisma.Decimal(newTotalCost),
+              ...(zeroCostCheck?.isZeroCostConfirmed
+                ? {
+                    isZeroCostConfirmed: true,
+                    zeroCostConfirmedAt: new Date(),
+                    zeroCostConfirmedById: input.actorId || null,
+                    zeroCostConfirmationReason: zeroCostCheck.zeroCostConfirmationReason,
+                  }
+                : {}),
             },
           });
         } else {
@@ -177,6 +199,13 @@ export async function createProduct(input: CreateProductInput) {
               quantityRemaining: qty,
               unitCost: new Prisma.Decimal(cost),
               totalCost: new Prisma.Decimal(totalCost),
+              isZeroCostConfirmed: zeroCostCheck?.isZeroCostConfirmed ?? false,
+              zeroCostConfirmedAt: zeroCostCheck?.isZeroCostConfirmed ? new Date() : null,
+              zeroCostConfirmedById: zeroCostCheck?.isZeroCostConfirmed
+                ? input.actorId || null
+                : null,
+              zeroCostConfirmationReason:
+                zeroCostCheck?.zeroCostConfirmationReason ?? null,
             },
           });
         }
@@ -207,6 +236,27 @@ export async function createProduct(input: CreateProductInput) {
 
         await syncBatchStatus(tx, batch.id, { allowReopen: false });
       });
+
+      if (zeroCostCheck?.isZeroCostConfirmed) {
+        await logAudit({
+          businessId: input.businessId,
+          userId: input.actorId || null,
+          action: "ZERO_COST_INVENTORY_CONFIRMED",
+          entityType: "BATCH_ITEM",
+          entityId: `${batch.id}:${product.id}`,
+          details: {
+            source: "PRODUCT_INITIAL_STOCK",
+            batchId: batch.id,
+            productId: product.id,
+            productName: product.name,
+            quantity: qty,
+            unitCost: cost,
+            reason: zeroCostCheck.zeroCostConfirmationReason,
+          },
+        }).catch((err) => {
+          console.error("Failed to log ZERO_COST_INVENTORY_CONFIRMED audit:", err);
+        });
+      }
 
       try {
         await recordAndProcessStockArrival({

@@ -18,7 +18,10 @@ export async function createBatchAction(input: CreateBatchInput): Promise<Action
       ...input,
       businessId: auth.businessId,
     });
-    const batch = await createBatch(validatedData);
+    const batch = await createBatch({
+      ...validatedData,
+      actorId: auth.user.id,
+    });
 
     revalidatePath("/batches");
     revalidatePath("/inventory");

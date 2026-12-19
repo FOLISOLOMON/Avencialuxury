@@ -105,6 +105,8 @@ export default function ProductsPage() {
   const [defaultCostPrice, setDefaultCostPrice] = useState("");
   const [lowStockThreshold, setLowStockThreshold] = useState("3");
   const [initialStock, setInitialStock] = useState("");
+  const [addZeroCostConfirmed, setAddZeroCostConfirmed] = useState(false);
+  const [addZeroCostReason, setAddZeroCostReason] = useState("");
   const [description, setDescription] = useState("");
   const [fragranceFamily, setFragranceFamily] = useState("");
   const [concentration, setConcentration] = useState("");
@@ -270,6 +272,8 @@ export default function ProductsPage() {
     setDefaultCostPrice("");
     setLowStockThreshold("3");
     setInitialStock("");
+    setAddZeroCostConfirmed(false);
+    setAddZeroCostReason("");
     setDescription("");
     setFragranceFamily("");
     setConcentration("");
@@ -452,6 +456,16 @@ export default function ProductsPage() {
       setAddError("Valid cost price is required.");
       return;
     }
+    const parsedInitialStock = initialStock ? parseInt(initialStock, 10) : 0;
+    const parsedDefaultCost = parseFloat(defaultCostPrice);
+    if (
+      parsedInitialStock > 0 &&
+      Math.round(parsedDefaultCost * 100) === 0 &&
+      (!addZeroCostConfirmed || addZeroCostReason.trim().length < 3)
+    ) {
+      setAddError("Initial stock with GH₵0 cost requires explicit confirmation and a brief reason (at least 3 characters).");
+      return;
+    }
 
     setAddSubmitting(true);
     try {
@@ -483,6 +497,14 @@ export default function ProductsPage() {
           longevity: longevity.trim() || undefined,
           sillage: sillage.trim() || undefined,
           imageUrl: imageUrl.trim() || undefined,
+          isZeroCostConfirmed:
+            parsedInitialStock > 0 && Math.round(parsedDefaultCost * 100) === 0
+              ? addZeroCostConfirmed
+              : undefined,
+          zeroCostConfirmationReason:
+            parsedInitialStock > 0 && Math.round(parsedDefaultCost * 100) === 0
+              ? addZeroCostReason.trim()
+              : undefined,
         }),
       });
 
@@ -1190,6 +1212,33 @@ export default function ProductsPage() {
               ]}
             />
           )}
+
+          {parseInt(initialStock || "0", 10) > 0 &&
+            defaultCostPrice !== "" &&
+            Math.round((parseFloat(defaultCostPrice) || 0) * 100) === 0 && (
+              <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2.5">
+                <label className="flex items-start gap-2.5 text-xs font-medium text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addZeroCostConfirmed}
+                    onChange={(e) => setAddZeroCostConfirmed(e.target.checked)}
+                    className="mt-0.5 rounded border-border"
+                  />
+                  <span>
+                    Confirm genuine zero acquisition cost for opening stock (e.g., promotional samples or complimentary stock).
+                  </span>
+                </label>
+                {addZeroCostConfirmed && (
+                  <Input
+                    label="Zero-Cost Confirmation Reason"
+                    value={addZeroCostReason}
+                    onChange={(e) => setAddZeroCostReason(e.target.value)}
+                    placeholder="e.g., Promotional free samples from brand"
+                    required
+                  />
+                )}
+              </div>
+            )}
 
           <div className="p-3.5 rounded-2xl border border-border bg-secondary/20 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

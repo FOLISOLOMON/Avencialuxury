@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { convertOnlineOrderToSale } from "@/lib/storefront/orders";
@@ -39,6 +39,7 @@ export async function POST(
       amountPaid: parsed.data.amountPaid,
       discount: parsed.data.discount,
       notes: parsed.data.notes,
+      deferPostCommit: (fn) => after(fn),
     });
 
     return NextResponse.json({

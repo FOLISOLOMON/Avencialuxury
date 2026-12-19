@@ -28,6 +28,8 @@ export const createProductSchema = z.object({
     .optional()
     .default(3),
   initialStock: z.number().int().min(0, "Initial stock cannot be negative").optional(),
+  isZeroCostConfirmed: z.boolean().optional(),
+  zeroCostConfirmationReason: z.string().max(250).optional().nullable(),
 });
 
 export const updateProductSchema = z.object({
@@ -59,6 +61,8 @@ export const batchItemSchema = z.object({
   productId: z.string().min(1, "Product ID is required"),
   quantityPurchased: z.number().int().positive("Quantity purchased must be greater than zero"),
   unitCost: z.number().min(0, "Unit cost cannot be negative"),
+  isZeroCostConfirmed: z.boolean().optional(),
+  zeroCostConfirmationReason: z.string().max(250).optional().nullable(),
 });
 
 export const createBatchSchema = z.object({

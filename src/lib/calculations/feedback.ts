@@ -1,4 +1,4 @@
-export type FeedbackSourceType = "PHONE" | "WHATSAPP" | "IN_PERSON" | "OTHER";
+export type FeedbackSourceType = "PHONE" | "WHATSAPP" | "IN_PERSON" | "STOREFRONT_VERIFIED" | "OTHER";
 
 export type FeedbackCategoryType =
   | "LONGEVITY"
@@ -17,6 +17,7 @@ export const FEEDBACK_SOURCES: Record<FeedbackSourceType, { label: string; icon:
   PHONE: { label: "Phone Call", icon: "Phone" },
   WHATSAPP: { label: "WhatsApp", icon: "MessageSquare" },
   IN_PERSON: { label: "In Person", icon: "Users" },
+  STOREFRONT_VERIFIED: { label: "Verified Buyer", icon: "ShieldCheck" },
   OTHER: { label: "Other", icon: "HelpCircle" },
 };
 
@@ -237,6 +238,7 @@ export function calculateProductInsights(
     PHONE: 0,
     WHATSAPP: 0,
     IN_PERSON: 0,
+    STOREFRONT_VERIFIED: 0,
     OTHER: 0,
   };
 

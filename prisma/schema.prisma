@@ -111,6 +111,8 @@ enum CustomerCreditEntryType {
   CREDIT_REDEMPTION
   CASH_PAYOUT
   REVERSAL
+  REFERRAL_REWARD
+  REFERRAL_REVERSAL
 }
 
 model User {
@@ -140,6 +142,7 @@ model User {
   customerCreditEntries CustomerCreditEntry[]   @relation("CustomerCreditCreator")
   createdMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignCreator")
   updatedMarketingCampaigns MarketingCampaign[] @relation("MarketingCampaignUpdater")
+  createdPromoCodes         PromoCode[]         @relation("PromoCodeCreator")
 
   @@index([businessId])
   @@index([role])
@@ -213,6 +216,11 @@ model Business {
   onlineOrders                    OnlineOrder[]
   storefrontCustomerAccounts      StorefrontCustomerAccount[]
   marketingCampaigns              MarketingCampaign[]
+  promoCodes                      PromoCode[]
+  promoRedemptions                PromoRedemption[]
+  referralProgramSetting          ReferralProgramSetting?
+  referralCodes                   ReferralCode[]
+  referralAttributions            ReferralAttribution[]
 }
 
 
@@ -310,6 +318,10 @@ model BatchItem {
   quantityRemaining Int
   totalCostPesewas     BigInt?
   remainingCostPesewas BigInt?
+  isZeroCostConfirmed        Boolean  @default(false)
+  zeroCostConfirmedAt        DateTime?
+  zeroCostConfirmedById      String?
+  zeroCostConfirmationReason String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   receiptItems      BatchShipmentReceiptItem[]
@@ -386,6 +398,9 @@ model Customer {
   matchContactLogs   CustomerMatchContactLog[]
   onlineOrders       OnlineOrder[]
   storefrontAccount  StorefrontCustomerAccount?
+  promoRedemptions   PromoRedemption[]
+  referralCode       ReferralCode?
+  referredAttributions ReferralAttribution[]
 
   @@index([businessId])
   @@index([businessId, name])
@@ -405,6 +420,9 @@ model Sale {
   saleDate            DateTime                 @default(now())
   subtotal            Decimal                  @db.Decimal(12, 2)
   discount            Decimal                  @default(0) @db.Decimal(12, 2)
+  giftWrapFee         Decimal                  @default(0) @db.Decimal(12, 2)
+  giftMessage         String?
+  freeDeliveryQualified Boolean                @default(false)
   totalAmount         Decimal                  @db.Decimal(12, 2)
   totalCost           Decimal                  @db.Decimal(12, 2)
   grossProfit         Decimal                  @db.Decimal(12, 2)
@@ -426,6 +444,8 @@ model Sale {
   refunds             SaleRefund[]
   customerCreditEntries CustomerCreditEntry[]
   convertedFromOnlineOrder OnlineOrder?        @relation("OnlineOrderConvertedSale")
+  promoRedemption          PromoRedemption?
+  referralAttribution      ReferralAttribution?
 
   @@index([businessId])
   @@index([businessId, saleDate])
@@ -510,9 +530,11 @@ model SaleItem {
   revenue     Decimal  @db.Decimal(12, 2)
   cost        Decimal  @db.Decimal(12, 2)
   costPesewas BigInt?
+  isZeroCostConfirmed Boolean @default(false)
   profit      Decimal  @db.Decimal(12, 2)
   createdAt DateTime @default(now())
   refundItems SaleRefundItem[]
+  feedbacks   CustomerFeedback[]
 
   @@index([saleId])
   @@index([saleId, productId])
@@ -584,22 +606,25 @@ model CustomerCreditEntry {
   business      Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
   customerId    String
   customer      Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  saleRefundId  String?                 @unique
-  saleRefund    SaleRefund?             @relation(fields: [saleRefundId], references: [id], onDelete: Restrict)
-  saleId        String?
-  sale          Sale?                   @relation(fields: [saleId], references: [id], onDelete: SetNull)
-  createdById   String?
-  createdBy     User?                   @relation("CustomerCreditCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  type          CustomerCreditEntryType
-  amount        Decimal                 @db.Decimal(12, 2)
-  amountPesewas BigInt
-  reference     String?
-  notes         String?
-  createdAt     DateTime                @default(now())
+  saleRefundId          String?                 @unique
+  saleRefund            SaleRefund?             @relation(fields: [saleRefundId], references: [id], onDelete: Restrict)
+  saleId                String?
+  sale                  Sale?                   @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  referralAttributionId String?
+  referralAttribution   ReferralAttribution?    @relation(fields: [referralAttributionId], references: [id], onDelete: SetNull)
+  createdById           String?
+  createdBy             User?                   @relation("CustomerCreditCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  type                  CustomerCreditEntryType
+  amount                Decimal                 @db.Decimal(12, 2)
+  amountPesewas         BigInt
+  reference             String?
+  notes                 String?
+  createdAt             DateTime                @default(now())
 
   @@index([businessId, customerId])
   @@index([businessId, createdAt])
   @@index([saleId])
+  @@index([referralAttributionId])
 }
 
 model Expense {
@@ -671,15 +696,21 @@ model SavingsTransaction {
 }
 
 model Setting {
-  id                   String        @id @default(cuid())
-  businessId           String        @unique
-  business             Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  lowStockThreshold    Int           @default(3)
-  currency             String        @default("GHS")
-  defaultPaymentMethod PaymentMethod @default(CASH)
-  cutoverActivatedAt   DateTime?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  id                         String        @id @default(cuid())
+  businessId                 String        @unique
+  business                   Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lowStockThreshold          Int           @default(3)
+  currency                   String        @default("GHS")
+  defaultPaymentMethod       PaymentMethod @default(CASH)
+  cutoverActivatedAt         DateTime?
+  freeDeliveryEnabled        Boolean       @default(false)
+  freeDeliveryMinAmount      Decimal?      @db.Decimal(12, 2)
+  freeDeliveryCurrency       String?
+  freeDeliveryEligibleZones  String[]      @default([])
+  giftWrapEnabled            Boolean       @default(false)
+  giftWrapPrice              Decimal?      @db.Decimal(12, 2)
+  createdAt                  DateTime      @default(now())
+  updatedAt                  DateTime      @updatedAt
 }
 
 model Notification {
@@ -983,7 +1014,30 @@ enum FeedbackSource {
   PHONE
   WHATSAPP
   IN_PERSON
+  STOREFRONT_VERIFIED
   OTHER
+}
+
+enum VerifiedReviewStatus {
+  NOT_REQUESTED
+  REQUESTED
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum ReviewLongevity {
+  UNDER_4_HOURS
+  HOURS_4_TO_6
+  HOURS_6_TO_8
+  HOURS_8_TO_12
+  OVER_12_HOURS
+}
+
+enum ReviewProjection {
+  SOFT
+  MODERATE
+  STRONG
 }
 
 enum FeedbackCategory {
@@ -1006,28 +1060,46 @@ enum FeedbackStatus {
 }
 
 model CustomerFeedback {
-  id            String           @id @default(cuid())
-  businessId    String
-  business      Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  customerId    String?
-  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  productId     String?
-  product       Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
-  saleId        String?
-  sale          Sale?            @relation(fields: [saleId], references: [id], onDelete: SetNull)
-  batchId       String?
-  batch         Batch?           @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  createdById   String?
-  createdBy     User?            @relation("FeedbackCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  source        FeedbackSource   @default(OTHER)
-  category      FeedbackCategory @default(OTHER)
-  comments      String
-  rating        Int?
-  feedbackDate  DateTime         @default(now())
-  status        FeedbackStatus   @default(NEW)
-  internalNotes String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id                    String               @id @default(cuid())
+  businessId            String
+  business              Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId            String?
+  customer              Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  productId             String?
+  product               Product?             @relation(fields: [productId], references: [id], onDelete: SetNull)
+  saleId                String?
+  sale                  Sale?                @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  saleItemId            String?
+  saleItem              SaleItem?            @relation(fields: [saleItemId], references: [id], onDelete: SetNull)
+  batchId               String?
+  batch                 Batch?               @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  createdById           String?
+  createdBy             User?                @relation("FeedbackCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  source                FeedbackSource       @default(OTHER)
+  category              FeedbackCategory     @default(OTHER)
+  comments              String               @default("")
+  rating                Int?
+  feedbackDate          DateTime             @default(now())
+  status                FeedbackStatus       @default(NEW)
+  internalNotes         String?
+  isVerifiedPurchase    Boolean              @default(false)
+  reviewStatus          VerifiedReviewStatus @default(NOT_REQUESTED)
+  longevity             ReviewLongevity?
+  projection            ReviewProjection?
+  reviewerDisplayName   String?
+  reviewTokenHash       String?              @unique
+  reviewTokenExpiresAt  DateTime?
+  reviewTokenRevokedAt  DateTime?
+  deliveryConfirmedAt   DateTime?
+  deliveryConfirmedById String?
+  reviewRequestedAt     DateTime?
+  reviewRequestedById   String?
+  reviewSubmittedAt     DateTime?
+  reviewModeratedAt     DateTime?
+  reviewModeratedById   String?
+  moderationReason      String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
 
   @@index([businessId])
   @@index([businessId, feedbackDate])
@@ -1036,6 +1108,9 @@ model CustomerFeedback {
   @@index([businessId, status])
   @@index([businessId, createdById])
   @@index([businessId, category])
+  @@index([businessId, productId, reviewStatus])
+  @@index([businessId, reviewStatus, reviewSubmittedAt])
+  @@index([saleItemId])
 }
 
 enum AccountCategory {
@@ -1992,6 +2067,10 @@ model CustomerInterestedProduct {
   fulfilledBySaleId        String?
   cancelledAt              DateTime?
   cancelReason             String?
+  requestedName            String?
+  requestedPhone           String?
+  normalizedPhone          String?
+  identityConflictNote     String?
   createdAt                DateTime                 @default(now())
   updatedAt                DateTime                 @updatedAt
 
@@ -2000,6 +2079,7 @@ model CustomerInterestedProduct {
   @@index([businessId, customerId, status])
   @@index([businessId, productId, status])
   @@index([businessId, status, createdAt])
+  @@index([businessId, productId, normalizedPhone, status])
 }
 
 model StockArrivalEvent {
@@ -2128,6 +2208,9 @@ model StorefrontCustomerAccount {
   updatedAt              DateTime                    @updatedAt
   sessions               StorefrontCustomerSession[]
   onlineOrders           OnlineOrder[]
+  promoRedemptions       PromoRedemption[]
+  referralCode           ReferralCode?
+  referredAttributions   ReferralAttribution[]
 
   @@unique([businessId, normalizedPhone])
   @@index([businessId, isActive])
@@ -2163,9 +2246,23 @@ model OnlineOrder {
   normalizedPhone  String
   deliveryLocation String
   deliveryNotes    String?
-  status           OnlineOrderStatus          @default(AWAITING_REVIEW)
-  subtotal         Decimal                    @db.Decimal(12, 2)
-  currency         String                     @default("GHS")
+  status                       OnlineOrderStatus          @default(AWAITING_REVIEW)
+  subtotal                     Decimal                    @db.Decimal(12, 2)
+  promoCodeId                  String?
+  promoCode                    PromoCode?                 @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+  promoCodeApplied             String?
+  promoDiscountAmount          Decimal                    @default(0) @db.Decimal(12, 2)
+  referralCodeApplied          String?
+  referralDiscountAmount       Decimal                    @default(0) @db.Decimal(12, 2)
+  discountAmount               Decimal                    @default(0) @db.Decimal(12, 2)
+  giftWrapRequested            Boolean                    @default(false)
+  giftWrapFee                  Decimal                    @default(0) @db.Decimal(12, 2)
+  giftMessage                  String?
+  deliveryZone                 String?
+  freeDeliveryQualified        Boolean                    @default(false)
+  freeDeliveryThresholdApplied Decimal?                   @db.Decimal(12, 2)
+  orderTotal                   Decimal?                   @db.Decimal(12, 2)
+  currency                     String                     @default("GHS")
   idempotencyKey   String
   convertedSaleId  String?                    @unique
   convertedSale    Sale?                      @relation("OnlineOrderConvertedSale", fields: [convertedSaleId], references: [id], onDelete: SetNull)
@@ -2180,6 +2277,8 @@ model OnlineOrder {
   createdAt        DateTime                   @default(now())
   updatedAt        DateTime                   @updatedAt
   items            OnlineOrderItem[]
+  promoRedemption  PromoRedemption?
+  referralAttribution ReferralAttribution?
 
   @@unique([businessId, idempotencyKey])
   @@index([businessId, status, createdAt])
@@ -2272,6 +2371,185 @@ model MarketingCampaign {
   @@index([businessId, status, priority])
   @@index([businessId, status, startsAt, endsAt])
   @@index([businessId, updatedAt])
+}
+
+// ============================================================
+// MILESTONE 3: PROMO CODES, INFLUENCER ATTRIBUTION & REFERRALS
+// ============================================================
+
+enum PromoDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum PromoCodeSourceType {
+  GENERAL
+  INFLUENCER
+}
+
+enum PromoRedemptionStatus {
+  RESERVED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum ReferralRewardType {
+  FIXED_CREDIT
+  PERCENTAGE_CREDIT
+}
+
+enum ReferralDiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
+
+enum ReferralEligibilityRule {
+  FIRST_PAID_ORDER
+  ANY_PAID_ORDER
+}
+
+enum ReferralAttributionStatus {
+  PENDING
+  REWARDED
+  CANCELLED
+  REVERSED
+}
+
+model PromoCode {
+  id                   String              @id @default(cuid())
+  businessId           String
+  business             Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name                 String
+  code                 String
+  description          String?
+  sourceType           PromoCodeSourceType @default(GENERAL)
+  influencerName       String?
+  influencerHandle     String?
+  discountType         PromoDiscountType
+  discountValue        Decimal             @db.Decimal(12, 2)
+  minOrderAmount       Decimal?            @db.Decimal(12, 2)
+  maxDiscountAmount    Decimal?            @db.Decimal(12, 2)
+  startsAt             DateTime?
+  expiresAt            DateTime?
+  isUnlimitedUses      Boolean             @default(false)
+  maxUses              Int?
+  perCustomerLimit     Int?
+  isActive             Boolean             @default(true)
+  applicableProductIds String[]            @default([])
+  applicableCategories String[]            @default([])
+  applicationCount     Int                 @default(0)
+  currentReservations  Int                 @default(0)
+  createdById          String?
+  createdBy            User?               @relation("PromoCodeCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  redemptions          PromoRedemption[]
+  onlineOrders         OnlineOrder[]
+
+  @@unique([businessId, code])
+  @@index([businessId, isActive, sourceType])
+}
+
+model PromoRedemption {
+  id              String                     @id @default(cuid())
+  businessId      String
+  business        Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  promoCodeId     String
+  promoCode       PromoCode                  @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  onlineOrderId   String                     @unique
+  onlineOrder     OnlineOrder                @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
+  saleId          String?                    @unique
+  sale            Sale?                      @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  customerId      String?
+  customer        Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  accountId       String?
+  account         StorefrontCustomerAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  customerPhone   String?
+  normalizedPhone String?
+  status          PromoRedemptionStatus      @default(RESERVED)
+  discountAmount  Decimal                    @db.Decimal(12, 2)
+  orderSubtotal   Decimal                    @db.Decimal(12, 2)
+  reservedAt      DateTime                   @default(now())
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  refundedAt      DateTime?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+
+  @@index([businessId, promoCodeId, status])
+  @@index([businessId, promoCodeId, normalizedPhone])
+}
+
+model ReferralProgramSetting {
+  id                     String                  @id @default(cuid())
+  businessId             String                  @unique
+  business               Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  isActive               Boolean                 @default(false)
+  rewardType             ReferralRewardType?
+  referrerRewardAmount   Decimal?                @db.Decimal(12, 2)
+  friendDiscountType     ReferralDiscountType?
+  friendDiscountAmount   Decimal?                @db.Decimal(12, 2)
+  eligibilityRule        ReferralEligibilityRule @default(FIRST_PAID_ORDER)
+  isUnlimitedUsesPerCode Boolean                 @default(false)
+  maxUsesPerCode         Int?
+  minOrderAmount         Decimal?                @db.Decimal(12, 2)
+  rewardExpiryDays       Int?
+  updatedById            String?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+}
+
+model ReferralCode {
+  id             String                     @id @default(cuid())
+  businessId     String
+  business       Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  accountId      String?                    @unique
+  account        StorefrontCustomerAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  customerId     String?                    @unique
+  customer       Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  code           String
+  isActive       Boolean                    @default(true)
+  successfulUses Int                        @default(0)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
+  attributions   ReferralAttribution[]
+
+  @@unique([businessId, code])
+  @@index([businessId, isActive])
+}
+
+model ReferralAttribution {
+  id                      String                     @id @default(cuid())
+  businessId              String
+  business                Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  referralCodeId          String
+  referralCode            ReferralCode               @relation(fields: [referralCodeId], references: [id], onDelete: Cascade)
+  referrerAccountId       String?
+  referrerCustomerId      String?
+  referredCustomerId      String?
+  referredCustomer        Customer?                  @relation(fields: [referredCustomerId], references: [id], onDelete: SetNull)
+  referredAccountId       String?
+  referredAccount         StorefrontCustomerAccount? @relation(fields: [referredAccountId], references: [id], onDelete: SetNull)
+  referredPhone           String
+  referredNormalizedPhone String
+  onlineOrderId           String                     @unique
+  onlineOrder             OnlineOrder                @relation(fields: [onlineOrderId], references: [id], onDelete: Cascade)
+  saleId                  String?                    @unique
+  sale                    Sale?                      @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  status                  ReferralAttributionStatus  @default(PENDING)
+  welcomeDiscountAmount   Decimal                    @db.Decimal(12, 2)
+  rewardAmount            Decimal                    @default(0) @db.Decimal(12, 2)
+  rewardIssuedAt          DateTime?
+  reversedAt              DateTime?
+  reversalReason          String?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+  creditEntries           CustomerCreditEntry[]
+
+  @@index([businessId, referralCodeId, status])
+  @@index([businessId, referredNormalizedPhone])
+  @@index([businessId, referrerCustomerId, status])
 }
 
 

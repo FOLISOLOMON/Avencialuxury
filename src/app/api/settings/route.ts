@@ -122,11 +122,43 @@ export async function POST(request: Request) {
     const timezone =
       body.timezone !== undefined ? String(body.timezone).trim() : undefined;
 
+    const freeDeliveryEnabled =
+      body.freeDeliveryEnabled !== undefined ? Boolean(body.freeDeliveryEnabled) : undefined;
+    const freeDeliveryMinAmount =
+      body.freeDeliveryMinAmount !== undefined
+        ? body.freeDeliveryMinAmount === null || String(body.freeDeliveryMinAmount).trim() === ""
+          ? null
+          : Number(body.freeDeliveryMinAmount)
+        : undefined;
+    const freeDeliveryCurrency =
+      body.freeDeliveryCurrency !== undefined
+        ? body.freeDeliveryCurrency
+          ? String(body.freeDeliveryCurrency).trim()
+          : null
+        : undefined;
+    const freeDeliveryEligibleZones = Array.isArray(body.freeDeliveryEligibleZones)
+      ? body.freeDeliveryEligibleZones.map((z: unknown) => String(z || ""))
+      : undefined;
+    const giftWrapEnabled =
+      body.giftWrapEnabled !== undefined ? Boolean(body.giftWrapEnabled) : undefined;
+    const giftWrapPrice =
+      body.giftWrapPrice !== undefined
+        ? body.giftWrapPrice === null || String(body.giftWrapPrice).trim() === ""
+          ? null
+          : Number(body.giftWrapPrice)
+        : undefined;
+
     const settings = await updateSettings({
       businessId: auth!.businessId,
       lowStockThreshold,
       currency: body.currency ? String(body.currency).trim() : undefined,
       defaultPaymentMethod,
+      freeDeliveryEnabled,
+      freeDeliveryMinAmount,
+      freeDeliveryCurrency,
+      freeDeliveryEligibleZones,
+      giftWrapEnabled,
+      giftWrapPrice,
       largeExpenseThreshold,
       batchNearCompletionThreshold,
       dormantCustomerDays,
@@ -150,15 +182,24 @@ export async function POST(request: Request) {
       action: "SETTINGS_UPDATED",
       entityType: "BUSINESS_SETTINGS",
       entityId: (settings as any)?.id || auth!.businessId,
-      details: { currency: body.currency, lowStockThreshold },
+      details: {
+        currency: body.currency,
+        lowStockThreshold,
+        freeDeliveryEnabled,
+        giftWrapEnabled,
+      },
     });
 
     return NextResponse.json({ success: true, data: serializePlainObject(settings) });
   } catch (error: any) {
     console.error("POST /api/settings error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update settings" },
-      { status: 500 }
-    );
+    const msg = error?.message || "Failed to update settings";
+    const status =
+      msg.includes("Please enter") ||
+      msg.includes("Please select") ||
+      msg.includes("must be greater than zero")
+        ? 400
+        : 500;
+    return NextResponse.json({ success: false, error: msg }, { status });
   }
 }

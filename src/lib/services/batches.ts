@@ -4,7 +4,11 @@ import { createNotification } from "./notifications";
 import { automationEngine } from "@/lib/automation/engine";
 import { BusinessEventType } from "@/lib/automation/events";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
-import { evaluateBatchCompletionDecision } from "@/lib/calculations/reporting-engine";
+import {
+  evaluateBatchCompletionDecision,
+  validateZeroCostConfirmation,
+} from "@/lib/calculations/reporting-engine";
+import { logAudit } from "./audit";
 import {
   recordAndProcessStockArrival,
   buildStockArrivalIdempotencyKey,
@@ -14,6 +18,8 @@ export interface BatchItemInput {
   productId: string;
   quantityPurchased: number;
   unitCost: number;
+  isZeroCostConfirmed?: boolean;
+  zeroCostConfirmationReason?: string | null;
 }
 
 export interface CreateBatchInput {
@@ -23,6 +29,7 @@ export interface CreateBatchInput {
   additionalCosts?: number | null;
   notes?: string | null;
   supplierId?: string | null;
+  actorId?: string | null;
   items?: BatchItemInput[];
 }
 
@@ -37,12 +44,28 @@ export async function createBatch(input: CreateBatchInput) {
   const items = input.items || [];
 
   let totalPurchaseCost = 0;
+  const confirmedAt = new Date();
+  const confirmedZeroCostItems: Array<{
+    productId: string;
+    quantityPurchased: number;
+    reason: string | null;
+  }> = [];
+
   const processedItems = items.map((item) => {
     if (item.quantityPurchased <= 0) {
       throw new Error("Quantity purchased must be greater than zero");
     }
-    if (item.unitCost < 0) {
-      throw new Error("Unit cost cannot be negative");
+    const zeroCostCheck = validateZeroCostConfirmation({
+      unitCost: item.unitCost,
+      isZeroCostConfirmed: item.isZeroCostConfirmed,
+      zeroCostConfirmationReason: item.zeroCostConfirmationReason,
+    });
+    if (zeroCostCheck.isZeroCostConfirmed) {
+      confirmedZeroCostItems.push({
+        productId: item.productId,
+        quantityPurchased: item.quantityPurchased,
+        reason: zeroCostCheck.zeroCostConfirmationReason,
+      });
     }
     const itemTotal = Math.round(item.quantityPurchased * item.unitCost * 100) / 100;
     totalPurchaseCost += itemTotal;
@@ -52,6 +75,12 @@ export async function createBatch(input: CreateBatchInput) {
       quantityRemaining: item.quantityPurchased,
       unitCost: new Prisma.Decimal(item.unitCost),
       totalCost: new Prisma.Decimal(itemTotal),
+      isZeroCostConfirmed: zeroCostCheck.isZeroCostConfirmed,
+      zeroCostConfirmedAt: zeroCostCheck.isZeroCostConfirmed ? confirmedAt : null,
+      zeroCostConfirmedById: zeroCostCheck.isZeroCostConfirmed
+        ? input.actorId || null
+        : null,
+      zeroCostConfirmationReason: zeroCostCheck.zeroCostConfirmationReason,
     };
   });
 
@@ -137,6 +166,26 @@ export async function createBatch(input: CreateBatchInput) {
         totalInvestment: Number(batch.totalInvestment),
       },
     });
+
+    for (const zcItem of confirmedZeroCostItems) {
+      const matched = batch.batchItems?.find((bi) => bi.productId === zcItem.productId);
+      await logAudit({
+        businessId: input.businessId,
+        userId: input.actorId || null,
+        action: "ZERO_COST_INVENTORY_CONFIRMED",
+        entityType: "BATCH_ITEM",
+        entityId: matched?.id || `${batch.id}:${zcItem.productId}`,
+        details: {
+          source: "BATCH_CREATE",
+          batchId: batch.id,
+          batchReference: batch.reference,
+          productId: zcItem.productId,
+          quantity: zcItem.quantityPurchased,
+          unitCost: 0,
+          reason: zcItem.reason,
+        },
+      });
+    }
 
     for (const item of batch.batchItems || []) {
       if (item.quantityPurchased > 0) {
@@ -567,6 +616,8 @@ export interface UpdateBatchItemInput {
   batchItemId: string;
   quantityPurchased: number;
   unitCost?: number;
+  isZeroCostConfirmed?: boolean;
+  zeroCostConfirmationReason?: string | null;
   reason?: string | null;
   actorId?: string | null;
 }
@@ -578,7 +629,17 @@ export interface UpdateBatchItemInput {
 export async function updateBatchItem(input: UpdateBatchItemInput) {
   await ensureDefaultBusiness(input.businessId);
 
-  const { businessId, batchId, batchItemId, quantityPurchased, unitCost, reason, actorId } = input;
+  const {
+    businessId,
+    batchId,
+    batchItemId,
+    quantityPurchased,
+    unitCost,
+    isZeroCostConfirmed,
+    zeroCostConfirmationReason,
+    reason,
+    actorId,
+  } = input;
 
   if (!Number.isInteger(quantityPurchased) || quantityPurchased < 1) {
     throw new Error("Quantity purchased must be a positive whole number (at least 1).");
@@ -587,8 +648,16 @@ export async function updateBatchItem(input: UpdateBatchItemInput) {
     throw new Error("Unit cost must be a non-negative number.");
   }
 
-  return await prisma.$transaction(
-    async (tx) => {
+  return await (async () => {
+    let confirmedZeroCostAudit: {
+      batchItemId: string;
+      productId: string;
+      quantity: number;
+      reason: string | null;
+    } | null = null;
+
+    const txResult = await prisma.$transaction(
+      async (tx) => {
       const itemRef = await tx.batchItem.findFirst({
         where: { id: batchItemId, batchId, batch: { businessId } },
         select: { id: true, productId: true },
@@ -645,11 +714,53 @@ export async function updateBatchItem(input: UpdateBatchItemInput) {
       const nextTotalCost = nextTotalCostP / 100;
       const nextUnitCost = nextUnitCostP / 100;
 
+      // Require explicit owner confirmation whenever setting cost to 0, or modifying an unconfirmed zero-cost item
+      let zeroCostFields: Partial<Prisma.BatchItemUncheckedUpdateInput> = {};
+      if (nextUnitCostP === 0) {
+        const alreadyConfirmed = Boolean(existingItem.isZeroCostConfirmed);
+        if (!alreadyConfirmed) {
+          const zcCheck = validateZeroCostConfirmation({
+            unitCost: 0,
+            isZeroCostConfirmed,
+            zeroCostConfirmationReason: zeroCostConfirmationReason ?? reason,
+          });
+          zeroCostFields = {
+            isZeroCostConfirmed: true,
+            zeroCostConfirmedAt: new Date(),
+            zeroCostConfirmedById: actorId || null,
+            zeroCostConfirmationReason: zcCheck.zeroCostConfirmationReason,
+          };
+        } else if (unitCost !== undefined && isZeroCostConfirmed) {
+          const zcCheck = validateZeroCostConfirmation({
+            unitCost: 0,
+            isZeroCostConfirmed: true,
+            zeroCostConfirmationReason:
+              zeroCostConfirmationReason ??
+              reason ??
+              existingItem.zeroCostConfirmationReason,
+          });
+          zeroCostFields = {
+            isZeroCostConfirmed: true,
+            zeroCostConfirmedAt: new Date(),
+            zeroCostConfirmedById: actorId || null,
+            zeroCostConfirmationReason: zcCheck.zeroCostConfirmationReason,
+          };
+        }
+      } else if (unitCost !== undefined && existingItem.isZeroCostConfirmed) {
+        zeroCostFields = {
+          isZeroCostConfirmed: false,
+          zeroCostConfirmedAt: null,
+          zeroCostConfirmedById: null,
+          zeroCostConfirmationReason: null,
+        };
+      }
+
       const updateData: Prisma.BatchItemUpdateInput = {
         quantityPurchased,
         quantityRemaining: nextQuantityRemaining,
         unitCost: new Prisma.Decimal(nextUnitCost),
         totalCost: new Prisma.Decimal(nextTotalCost),
+        ...zeroCostFields,
       };
 
       if (existingItem.totalCostPesewas !== null || existingItem.remainingCostPesewas !== null) {
@@ -704,6 +815,15 @@ export async function updateBatchItem(input: UpdateBatchItemInput) {
         actorId: actorId || null,
       });
 
+      if (zeroCostFields.isZeroCostConfirmed) {
+        confirmedZeroCostAudit = {
+          batchItemId: updatedItem.id,
+          productId: updatedItem.productId,
+          quantity: updatedItem.quantityPurchased,
+          reason: (zeroCostFields.zeroCostConfirmationReason as string | null) ?? null,
+        };
+      }
+
       return {
         batchItem: updatedItem,
         previous: {
@@ -715,5 +835,34 @@ export async function updateBatchItem(input: UpdateBatchItemInput) {
       };
     },
     { maxWait: 10000, timeout: 20000 }
-  );
+    );
+
+    if (confirmedZeroCostAudit) {
+      const auditPayload: {
+        batchItemId: string;
+        productId: string;
+        quantity: number;
+        reason: string | null;
+      } = confirmedZeroCostAudit;
+      await logAudit({
+        businessId,
+        userId: actorId || null,
+        action: "ZERO_COST_INVENTORY_CONFIRMED",
+        entityType: "BATCH_ITEM",
+        entityId: auditPayload.batchItemId,
+        details: {
+          source: "BATCH_ITEM_UPDATE",
+          batchId,
+          productId: auditPayload.productId,
+          quantity: auditPayload.quantity,
+          unitCost: 0,
+          reason: auditPayload.reason,
+        },
+      }).catch((err) => {
+        console.error("Failed to log ZERO_COST_INVENTORY_CONFIRMED audit:", err);
+      });
+    }
+
+    return txResult;
+  })();
 }

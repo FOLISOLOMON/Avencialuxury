@@ -69,6 +69,16 @@ interface ProfitSummary {
     overAllocatedAmount?: number;
   };
   cashBreakdown?: CashBreakdown;
+  costCoverage?: {
+    totalLines: number;
+    positiveCostLineCount: number;
+    confirmedZeroCostLineCount: number;
+    unverifiedZeroCostLineCount: number;
+    unverifiedZeroCostSalesCount: number;
+    unverifiedZeroCostRevenue: number;
+    verifiedCostCoveragePercent: number;
+    hasUnverifiedZeroCost: boolean;
+  };
   warnings?: string[];
 }
 
@@ -251,6 +261,21 @@ export default function ProfitPage() {
             {summary.warnings.map((w, idx) => (
               <p key={idx}>{w}</p>
             ))}
+          </div>
+        </div>
+      )}
+
+      {summary?.costCoverage?.hasUnverifiedZeroCost && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div>
+            <p className="font-semibold">
+              Cost Coverage Warning ({summary.costCoverage.verifiedCostCoveragePercent}% verified)
+            </p>
+            <p className="mt-0.5 text-amber-700/90 dark:text-amber-300/90">
+              {summary.costCoverage.unverifiedZeroCostSalesCount} sale(s) totaling{" "}
+              {formatCurrency(summary.costCoverage.unverifiedZeroCostRevenue)} use unverified GH₵0 landed cost, which may overstate gross profit and cash margins.
+            </p>
           </div>
         </div>
       )}

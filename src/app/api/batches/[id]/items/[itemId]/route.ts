@@ -45,6 +45,11 @@ export async function PATCH(
     }
 
     const reason = typeof body.reason === "string" ? body.reason.trim() : null;
+    const isZeroCostConfirmed = body.isZeroCostConfirmed === true;
+    const zeroCostConfirmationReason =
+      typeof body.zeroCostConfirmationReason === "string"
+        ? body.zeroCostConfirmationReason.trim()
+        : null;
 
     const result = await updateBatchItem({
       businessId: auth!.businessId,
@@ -52,6 +57,8 @@ export async function PATCH(
       batchItemId: itemId.trim(),
       quantityPurchased,
       unitCost,
+      isZeroCostConfirmed,
+      zeroCostConfirmationReason,
       reason,
       actorId: auth!.user.id,
     });

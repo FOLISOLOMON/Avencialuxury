@@ -51,6 +51,7 @@ import { NotificationSettingsCard } from "@/components/notifications/Notificatio
 import { TeamManagementCard } from "@/components/team/TeamManagementCard";
 import { CancellationQueueCard } from "@/components/sales/CancellationQueueCard";
 import { AuditLogCard } from "@/components/audit/AuditLogCard";
+import { StorefrontIncentivesCard } from "@/components/settings/StorefrontIncentivesCard";
 
 import {
   SETTINGS_CATEGORIES,
@@ -925,6 +926,13 @@ function SalesCustomersSection({
         )}
       </form>
 
+      {/* Storefront AOV Incentives (Owner only) */}
+      {isOwner && (
+        <div className="pt-6 border-t border-border">
+          <StorefrontIncentivesCard />
+        </div>
+      )}
+
       {/* Sale Cancellation Review Queue (Only for authorized Owner) */}
       {isOwner && (
         <div className="pt-6 border-t border-border space-y-3">
@@ -1676,44 +1684,44 @@ function AboutAvenciaSection() {
         </div>
         <div className="space-y-1 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-            <h3 className="text-lg font-bold text-foreground">Avencia Fragrance Retail OS</h3>
-            <Badge variant="gold" className="text-xs font-bold">v2.0.0</Badge>
+            <h3 className="text-lg font-bold text-foreground">Avencia Luxury</h3>
+            <Badge variant="gold" className="text-xs font-bold">Fragrance House</Badge>
           </div>
           <p className="text-xs text-muted-foreground max-w-xl">
-            A bespoke operating system designed for premium perfume retail, consignment batch tracking, POS sales, and cash-backed financial allocations.
+            Fine fragrance retail, curated collections, bespoke gifting, and client relationship operations for Avencia Luxury.
           </p>
         </div>
       </div>
 
-      {/* System Specifications */}
+      {/* Business Overview & Support */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Card className="p-4 border-border space-y-2">
-          <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Architecture Stack</h4>
+          <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Business Profile</h4>
           <ul className="text-xs space-y-1.5 text-foreground">
             <li className="flex justify-between border-b border-border/60 pb-1">
-              <span className="text-muted-foreground">Frontend Framework</span>
-              <span className="font-semibold">Next.js 15 App Router & React 19</span>
+              <span className="text-muted-foreground">Brand</span>
+              <span className="font-semibold">Avencia Luxury</span>
             </li>
             <li className="flex justify-between border-b border-border/60 pb-1">
-              <span className="text-muted-foreground">Database Engine</span>
-              <span className="font-semibold">PostgreSQL (Prisma ORM)</span>
+              <span className="text-muted-foreground">Primary Currency</span>
+              <span className="font-semibold">Ghana Cedis (GH₵)</span>
             </li>
             <li className="flex justify-between border-b border-border/60 pb-1">
-              <span className="text-muted-foreground">Notification Gateway</span>
-              <span className="font-semibold">Standard W3C Web Push & VAPID</span>
+              <span className="text-muted-foreground">Sales Channels</span>
+              <span className="font-semibold">Boutique POS &amp; Storefront</span>
             </li>
             <li className="flex justify-between">
-              <span className="text-muted-foreground">Authentication</span>
-              <span className="font-semibold">HTTP-Only Signed Session Cookies</span>
+              <span className="text-muted-foreground">Client Care</span>
+              <span className="font-semibold">Concierge &amp; Restock Alerts</span>
             </li>
           </ul>
         </Card>
 
         <Card className="p-4 border-border space-y-2">
-          <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Technical Support & Contact</h4>
+          <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Business Support</h4>
           <div className="text-xs space-y-2 text-foreground">
             <p className="text-muted-foreground">
-              For technical inquiries, feature updates, or support regarding this installation:
+              For operational assistance, account support, or client care inquiries:
             </p>
             <div className="p-2.5 rounded-md bg-muted/40 border border-border space-y-1">
               <div className="flex items-center justify-between">
@@ -1721,8 +1729,8 @@ function AboutAvenciaSection() {
                 <span className="font-semibold text-primary">support@avencialuxury.com</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">System Status:</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">Operational • Connected</span>
+                <span className="text-muted-foreground">Storefront Status:</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">Active • Ready</span>
               </div>
             </div>
           </div>

@@ -13,6 +13,7 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  Gift,
   Megaphone,
   MousePointerClick,
   Pause,
@@ -24,6 +25,7 @@ import {
   Send,
   Share2,
   Sparkles,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -48,6 +50,8 @@ import {
   type DestinationOptions,
 } from "@/components/marketing/CampaignEditorSheet";
 import { CampaignPreview } from "@/components/marketing/CampaignPreview";
+import { PromoCodesTab } from "@/components/marketing/PromoCodesTab";
+import { ReferralsTab } from "@/components/marketing/ReferralsTab";
 
 interface MarketingStudioResponse {
   campaigns: OwnerMarketingCampaignView[];
@@ -88,9 +92,9 @@ const EMPTY_DESTINATIONS: DestinationOptions = {
 };
 
 export default function MarketingStudioPage() {
-  const [activeTab, setActiveTab] = useState<"promotions" | "announcements" | "performance">(
-    "promotions"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "promotions" | "announcements" | "performance" | "promo_codes" | "referrals"
+  >("promotions");
   const [data, setData] = useState<MarketingStudioResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -335,18 +339,20 @@ export default function MarketingStudioPage() {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={
-                activeTab === "announcements" ? openCreateAnnouncement : openCreatePromotion
-              }
-              className="h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>
-                {activeTab === "announcements" ? "New Announcement" : "New Campaign"}
-              </span>
-            </button>
+            {(activeTab === "promotions" || activeTab === "announcements" || activeTab === "performance") && (
+              <button
+                type="button"
+                onClick={
+                  activeTab === "announcements" ? openCreateAnnouncement : openCreatePromotion
+                }
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>
+                  {activeTab === "announcements" ? "New Announcement" : "New Campaign"}
+                </span>
+              </button>
+            )}
           </div>
         }
       />
@@ -458,6 +464,18 @@ export default function MarketingStudioPage() {
               icon: BarChart3,
               count: kpis?.totalClicks,
             },
+            {
+              key: "promo_codes" as const,
+              label: "Promo Codes & Influencers",
+              icon: Tag,
+              count: undefined,
+            },
+            {
+              key: "referrals" as const,
+              label: "Scent Circle Referrals",
+              icon: Gift,
+              count: undefined,
+            },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.key;
@@ -537,8 +555,12 @@ export default function MarketingStudioPage() {
         </div>
       )}
 
-      {/* Performance Tab */}
-      {activeTab === "performance" ? (
+      {/* Promo Codes / Referrals / Performance / Campaigns Switcher */}
+      {activeTab === "promo_codes" ? (
+        <PromoCodesTab />
+      ) : activeTab === "referrals" ? (
+        <ReferralsTab />
+      ) : activeTab === "performance" ? (
         <div className="space-y-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-2xl border border-border bg-card p-4">

@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import { useStorefrontCart } from "./StorefrontCartProvider";
+import { FreeDeliveryProgressBar } from "./FreeDeliveryProgressBar";
+import { GiftWrapSelector } from "./GiftWrapSelector";
+import { evaluateFreeDeliveryProgress } from "@/lib/storefront/incentives-core";
 import { formatCurrency } from "@/lib/utils";
 
 const CHECKOUT_IDEMP_STORAGE_KEY = "avencia_checkout_idemp_v1";
@@ -48,8 +51,20 @@ function getOrCreateCartIdempotencyKey(
 
 export function CheckoutClient() {
   const router = useRouter();
-  const { entries, validatedCart, clearCart, revalidateCart, openDrawer } =
-    useStorefrontCart();
+  const {
+    entries,
+    validatedCart,
+    clearCart,
+    revalidateCart,
+    openDrawer,
+    incentives,
+    giftWrapRequested,
+    setGiftWrapRequested,
+    giftMessage,
+    setGiftMessage,
+    deliveryZone,
+    setDeliveryZone,
+  } = useStorefrontCart();
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -58,6 +73,17 @@ export function CheckoutClient() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signedInName, setSignedInName] = useState<string | null>(null);
+
+  // Milestone 3: Promo & Referral Code state
+  const [codeDraft, setCodeDraft] = useState("");
+  const [codeValidating, setCodeValidating] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [appliedCode, setAppliedCode] = useState<{
+    code: string;
+    kind: "PROMO" | "REFERRAL";
+    label: string;
+    discountAmount: number;
+  } | null>(null);
 
   const idempotencyKeyRef = useRef<string>("");
 
@@ -97,6 +123,48 @@ export function CheckoutClient() {
     }
   }, [cartSignature, entries.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleApplyCode = async (overrideCode?: string) => {
+    const candidate = (overrideCode ?? codeDraft).trim();
+    if (!candidate || entries.length === 0) return;
+    setCodeValidating(true);
+    setCodeError(null);
+    try {
+      const res = await fetch("/api/storefront/promos/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: candidate,
+          customerPhone: customerPhone.trim() || null,
+          deliveryZone: deliveryZone || deliveryLocation || null,
+          items: entries.map((e) => ({ productId: e.productId, quantity: e.quantity })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        setAppliedCode(null);
+        setCodeError(json.error || "Code could not be applied.");
+        return;
+      }
+      setAppliedCode({
+        code: json.data.code,
+        kind: json.data.kind,
+        label: json.data.label,
+        discountAmount: Number(json.data.discountAmount || 0),
+      });
+      setCodeDraft(json.data.code);
+    } catch {
+      setCodeError("Could not validate code right now.");
+    } finally {
+      setCodeValidating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (appliedCode && entries.length > 0) {
+      handleApplyCode(appliedCode.code);
+    }
+  }, [cartSignature, customerPhone]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (entries.length === 0 || submitting) return;
@@ -116,7 +184,14 @@ export function CheckoutClient() {
           customerName,
           customerPhone,
           deliveryLocation,
+          deliveryZone: deliveryZone || null,
           deliveryNotes: deliveryNotes || null,
+          promoOrReferralCode: appliedCode?.code || null,
+          giftWrapRequested: Boolean(incentives?.giftWrap.active && giftWrapRequested),
+          giftMessage:
+            incentives?.giftWrap.active && giftWrapRequested
+              ? giftMessage.trim() || null
+              : null,
           idempotencyKey: activeKey,
           items: entries.map((item) => ({
             productId: item.productId,
@@ -190,6 +265,31 @@ export function CheckoutClient() {
           (s, e) => s + e.snapshot.sellingPrice * e.quantity,
           0
         );
+
+  const activeDiscount = appliedCode ? Math.min(displaySubtotal, appliedCode.discountAmount) : 0;
+  const activeGiftWrapFee =
+    incentives?.giftWrap.active && giftWrapRequested && incentives.giftWrap.price
+      ? incentives.giftWrap.price
+      : 0;
+  const displayOrderTotal = Math.max(
+    0,
+    Math.round((displaySubtotal - activeDiscount + activeGiftWrapFee) * 100) / 100
+  );
+  const freeDeliveryEval = incentives?.freeDelivery.active
+    ? evaluateFreeDeliveryProgress({
+        config: {
+          freeDeliveryEnabled: incentives.freeDelivery.active,
+          freeDeliveryMinAmount: incentives.freeDelivery.minAmount,
+          freeDeliveryCurrency: incentives.freeDelivery.currency,
+          freeDeliveryEligibleZones: incentives.freeDelivery.eligibleZones,
+          giftWrapEnabled: false,
+          giftWrapPrice: null,
+        },
+        merchandiseSubtotal: displaySubtotal,
+        discount: activeDiscount,
+        deliveryZone: deliveryZone || deliveryLocation,
+      })
+    : null;
 
   return (
     <div className="space-y-8">
@@ -323,6 +423,32 @@ export function CheckoutClient() {
               />
             </div>
 
+            {incentives?.freeDelivery.active &&
+              incentives.freeDelivery.eligibleZones.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="checkout-delivery-zone"
+                    className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600 mb-1.5"
+                  >
+                    Delivery Area / Zone
+                  </label>
+                  <select
+                    id="checkout-delivery-zone"
+                    value={deliveryZone}
+                    onChange={(e) => setDeliveryZone(e.target.value)}
+                    className="w-full h-11 px-4 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
+                  >
+                    <option value="">Select delivery area (for free-delivery check)...</option>
+                    {incentives.freeDelivery.eligibleZones.map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone} (Free Delivery Eligible)
+                      </option>
+                    ))}
+                    <option value="Other Area">Other Accra Area</option>
+                  </select>
+                </div>
+              )}
+
             <div>
               <label
                 htmlFor="checkout-delivery-notes"
@@ -335,9 +461,73 @@ export function CheckoutClient() {
                 rows={3}
                 value={deliveryNotes}
                 onChange={(e) => setDeliveryNotes(e.target.value)}
-                placeholder="Preferred delivery time, gift note, or gate instructions..."
+                placeholder="Preferred delivery time or gate instructions..."
                 className="w-full px-4 py-3 border border-black/25 bg-white text-sm text-black focus:border-black transition-colors"
               />
+            </div>
+
+            <GiftWrapSelector
+              incentives={incentives}
+              giftWrapRequested={giftWrapRequested}
+              onToggleGiftWrap={setGiftWrapRequested}
+              giftMessage={giftMessage}
+              onChangeGiftMessage={setGiftMessage}
+            />
+
+            {/* Promotional or Referral Code */}
+            <div className="border border-black/15 bg-[#F9F9F9] p-4 space-y-2.5">
+              <label
+                htmlFor="checkout-promo-code"
+                className="block sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-700"
+              >
+                Have a promotional or referral code?
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  id="checkout-promo-code"
+                  type="text"
+                  value={codeDraft}
+                  onChange={(e) => {
+                    setCodeDraft(e.target.value.toUpperCase());
+                    if (codeError) setCodeError(null);
+                  }}
+                  placeholder="Enter code (e.g. EFYA50 or AMA-AVENCIA)"
+                  className="flex-1 h-10 px-3.5 border border-black/25 bg-white sf-mono text-xs uppercase text-black focus:border-black"
+                />
+                {appliedCode ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCode(null);
+                      setCodeDraft("");
+                      setCodeError(null);
+                    }}
+                    className="h-10 px-5 border border-black bg-white text-black hover:bg-black hover:text-white sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors shrink-0"
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={codeValidating || !codeDraft.trim()}
+                    onClick={() => handleApplyCode()}
+                    className="h-10 px-5 bg-black text-white hover:bg-neutral-800 disabled:opacity-40 sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors shrink-0"
+                  >
+                    {codeValidating ? "Checking..." : "Apply"}
+                  </button>
+                )}
+              </div>
+              {codeError && (
+                <p role="alert" className="text-xs text-rose-700 font-medium">
+                  {codeError}
+                </p>
+              )}
+              {appliedCode && (
+                <p className="text-xs text-emerald-800 font-medium">
+                  Applied {appliedCode.code} ({appliedCode.label}): -
+                  {formatCurrency(appliedCode.discountAmount)}
+                </p>
+              )}
             </div>
           </div>
 
@@ -423,13 +613,61 @@ export function CheckoutClient() {
             ))}
           </div>
 
-          <div className="flex items-center justify-between pt-1">
-            <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
-              Verified Subtotal
-            </span>
-            <span className="sf-mono text-xl font-medium text-white">
-              {formatCurrency(displaySubtotal)}
-            </span>
+          <FreeDeliveryProgressBar
+            incentives={incentives}
+            merchandiseSubtotal={displaySubtotal}
+            discount={activeDiscount}
+            deliveryZone={deliveryZone || deliveryLocation}
+            variant="dark"
+          />
+
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-400">
+                Merchandise Subtotal
+              </span>
+              <span className="sf-mono text-sm font-medium text-white">
+                {formatCurrency(displaySubtotal)}
+              </span>
+            </div>
+            {appliedCode && activeDiscount > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-emerald-300">
+                  {appliedCode.kind === "REFERRAL" ? "Referral Discount" : "Promo"} ({appliedCode.code})
+                </span>
+                <span className="sf-mono text-sm font-medium text-emerald-300">
+                  -{formatCurrency(activeDiscount)}
+                </span>
+              </div>
+            )}
+            {activeGiftWrapFee > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Luxury Gift Packaging
+                </span>
+                <span className="sf-mono text-sm font-medium text-white">
+                  +{formatCurrency(activeGiftWrapFee)}
+                </span>
+              </div>
+            )}
+            {freeDeliveryEval?.active && (
+              <div className="flex items-center justify-between">
+                <span className="sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-400">
+                  Delivery
+                </span>
+                <span className="sf-mono text-[11px] uppercase tracking-[0.16em] text-white">
+                  {freeDeliveryEval.qualified ? "FREE" : "Confirmed by Avencia"}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-2 border-t border-white/15">
+              <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-300">
+                Verified Total
+              </span>
+              <span className="sf-mono text-xl font-medium text-white">
+                {formatCurrency(displayOrderTotal)}
+              </span>
+            </div>
           </div>
         </aside>
       </div>

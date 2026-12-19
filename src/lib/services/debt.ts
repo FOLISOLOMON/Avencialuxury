@@ -428,6 +428,18 @@ export async function recordDebtPayment(input: RecordDebtPaymentInput) {
     activeSalesAfter.reduce((sum, s) => sum + s.balanceDue.toNumber(), 0) * 100
   ) / 100;
 
+  // Issue referral rewards for any attributed sales newly settled to PAID
+  try {
+    const { issueReferralRewardForSale } = await import("@/lib/marketing/referrals");
+    for (const alloc of result.allocationBreakdown) {
+      if (alloc.newBalance === 0) {
+        await issueReferralRewardForSale(businessId, alloc.saleId, collectorId || null);
+      }
+    }
+  } catch (err) {
+    console.error("Failed to evaluate referral reward after debt settlement:", err);
+  }
+
   // Log Audit Entry
   await logAudit({
     businessId,
@@ -787,6 +799,22 @@ export async function reverseDebtPayment(input: ReverseDebtPaymentInput) {
       restoredSales: reversalResult.restoredSales,
     },
   });
+
+  try {
+    const { reverseReferralRewardForSale } = await import("@/lib/marketing/referrals");
+    for (const rs of reversalResult.restoredSales) {
+      if (rs.restoredBalanceDue > 0) {
+        await reverseReferralRewardForSale(
+          input.businessId,
+          rs.saleId,
+          `Debt payment reversed: ${cleanReason}`,
+          input.reviewerId || null
+        );
+      }
+    }
+  } catch (err) {
+    console.error("Failed to reverse referral reward after debt reversal:", err);
+  }
 
   return reversalResult;
 }

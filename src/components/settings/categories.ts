@@ -102,7 +102,7 @@ export const SETTINGS_CATEGORIES: CategoryMeta[] = [
   {
     id: "about",
     name: "About Avencia",
-    shortDesc: "Version 2.0.0, architecture specs, and system diagnostics",
+    shortDesc: "Brand overview, business operations, and support contact",
     icon: Info,
     ownerOnly: false,
   },

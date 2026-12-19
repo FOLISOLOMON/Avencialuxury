@@ -202,6 +202,12 @@ export async function POST(request: Request) {
       lowStockThreshold,
       initialStock,
       batchId: body.batchId || undefined,
+      actorId: auth!.user.id,
+      isZeroCostConfirmed: body.isZeroCostConfirmed === true,
+      zeroCostConfirmationReason:
+        typeof body.zeroCostConfirmationReason === "string"
+          ? body.zeroCostConfirmationReason
+          : undefined,
     });
 
     await logAudit({

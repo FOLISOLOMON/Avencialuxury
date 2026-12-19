@@ -20,6 +20,9 @@ import {
   ProductInsightsView,
 } from "@/components/feedback/ProductInsightsView";
 import {
+  VerifiedReviewsPanel,
+} from "@/components/feedback/VerifiedReviewsPanel";
+import {
   RawFeedbackItem,
   BusinessFeedbackInsights,
 } from "@/lib/calculations/feedback";
@@ -29,6 +32,7 @@ import {
   BarChart3,
   ListFilter,
   ShieldAlert,
+  ShieldCheck,
   Info,
 } from "lucide-react";
 
@@ -46,8 +50,8 @@ function CustomerFeedbackContent() {
   const [currentUserId, setCurrentUserId] = useState<string>("");
   const [authLoaded, setAuthLoaded] = useState(false);
 
-  // Active Tab: "HISTORY" | "INSIGHTS"
-  const [activeTab, setActiveTab] = useState<"HISTORY" | "INSIGHTS">("HISTORY");
+  // Active Tab: "HISTORY" | "INSIGHTS" | "VERIFIED_REVIEWS"
+  const [activeTab, setActiveTab] = useState<"HISTORY" | "INSIGHTS" | "VERIFIED_REVIEWS">("HISTORY");
 
   // Data states
   const [feedbacks, setFeedbacks] = useState<RawFeedbackItem[]>([]);
@@ -235,6 +239,19 @@ function CustomerFeedbackContent() {
             <BarChart3 className="w-4 h-4" />
             Product Insights & Trends
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("VERIFIED_REVIEWS")}
+            className={`flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-md transition-colors ${
+              activeTab === "VERIFIED_REVIEWS"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground hover:bg-secondary/60"
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Verified Reviews
+          </button>
         </div>
       )}
 
@@ -261,6 +278,8 @@ function CustomerFeedbackContent() {
           onProductChange={setSelectedProductId}
           onResetFilters={handleResetFilters}
         />
+      ) : activeTab === "VERIFIED_REVIEWS" && isOwner ? (
+        <VerifiedReviewsPanel />
       ) : (
         <ProductInsightsView
           insights={insights}

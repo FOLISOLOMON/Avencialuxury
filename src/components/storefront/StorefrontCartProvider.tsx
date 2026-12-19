@@ -14,8 +14,10 @@ import type {
   ValidatedCartLineItem,
   ValidatedCartResult,
 } from "@/lib/storefront/types";
+import type { PublicStorefrontIncentivesDTO } from "@/lib/storefront/incentives-core";
 
 const CART_STORAGE_KEY = "avencia_luxury_cart_v1";
+const CART_OPTIONS_STORAGE_KEY = "avencia_luxury_cart_options_v1";
 const DRAWER_AUTO_OPENED_KEY = "avencia_drawer_auto_opened_v1";
 
 export interface CartAddedToast {
@@ -49,6 +51,13 @@ interface StorefrontCartContextValue {
   dismissAddedToast: () => void;
   totalItems: number;
   estimatedSubtotal: number;
+  incentives: PublicStorefrontIncentivesDTO | null;
+  giftWrapRequested: boolean;
+  setGiftWrapRequested: (next: boolean) => void;
+  giftMessage: string;
+  setGiftMessage: (msg: string) => void;
+  deliveryZone: string;
+  setDeliveryZone: (zone: string) => void;
   openDrawer: () => void;
   closeDrawer: () => void;
   addItem: (product: PublicStorefrontProduct, quantity?: number) => void;
@@ -70,7 +79,29 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
   const [isValidating, setIsValidating] = useState(false);
   const [hasAutoOpenedDrawer, setHasAutoOpenedDrawer] = useState(false);
   const [lastAddedToast, setLastAddedToast] = useState<CartAddedToast | null>(null);
+  const [incentives, setIncentives] = useState<PublicStorefrontIncentivesDTO | null>(null);
+  const [giftWrapRequested, setGiftWrapRequested] = useState(false);
+  const [giftMessage, setGiftMessage] = useState("");
+  const [deliveryZone, setDeliveryZone] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/storefront/incentives", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active && json?.success && json.data) {
+          setIncentives(json.data);
+          if (!json.data.giftWrap?.active) {
+            setGiftWrapRequested(false);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Hydrate from localStorage & sessionStorage on mount
   useEffect(() => {
@@ -93,6 +124,15 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
           }
         }
       }
+      const rawOpts = localStorage.getItem(CART_OPTIONS_STORAGE_KEY);
+      if (rawOpts) {
+        const parsedOpts = JSON.parse(rawOpts);
+        if (parsedOpts && typeof parsedOpts === "object") {
+          setGiftWrapRequested(Boolean(parsedOpts.giftWrapRequested));
+          setGiftMessage(typeof parsedOpts.giftMessage === "string" ? parsedOpts.giftMessage : "");
+          setDeliveryZone(typeof parsedOpts.deliveryZone === "string" ? parsedOpts.deliveryZone : "");
+        }
+      }
     } catch {
       // ignore malformed storage
     } finally {
@@ -105,10 +145,14 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
     if (!hydrated) return;
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(entries));
+      localStorage.setItem(
+        CART_OPTIONS_STORAGE_KEY,
+        JSON.stringify({ giftWrapRequested, giftMessage, deliveryZone })
+      );
     } catch {
       // ignore storage quota errors
     }
-  }, [entries, hydrated]);
+  }, [entries, giftWrapRequested, giftMessage, deliveryZone, hydrated]);
 
   const revalidateCart = useCallback(async (): Promise<ValidatedCartResult | null> => {
     if (entries.length === 0) {
@@ -308,10 +352,14 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
 
   const clearCart = useCallback(() => {
     setEntries([]);
+    setGiftWrapRequested(false);
+    setGiftMessage("");
+    setDeliveryZone("");
     setHasAutoOpenedDrawer(false);
     dismissAddedToast();
     try {
       sessionStorage.removeItem(DRAWER_AUTO_OPENED_KEY);
+      localStorage.removeItem(CART_OPTIONS_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -356,6 +404,13 @@ export function StorefrontCartProvider({ children }: { children: React.ReactNode
     dismissAddedToast,
     totalItems,
     estimatedSubtotal,
+    incentives,
+    giftWrapRequested,
+    setGiftWrapRequested,
+    giftMessage,
+    setGiftMessage,
+    deliveryZone,
+    setDeliveryZone,
     openDrawer: () => {
       dismissAddedToast();
       setIsDrawerOpen(true);

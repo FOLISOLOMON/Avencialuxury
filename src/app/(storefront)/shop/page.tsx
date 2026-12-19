@@ -24,7 +24,14 @@ export default async function ShopPage({
   searchParams: Promise<{ category?: string; family?: string; search?: string }>;
 }) {
   const sp = await searchParams;
-  const catalog = await getStorefrontCatalog({ page: 1, pageSize: 250 });
+  const catalog = await getStorefrontCatalog({
+    page: 1,
+    pageSize: 250,
+    includeOutOfStock: true,
+  });
+  const soldOutCount = catalog.products.filter(
+    (p) => p.availabilityStatus === "OUT_OF_STOCK" && p.sellingPrice > 0
+  ).length;
 
   return (
     <div className="bg-white text-black">
@@ -58,6 +65,7 @@ export default async function ShopPage({
       <ShopCatalogClient
         initialProducts={catalog.products}
         facets={catalog.facets}
+        soldOutCount={soldOutCount}
         initialCategory={sp.category || ""}
         initialFamily={sp.family || ""}
         initialSearch={sp.search || ""}

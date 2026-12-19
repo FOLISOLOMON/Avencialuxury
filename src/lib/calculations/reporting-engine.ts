@@ -138,7 +138,60 @@ export interface FinancialSaleItemInput {
   revenue: NumericLike;
   cost: NumericLike;
   costPesewas?: NumericLike;
+  isZeroCostConfirmed?: boolean | null;
   profit?: NumericLike;
+}
+
+export interface ZeroCostConfirmationInput {
+  unitCost: number;
+  isZeroCostConfirmed?: boolean;
+  zeroCostConfirmationReason?: string | null;
+}
+
+export interface ZeroCostConfirmationResult {
+  isZeroCost: boolean;
+  isZeroCostConfirmed: boolean;
+  zeroCostConfirmationReason: string | null;
+}
+
+/**
+ * Validates that a stock entry with zero unit cost has explicit owner confirmation
+ * and an audit reason. Rejects unconfirmed zero-cost entries and negative costs.
+ */
+export function validateZeroCostConfirmation(
+  input: ZeroCostConfirmationInput
+): ZeroCostConfirmationResult {
+  const unitCost = Number(input.unitCost);
+  if (!Number.isFinite(unitCost) || unitCost < 0) {
+    throw new Error("Unit cost must be a non-negative number.");
+  }
+  const roundedCostPesewas = Math.round(unitCost * 100);
+  if (roundedCostPesewas > 0) {
+    return {
+      isZeroCost: false,
+      isZeroCostConfirmed: false,
+      zeroCostConfirmationReason: null,
+    };
+  }
+  if (!input.isZeroCostConfirmed) {
+    throw new Error(
+      "Zero unit cost requires explicit owner confirmation that this stock genuinely has zero acquisition cost."
+    );
+  }
+  const trimmedReason =
+    typeof input.zeroCostConfirmationReason === "string"
+      ? input.zeroCostConfirmationReason.trim()
+      : "";
+  if (trimmedReason.length < 3) {
+    throw new Error(
+      "Please enter a brief reason (at least 3 characters) explaining why this stock has zero acquisition cost."
+    );
+  }
+  return {
+    isZeroCost: true,
+    isZeroCostConfirmed: true,
+    zeroCostConfirmationReason: trimmedReason.slice(0, 250),
+  };
 }
 
 export interface FinancialRefundItemInput {
@@ -634,6 +687,8 @@ export interface DerivedSaleLineFinancials {
   netCogsPesewas: number;
   adjustedProfitPesewas: number;
   netProfitPesewas: number;
+  isZeroCostConfirmed: boolean;
+  hasUnverifiedZeroCost: boolean;
 }
 
 export interface DerivedSaleFinancials {
@@ -655,6 +710,10 @@ export interface DerivedSaleFinancials {
   outstandingBalancePesewas: number;
   recordedPayments: RecordedPaymentTransaction[];
   lines: DerivedSaleLineFinancials[];
+  unverifiedZeroCostLineCount: number;
+  confirmedZeroCostLineCount: number;
+  hasUnverifiedZeroCost: boolean;
+  unverifiedZeroCostRevenuePesewas: number;
 }
 
 /**
@@ -792,6 +851,8 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
       netCogsPesewas: netCogs,
       adjustedProfitPesewas: adjustedRev - costPesewas,
       netProfitPesewas: netRev - netCogs,
+      isZeroCostConfirmed: Boolean(raw.isZeroCostConfirmed),
+      hasUnverifiedZeroCost: costPesewas === 0 && !raw.isZeroCostConfirmed && netRev > 0,
     };
   });
 
@@ -858,6 +919,21 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
       ? Math.max(0, toPesewas(sale.balanceDue))
       : Math.max(0, netSalesPesewas - Math.max(0, cashCollectedPesewas - totalCashRefundedPesewas));
 
+  const unverifiedZeroCostLines = lines.filter((l) => l.hasUnverifiedZeroCost);
+  const confirmedZeroCostLineCount = lines.filter(
+    (l) => l.grossCogsPesewas === 0 && l.isZeroCostConfirmed
+  ).length;
+  const legacyUnverifiedZeroCost =
+    lines.length === 0 && grossCogsPesewas === 0 && netSalesPesewas > 0;
+  const unverifiedZeroCostLineCount =
+    unverifiedZeroCostLines.length + (legacyUnverifiedZeroCost ? 1 : 0);
+  const unverifiedZeroCostRevenuePesewas =
+    lines.length > 0
+      ? unverifiedZeroCostLines.reduce((sum, l) => sum + l.netRevenuePesewas, 0)
+      : legacyUnverifiedZeroCost
+      ? netSalesPesewas
+      : 0;
+
   return {
     saleId: sale.id,
     status: sale.status,
@@ -877,6 +953,10 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
     outstandingBalancePesewas,
     recordedPayments,
     lines,
+    unverifiedZeroCostLineCount,
+    confirmedZeroCostLineCount,
+    hasUnverifiedZeroCost: unverifiedZeroCostLineCount > 0,
+    unverifiedZeroCostRevenuePesewas,
   };
 }
 
@@ -1120,6 +1200,18 @@ export interface FinancialReconciliationResult {
   };
 }
 
+export interface CostCoverageMetrics {
+  totalLines: number;
+  positiveCostLineCount: number;
+  confirmedZeroCostLineCount: number;
+  unverifiedZeroCostLineCount: number;
+  unverifiedZeroCostSalesCount: number;
+  unverifiedZeroCostRevenuePesewas: number;
+  unverifiedZeroCostRevenue: number;
+  verifiedCostCoveragePercent: number;
+  hasUnverifiedZeroCost: boolean;
+}
+
 export interface FinancialSummaryResult {
   // Pesewa-exact company P&L
   grossSalesPesewas: number;
@@ -1168,6 +1260,7 @@ export interface FinancialSummaryResult {
   derivedSales: DerivedSaleFinancials[];
   products: ProductPerformanceMetric[];
   batches: BatchPerformanceMetric[];
+  costCoverage: CostCoverageMetrics;
   reconciliation: FinancialReconciliationResult;
 }
 
@@ -1261,6 +1354,11 @@ export function computeFinancialSummary(input: {
 
   let allSalesHaveLineItems = true;
   let allLineItemsHaveBatch = true;
+  let positiveCostLineCount = 0;
+  let confirmedZeroCostLineCount = 0;
+  let unverifiedZeroCostLineCount = 0;
+  let unverifiedZeroCostSalesCount = 0;
+  let unverifiedZeroCostRevenuePesewas = 0;
 
   for (const ds of derivedSales) {
     grossSalesPesewas += ds.grossSalesPesewas;
@@ -1290,11 +1388,28 @@ export function computeFinancialSummary(input: {
       paymentMethodAgg.set(pmKey, cur);
     }
 
+    if (ds.hasUnverifiedZeroCost) {
+      unverifiedZeroCostSalesCount += 1;
+      unverifiedZeroCostRevenuePesewas += ds.unverifiedZeroCostRevenuePesewas;
+    }
+
     if (ds.lines.length === 0) {
       allSalesHaveLineItems = false;
+      if (ds.grossCogsPesewas > 0) {
+        positiveCostLineCount += 1;
+      } else if (ds.netSalesPesewas > 0) {
+        unverifiedZeroCostLineCount += 1;
+      }
     }
 
     for (const line of ds.lines) {
+      if (line.grossCogsPesewas > 0) {
+        positiveCostLineCount += 1;
+      } else if (line.isZeroCostConfirmed) {
+        confirmedZeroCostLineCount += 1;
+      } else if (line.hasUnverifiedZeroCost) {
+        unverifiedZeroCostLineCount += 1;
+      }
       // Product rollup (key by normalized productId or name)
       const pKey = line.productId;
       const prevP = productMap.get(pKey) || {
@@ -1584,6 +1699,14 @@ export function computeFinancialSummary(input: {
     discrepancies.push(im);
   }
 
+  const costEvaluatedLines =
+    positiveCostLineCount + confirmedZeroCostLineCount + unverifiedZeroCostLineCount;
+  const verifiedCostCoveragePercent =
+    costEvaluatedLines > 0
+      ? Math.round(((positiveCostLineCount + confirmedZeroCostLineCount) / costEvaluatedLines) * 10000) /
+        100
+      : 100;
+
   return {
     grossSalesPesewas,
     totalDiscountsPesewas,
@@ -1630,6 +1753,17 @@ export function computeFinancialSummary(input: {
     derivedSales,
     products,
     batches,
+    costCoverage: {
+      totalLines: costEvaluatedLines,
+      positiveCostLineCount,
+      confirmedZeroCostLineCount,
+      unverifiedZeroCostLineCount,
+      unverifiedZeroCostSalesCount,
+      unverifiedZeroCostRevenuePesewas,
+      unverifiedZeroCostRevenue: fromPesewas(unverifiedZeroCostRevenuePesewas),
+      verifiedCostCoveragePercent,
+      hasUnverifiedZeroCost: unverifiedZeroCostLineCount > 0 || unverifiedZeroCostSalesCount > 0,
+    },
     reconciliation: {
       allPassed: discrepancies.length === 0,
       discrepancies,

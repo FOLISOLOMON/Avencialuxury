@@ -71,6 +71,18 @@ export interface ValidatedCartLineItem {
 export interface ValidatedCartResult {
   items: ValidatedCartLineItem[];
   subtotal: number;
+  promoCodeApplied?: string | null;
+  promoDiscountAmount?: number;
+  referralCodeApplied?: string | null;
+  referralDiscountAmount?: number;
+  discountAmount?: number;
+  giftWrapRequested?: boolean;
+  giftWrapFee?: number;
+  giftMessage?: string | null;
+  deliveryZone?: string | null;
+  freeDeliveryQualified?: boolean;
+  freeDeliveryThresholdApplied?: number | null;
+  orderTotal?: number;
   currency: string;
   hasIssues: boolean;
   issues: string[];
@@ -95,6 +107,18 @@ export interface PublicOrderSummary {
   deliveryLocation: string;
   deliveryNotes: string | null;
   subtotal: number;
+  promoCodeApplied?: string | null;
+  promoDiscountAmount?: number;
+  referralCodeApplied?: string | null;
+  referralDiscountAmount?: number;
+  discountAmount?: number;
+  giftWrapRequested?: boolean;
+  giftWrapFee?: number;
+  giftMessage?: string | null;
+  deliveryZone?: string | null;
+  freeDeliveryQualified?: boolean;
+  freeDeliveryThresholdApplied?: number | null;
+  orderTotal?: number;
   currency: string;
   createdAt: string;
   confirmedAt: string | null;

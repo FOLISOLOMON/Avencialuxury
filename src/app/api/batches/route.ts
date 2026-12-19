@@ -50,7 +50,13 @@ export async function POST(request: Request) {
       }
     }
 
-    const items: Array<{ productId: string; quantityPurchased: number; unitCost: number }> = [];
+    const items: Array<{
+      productId: string;
+      quantityPurchased: number;
+      unitCost: number;
+      isZeroCostConfirmed?: boolean;
+      zeroCostConfirmationReason?: string | null;
+    }> = [];
     if (Array.isArray(body.items)) {
       for (let index = 0; index < body.items.length; index++) {
         const item = body.items[index];
@@ -69,6 +75,11 @@ export async function POST(request: Request) {
           productId: item.productId.trim(),
           quantityPurchased: qty,
           unitCost,
+          isZeroCostConfirmed: item.isZeroCostConfirmed === true,
+          zeroCostConfirmationReason:
+            typeof item.zeroCostConfirmationReason === "string"
+              ? item.zeroCostConfirmationReason
+              : null,
         });
       }
     }
@@ -80,6 +91,7 @@ export async function POST(request: Request) {
       purchaseDate,
       additionalCosts,
       notes: body.notes ? String(body.notes).trim() : undefined,
+      actorId: auth!.user.id,
       items,
     });
 
