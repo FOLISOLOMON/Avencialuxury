@@ -58,6 +58,8 @@ interface OwnerOnlineOrder {
     status: string;
     paymentStatus: string;
     totalAmount: number;
+    amountPaid?: number;
+    balanceDue?: number;
   } | null;
   internalNotes: string | null;
   rejectionReason: string | null;
@@ -114,8 +116,13 @@ export default function OnlineOrdersPage() {
   // Convert-to-sale modal state
   const [convertOrder, setConvertOrder] = useState<OwnerOnlineOrder | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("MOBILE_MONEY");
-  const [amountPaid, setAmountPaid] = useState("");
+  const [amountPaid, setAmountPaid] = useState("0");
   const [discount, setDiscount] = useState("0");
+
+  // Mark-paid modal state (Payment on Delivery)
+  const [markPaidOrder, setMarkPaidOrder] = useState<OwnerOnlineOrder | null>(null);
+  const [markPaidMethod, setMarkPaidMethod] = useState("MOBILE_MONEY");
+  const [markPaidAmount, setMarkPaidAmount] = useState("0");
 
   const fetchOrders = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -240,9 +247,53 @@ export default function OnlineOrdersPage() {
 
   const openConvertModal = (order: OwnerOnlineOrder) => {
     setConvertOrder(order);
-    setAmountPaid(String(order.orderTotal ?? order.subtotal));
+    setAmountPaid("0");
     setDiscount("0");
     setPaymentMethod("MOBILE_MONEY");
+  };
+
+  const openMarkPaidModal = (order: OwnerOnlineOrder) => {
+    const remaining =
+      order.convertedSale?.balanceDue ??
+      (order.orderTotal ?? order.subtotal);
+    setMarkPaidOrder(order);
+    setMarkPaidAmount(String(remaining));
+    setMarkPaidMethod("MOBILE_MONEY");
+  };
+
+  const handleMarkPaid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!markPaidOrder) return;
+    setBusyId(markPaidOrder.id);
+    setError(null);
+    setActionMsg(null);
+    try {
+      const res = await fetch(`/api/online-orders/${markPaidOrder.id}/mark-paid`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentMethod: markPaidMethod,
+          amountPaid: Number(markPaidAmount || 0),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Failed to record order payment.");
+      }
+      setActionMsg(
+        json.data?.order?.status === "COMPLETED"
+          ? `Order ${markPaidOrder.orderReference} marked Paid and Completed.`
+          : `Partial payment recorded for ${markPaidOrder.orderReference}.`
+      );
+      setMarkPaidOrder(null);
+      window.dispatchEvent(new CustomEvent("avencia:sync:sales"));
+      window.dispatchEvent(new CustomEvent("avencia:sync:online-orders"));
+      await fetchOrders();
+    } catch (err: any) {
+      setError(err.message || "Failed to mark order as paid.");
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleConvertToSale = async (e: React.FormEvent) => {
@@ -697,19 +748,45 @@ export default function OnlineOrdersPage() {
                       </div>
                     )}
 
-                    {["CONFIRMED", "AWAITING_PAYMENT", "PARTIALLY_PAID", "PAID", "PROCESSING", "READY_FOR_DELIVERY"].includes(
+                    {(!selectedOrder.convertedSaleId &&
+                      ["CONFIRMED", "PROCESSING", "READY_FOR_DELIVERY", "AWAITING_PAYMENT", "COMPLETED"].includes(
+                        selectedOrder.status
+                      )) ||
+                    (selectedOrder.convertedSaleId &&
+                      ((selectedOrder.convertedSale?.balanceDue ?? 0) > 0 ||
+                        ["AWAITING_PAYMENT", "PARTIALLY_PAID"].includes(selectedOrder.status))) ||
+                    ["CONFIRMED", "AWAITING_PAYMENT", "PARTIALLY_PAID", "PAID", "PROCESSING", "READY_FOR_DELIVERY"].includes(
                       selectedOrder.status
-                    ) && (
+                    ) ? (
                       <div className="space-y-2">
-                        <button
-                          type="button"
-                          disabled={busyId === selectedOrder.id}
-                          onClick={() => openConvertModal(selectedOrder)}
-                          className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>Convert to POS Sale &amp; Deduct Stock</span>
-                        </button>
+                        {!selectedOrder.convertedSaleId &&
+                          ["CONFIRMED", "PROCESSING", "READY_FOR_DELIVERY", "AWAITING_PAYMENT", "COMPLETED"].includes(
+                            selectedOrder.status
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={busyId === selectedOrder.id}
+                              onClick={() => openConvertModal(selectedOrder)}
+                              className="w-full h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>Convert to Sale &amp; Deduct Stock</span>
+                            </button>
+                          )}
+
+                        {selectedOrder.convertedSaleId &&
+                          ((selectedOrder.convertedSale?.balanceDue ?? 0) > 0 ||
+                            ["AWAITING_PAYMENT", "PARTIALLY_PAID"].includes(selectedOrder.status)) && (
+                            <button
+                              type="button"
+                              disabled={busyId === selectedOrder.id}
+                              onClick={() => openMarkPaidModal(selectedOrder)}
+                              className="w-full h-10 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Mark Paid &amp; Complete</span>
+                            </button>
+                          )}
 
                         <div className="flex flex-wrap gap-1.5">
                           {[
@@ -733,7 +810,7 @@ export default function OnlineOrdersPage() {
                           )}
                         </div>
                       </div>
-                    )}
+                    ) : null}
 
                     {!["COMPLETED", "CANCELLED", "REJECTED"].includes(selectedOrder.status) && (
                       <div className="flex gap-2 pt-1">
@@ -873,8 +950,7 @@ export default function OnlineOrdersPage() {
                 Convert {convertOrder.orderReference} to POS Sale
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                This calls the authoritative sales engine to deduct FIFO stock, record revenue,
-                and post ledger payments. This can only be done once.
+                Deducts FIFO stock and creates an Unpaid sale by default for payment on delivery. Once MoMo or Cash is received, tap Mark Paid &amp; Complete.
               </p>
             </div>
 
@@ -982,7 +1058,103 @@ export default function OnlineOrdersPage() {
                 disabled={busyId === convertOrder.id}
                 className="h-9 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
               >
-                {busyId === convertOrder.id ? "Creating Sale..." : "Create Authoritative Sale"}
+                {busyId === convertOrder.id
+                  ? "Creating Sale..."
+                  : Number(amountPaid || 0) <= 0
+                  ? "Convert to Unpaid Sale"
+                  : "Create Authoritative Sale"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Mark Paid & Complete Modal (Payment on Delivery) */}
+      {markPaidOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleMarkPaid}
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 space-y-4 shadow-xl"
+          >
+            <div>
+              <h3 className="text-base font-bold text-foreground">
+                Mark {markPaidOrder.orderReference} as Paid
+              </h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                Confirm payment received (MoMo alert or physical cash). Full settlement automatically marks the order Completed.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border bg-secondary/40 p-3 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Order Total</span>
+                <span>
+                  {formatCurrency(
+                    markPaidOrder.convertedSale?.totalAmount ??
+                      markPaidOrder.orderTotal ??
+                      markPaidOrder.subtotal,
+                    markPaidOrder.currency
+                  )}
+                </span>
+              </div>
+              <div className="flex justify-between font-bold">
+                <span>Remaining Balance Due</span>
+                <span>
+                  {formatCurrency(
+                    markPaidOrder.convertedSale?.balanceDue ??
+                      markPaidOrder.orderTotal ??
+                      markPaidOrder.subtotal,
+                    markPaidOrder.currency
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-foreground mb-1">
+                Payment Method Received
+              </label>
+              <select
+                value={markPaidMethod}
+                onChange={(e) => setMarkPaidMethod(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs"
+              >
+                <option value="MOBILE_MONEY">Mobile Money</option>
+                <option value="CASH">Cash</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
+                <option value="CARD">Card</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-foreground mb-1">
+                Amount Received ({markPaidOrder.currency})
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min={0.01}
+                required
+                value={markPaidAmount}
+                onChange={(e) => setMarkPaidAmount(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setMarkPaidOrder(null)}
+                className="h-9 px-4 rounded-xl border border-border text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === markPaidOrder.id}
+                className="h-9 px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold"
+              >
+                {busyId === markPaidOrder.id ? "Recording Payment..." : "Confirm Paid & Complete"}
               </button>
             </div>
           </form>

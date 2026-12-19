@@ -5,7 +5,8 @@ import { findActiveCustomerByNormalizedPhone } from "@/lib/services/customer-ded
 import { acquireFailClosedAdvisoryLock } from "@/lib/inventory/locking";
 import { createNotification } from "@/lib/services/notifications";
 import { logAudit } from "@/lib/services/audit";
-import { createSale } from "@/lib/services/sales";
+import { createSale, normalizePaymentMethod } from "@/lib/services/sales";
+import { recordSalePayments } from "@/lib/services/payment-ledger-integration";
 import { normalizeGhanaPhone } from "@/lib/connect/contact";
 import { getStorefrontProductsByIds } from "./catalog";
 import { getStorefrontIncentivesConfig } from "./incentives";
@@ -696,7 +697,14 @@ export async function listOnlineOrdersForOwner(params: {
         select: { id: true, name: true, phone: true, email: true },
       },
       convertedSale: {
-        select: { id: true, status: true, paymentStatus: true, totalAmount: true },
+        select: {
+          id: true,
+          status: true,
+          paymentStatus: true,
+          totalAmount: true,
+          amountPaid: true,
+          balanceDue: true,
+        },
       },
     },
     orderBy: { createdAt: "desc" },
@@ -762,6 +770,8 @@ export async function listOnlineOrdersForOwner(params: {
         ? {
             ...o.convertedSale,
             totalAmount: Number(o.convertedSale.totalAmount),
+            amountPaid: Number(o.convertedSale.amountPaid),
+            balanceDue: Number(o.convertedSale.balanceDue),
           }
         : null,
     };
@@ -1060,4 +1070,153 @@ export async function convertOnlineOrderToSale(params: {
   ]);
 
   return { order: updatedOrder, sale, alreadyConverted: false };
+}
+
+/**
+ * Records cash/MoMo/bank/card payment on delivery for an already-converted (UNPAID/PARTIAL)
+ * online order and automatically marks the order COMPLETED once fully paid.
+ */
+export async function markOnlineOrderPaid(params: {
+  orderId: string;
+  businessId: string;
+  actorId: string;
+  paymentMethod: string;
+  amountPaid?: number;
+  notes?: string | null;
+}) {
+  await ensureDefaultBusiness(params.businessId);
+
+  const order = await prisma.onlineOrder.findFirst({
+    where: { id: params.orderId, businessId: params.businessId },
+    include: {
+      items: true,
+      convertedSale: {
+        select: {
+          id: true,
+          status: true,
+          paymentStatus: true,
+          totalAmount: true,
+          amountPaid: true,
+          balanceDue: true,
+        },
+      },
+    },
+  });
+
+  if (!order) {
+    throw new Error("Online order not found.");
+  }
+  if (!order.convertedSaleId || !order.convertedSale) {
+    throw new Error("Convert this order to a sale first before marking it paid.");
+  }
+  if (order.convertedSale.status === "VOIDED") {
+    throw new Error("Cannot mark a voided sale as paid.");
+  }
+
+  const remaining = Math.max(
+    0,
+    Math.round(Number(order.convertedSale.balanceDue) * 100) / 100
+  );
+
+  if (remaining <= 0 || order.convertedSale.paymentStatus === "PAID") {
+    const shouldComplete = !["COMPLETED", "CANCELLED", "REJECTED"].includes(order.status);
+    const updatedOrder = shouldComplete
+      ? await prisma.onlineOrder.update({
+          where: { id: order.id },
+          data: {
+            status: "COMPLETED",
+            completedAt: order.completedAt || new Date(),
+          },
+          include: { items: true },
+        })
+      : order;
+    return { order: updatedOrder, sale: order.convertedSale, alreadyPaid: true };
+  }
+
+  const requestedAmount =
+    params.amountPaid !== undefined && params.amountPaid !== null
+      ? Math.round(Number(params.amountPaid) * 100) / 100
+      : remaining;
+
+  if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    throw new Error("Payment amount must be greater than zero.");
+  }
+  if (requestedAmount > remaining + 0.001) {
+    throw new Error(
+      `Payment amount (${requestedAmount.toFixed(2)}) exceeds remaining balance (${remaining.toFixed(2)}).`
+    );
+  }
+
+  const payAmount = Math.min(requestedAmount, remaining);
+  const method = normalizePaymentMethod(params.paymentMethod);
+
+  await recordSalePayments({
+    businessId: params.businessId,
+    saleId: order.convertedSale.id,
+    collectorId: params.actorId,
+    payments: [
+      {
+        paymentMethod: method,
+        amount: payAmount,
+        notes:
+          params.notes?.trim() ||
+          `Payment on delivery for Online Order ${order.orderReference}`,
+      },
+    ],
+    idempotencyKey: `pod_${order.id}_${Math.round(payAmount * 100)}_${Math.round(remaining * 100)}`,
+    notes: `Payment on delivery for Online Order ${order.orderReference}`,
+    autoPostLedger: true,
+    isCheckoutPayment: false,
+  });
+
+  const updatedSale = await prisma.sale.findUnique({
+    where: { id: order.convertedSale.id },
+  });
+  if (!updatedSale) {
+    throw new Error("Linked sale record not found after payment.");
+  }
+
+  const nextStatus: OnlineOrderStatusType =
+    updatedSale.paymentStatus === "PAID" ? "COMPLETED" : "PARTIALLY_PAID";
+
+  const updatedOrder = await prisma.onlineOrder.update({
+    where: { id: order.id },
+    data: {
+      status: nextStatus,
+      ...(nextStatus === "COMPLETED" && !order.completedAt
+        ? { completedAt: new Date() }
+        : {}),
+    },
+    include: { items: true },
+  });
+
+  await Promise.all([
+    updatedSale.paymentStatus === "PAID"
+      ? issueReferralRewardForSale(params.businessId, updatedSale.id, params.actorId).catch(
+          (err) => {
+            console.error("[StorefrontOrder] Non-blocking referral reward error:", err);
+          }
+        )
+      : Promise.resolve(),
+    logAudit({
+      businessId: params.businessId,
+      userId: params.actorId,
+      action:
+        nextStatus === "COMPLETED"
+          ? "ONLINE_ORDER_PAID_AND_COMPLETED"
+          : "ONLINE_ORDER_PARTIAL_PAYMENT_RECORDED",
+      entityType: "ONLINE_ORDER",
+      entityId: order.id,
+      details: {
+        orderReference: order.orderReference,
+        saleId: updatedSale.id,
+        amountPaid: payAmount,
+        paymentMethod: method,
+        salePaymentStatus: updatedSale.paymentStatus,
+        orderStatus: nextStatus,
+      },
+    }),
+  ]);
+
+  return { order: updatedOrder, sale: updatedSale, alreadyPaid: false };
 }

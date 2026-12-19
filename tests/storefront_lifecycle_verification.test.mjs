@@ -86,6 +86,7 @@ const {
   lookupOnlineOrderByReferenceAndPhone,
   updateOnlineOrderStatus,
   convertOnlineOrderToSale,
+  markOnlineOrderPaid,
 } = await import("../src/lib/storefront/orders.ts");
 
 function createInMemoryStore() {
@@ -886,23 +887,29 @@ describe("Avencia Storefront — Poor-Network Retries, Customer Isolation, Parti
       nextStatus: "READY_FOR_DELIVERY",
     });
 
-    // Convert to fully paid POS sale after order is already READY_FOR_DELIVERY
+    // Convert to UNPAID POS sale (payment on delivery default amountPaid = 0)
     const conv = await convertOnlineOrderToSale({
       orderId: orderRecord.id,
       businessId: "biz_test",
       actorId: "owner_1",
-      paymentMethod: "CASH",
-      amountPaid: 420,
+      paymentMethod: "MOBILE_MONEY",
+      amountPaid: 0,
     });
-    assert.equal(conv.order.status, "PAID");
+    assert.equal(conv.order.status, "AWAITING_PAYMENT");
+    assert.equal(conv.sale.paymentStatus, "UNPAID");
+    assert.equal(Number(conv.sale.balanceDue), 280);
     assert.equal(store.state.batchItems[0].quantityRemaining, 4);
 
-    const completed = await updateOnlineOrderStatus({
+    // Mark Paid on delivery -> settles sale & automatically marks order COMPLETED
+    orderRecord.convertedSale = store.state.sales[0];
+    const paidRes = await markOnlineOrderPaid({
       orderId: orderRecord.id,
       businessId: "biz_test",
       actorId: "owner_1",
-      nextStatus: "COMPLETED",
+      paymentMethod: "MOBILE_MONEY",
     });
-    assert.equal(completed.status, "COMPLETED");
+    assert.equal(paidRes.sale.paymentStatus, "PAID");
+    assert.equal(paidRes.order.status, "COMPLETED");
+    assert.ok(paidRes.order.completedAt instanceof Date);
   });
 });
