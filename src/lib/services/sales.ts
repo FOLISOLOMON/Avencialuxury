@@ -5,7 +5,14 @@ import {
   consumeBatchItemCostPesewas,
 } from "@/lib/inventory/fifo";
 import { formatPesewasToDecimalString } from "@/lib/financial/pesewa";
-import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import { acquireFailClosedAdvisoryLock, acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import {
+  redeemCustomerCreditInTx,
+  convertReservedCreditToRedemptionInTx,
+  restoreRedeemedCreditForRefundInTx,
+  toBigIntPesewas,
+  bigIntPesewasToNumber,
+} from "./customer-credits";
 import { syncBatchStatus } from "./batches";
 import {
   fromPesewas,
@@ -22,6 +29,13 @@ import {
   recordSalePayments,
   SplitTenderItem,
 } from "./payment-ledger-integration";
+import {
+  createFinancialEvent,
+  createJournalTransaction,
+  reverseJournalTransaction,
+  FinancialEventTypeEnum,
+} from "./financial-core";
+import { checkPostingCutoverEligibility } from "./expenses";
 import {
   buildIdempotencyMarker,
   extractIdempotencyMarker,
@@ -84,6 +98,8 @@ export interface CreateSaleInput {
   freeDeliveryQualified?: boolean;
   paymentMethod?: PaymentMethod | string | null;
   amountPaid?: number | null;
+  storeCreditAmount?: number | null;
+  onlineOrderId?: string | null;
   payments?: SplitTenderItem[] | null;
   notes?: string | null;
   idempotencyKey?: string | null;
@@ -170,6 +186,27 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         if (existingInTx) {
           return { sale: existingInTx, isIdempotentReplay: true };
         }
+      }
+
+      // Strict global lock hierarchy: 2. online_order_credit -> 3. cust_credit -> 5. inventory -> 6. sale_balance_lock
+      const requestedStoreCreditP =
+        input.storeCreditAmount && input.storeCreditAmount > 0
+          ? toBigIntPesewas(input.storeCreditAmount)
+          : BigInt(0);
+      if (requestedStoreCreditP > BigInt(0) && !input.customerId) {
+        throw new Error("A Customer must be selected to redeem store credit.");
+      }
+      if (input.onlineOrderId && input.customerId && typeof tx.$queryRaw === "function") {
+        await acquireFailClosedAdvisoryLock(
+          tx,
+          `${input.businessId}:online_order_credit:${input.onlineOrderId}`
+        );
+      }
+      if (input.customerId && (requestedStoreCreditP > BigInt(0) || input.onlineOrderId) && typeof tx.$queryRaw === "function") {
+        await acquireFailClosedAdvisoryLock(
+          tx,
+          `${input.businessId}:cust_credit:${input.customerId}`
+        );
       }
 
       // Concurrency hardening (Phase 2B.4 Stage 1): Deterministic Two-Phase Inventory Lock Hierarchy
@@ -455,17 +492,22 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         splitTotal = sum;
       }
 
-      // Calculate Payment Status & Balance Due
+      // Calculate Payment Status & Balance Due (store credit settled separately after Sale creation so Sale.amountPaid strictly excludes store credit)
+      const totalAmountP = toBigIntPesewas(totalAmount);
+      if (requestedStoreCreditP > totalAmountP) {
+        throw new Error("Store credit amount cannot exceed total sale amount.");
+      }
       const amountPaid =
         splitTotal !== null
           ? splitTotal
           : input.amountPaid !== undefined && input.amountPaid !== null
           ? Math.min(totalAmount, Math.max(0, Math.round(input.amountPaid * 100) / 100))
-          : totalAmount;
+          : Math.max(0, bigIntPesewasToNumber(totalAmountP - requestedStoreCreditP));
 
       const balanceDue = Math.max(0, Math.round((totalAmount - amountPaid) * 100) / 100);
+      const projectedRemainingBalanceP = toBigIntPesewas(balanceDue) - requestedStoreCreditP;
 
-      if (balanceDue > 0 && !input.customerId) {
+      if (projectedRemainingBalanceP > BigInt(0) && !input.customerId) {
         throw new Error("A Customer must be selected when selling on credit or partial payment.");
       }
 
@@ -618,6 +660,98 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         )
       );
 
+      // 5b. Cutover-gated SALE_CHECKOUT journal (Dr 1210 AR / Dr 4120 Disc / Cr 4110 Gross Sales; Dr 5110 COGS / Cr 1310 Inv)
+      if (
+        typeof tx?.account?.findUnique === "function" &&
+        typeof tx?.financialEvent?.create === "function"
+      ) {
+        const coGate = await checkPostingCutoverEligibility(input.businessId, tx);
+        if (coGate.eligible) {
+          const grossSales = Math.round((subtotal + giftWrapFee) * 100) / 100;
+          const reqCodes = ["1210", "4110"];
+          if (discount > 0) reqCodes.push("4120");
+          if (totalCost > 0) reqCodes.push("5110", "1310");
+
+          const acctRows = await tx.account.findMany({
+            where: { businessId: input.businessId, code: { in: reqCodes } },
+          });
+          const acctMap = new Map<string, any>(acctRows.map((a: any) => [a.code, a]));
+          const allPresent = reqCodes.every((c) => acctMap.has(c));
+
+          if (allPresent && grossSales > 0) {
+            const coEvent = await createFinancialEvent(
+              {
+                businessId: input.businessId,
+                eventType: FinancialEventTypeEnum.SALE_CHECKOUT,
+                sourceType: "SALE",
+                sourceId: sale.id,
+                idempotencyKey: `fe_sale_co_${sale.id}`,
+                metadata: {
+                  saleId: sale.id,
+                  subtotal,
+                  discount,
+                  giftWrapFee,
+                  totalAmount,
+                  totalCost,
+                },
+              },
+              tx
+            );
+            if (!(coEvent as any).isIdempotentReplay) {
+              const lines: Array<{ accountId: string; debit: number; credit: number; description: string }> = [];
+              if (totalAmount > 0) {
+                lines.push({
+                  accountId: acctMap.get("1210").id,
+                  debit: totalAmount,
+                  credit: 0,
+                  description: `Sale receivable #${sale.id.slice(-6)}`,
+                });
+              }
+              if (discount > 0) {
+                lines.push({
+                  accountId: acctMap.get("4120").id,
+                  debit: discount,
+                  credit: 0,
+                  description: `Sales discount allowed #${sale.id.slice(-6)}`,
+                });
+              }
+              lines.push({
+                accountId: acctMap.get("4110").id,
+                debit: 0,
+                credit: grossSales,
+                description: `Gross merchandise sales #${sale.id.slice(-6)}`,
+              });
+              if (totalCost > 0) {
+                lines.push({
+                  accountId: acctMap.get("5110").id,
+                  debit: totalCost,
+                  credit: 0,
+                  description: `COGS FIFO deduction #${sale.id.slice(-6)}`,
+                });
+                lines.push({
+                  accountId: acctMap.get("1310").id,
+                  debit: 0,
+                  credit: totalCost,
+                  description: `Inventory reduction #${sale.id.slice(-6)}`,
+                });
+              }
+              await createJournalTransaction(
+                {
+                  businessId: input.businessId,
+                  eventId: coEvent.id,
+                  description: `Sale Checkout Recognition - Sale #${sale.id.slice(-6)}`,
+                  transactionDate: sale.saleDate || new Date(),
+                  postedById: input.creatorId || undefined,
+                  autoPost: true,
+                  lines,
+                },
+                tx
+              );
+            }
+          }
+        }
+      }
+
       // 6. Phase 2B.3.1: Record authoritative SalePayment and Double-Entry Ledger Postings
       if (amountPaid > 0) {
         try {
@@ -651,7 +785,46 @@ export async function createSale(input: CreateSaleInput, deps?: SalesServiceDeps
         }
       }
 
-      return { sale, isIdempotentReplay: false };
+      // 6b. Scent Circle & Customer Credit: Atomically redeem store credit or convert online reservation
+      let finalSale = sale;
+      if (input.onlineOrderId && input.customerId) {
+        const convRes = await convertReservedCreditToRedemptionInTx(tx, {
+          businessId: input.businessId,
+          customerId: input.customerId,
+          onlineOrderId: input.onlineOrderId,
+          saleId: sale.id,
+          actorId: input.creatorId || null,
+        });
+        if (convRes.redeemedPesewas > BigInt(0)) {
+          finalSale = await tx.sale.findUniqueOrThrow({
+            where: { id: sale.id },
+            include: {
+              customer: true,
+              creator: { select: { id: true, name: true, email: true } },
+              saleItems: { include: { product: true, batch: true } },
+            },
+          });
+        }
+      } else if (requestedStoreCreditP > BigInt(0) && input.customerId) {
+        await redeemCustomerCreditInTx(tx, {
+          businessId: input.businessId,
+          customerId: input.customerId,
+          saleId: sale.id,
+          amountPesewas: requestedStoreCreditP,
+          userId: input.creatorId || null,
+          notes: `POS checkout credit redemption on Sale #${sale.id.slice(-6)}`,
+        });
+        finalSale = await tx.sale.findUniqueOrThrow({
+          where: { id: sale.id },
+          include: {
+            customer: true,
+            creator: { select: { id: true, name: true, email: true } },
+            saleItems: { include: { product: true, batch: true } },
+          },
+        });
+      }
+
+      return { sale: finalSale, isIdempotentReplay: false };
     },
     { maxWait: 15000, timeout: 45000 }
   );
@@ -817,6 +990,7 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
     },
     include: {
       saleItems: true,
+      refunds: { select: { id: true } },
     },
   });
 
@@ -825,6 +999,11 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
   }
   if (sale.status === "VOIDED") {
     throw new Error("This sale is already voided");
+  }
+  if (Array.isArray((sale as any).refunds) && (sale as any).refunds.length > 0) {
+    throw new Error(
+      `Cannot void Sale #${sale.id.slice(-6)} because refund record(s) already exist for this sale. Complete cancellation through the refund workflow instead.`
+    );
   }
 
   const hasActiveDebts = await hasActiveDebtPaymentsForSale(
@@ -841,6 +1020,12 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
 
   const updatedSale = await prisma.$transaction(
     async (tx: any) => {
+      // Strict global lock hierarchy: 3. cust_credit -> 5. inventory -> 6. debt_customer
+      const saleCreditAppliedP = toBigIntPesewas((sale as any).creditAppliedPesewas ?? (sale as any).creditApplied ?? 0);
+      if (sale.customerId && saleCreditAppliedP > BigInt(0) && typeof tx.$queryRaw === "function") {
+        await acquireFailClosedAdvisoryLock(tx, `${sale.businessId}:cust_credit:${sale.customerId}`);
+      }
+
       // Stage 4A: Deterministic inventory lock acquisition (Product ASC -> Batch ASC -> BatchItem ASC)
       const lockProductIds = sortDeterministicIds(sale.saleItems.map((i) => i.productId));
       const lockBatchIds = sortDeterministicIds(sale.saleItems.map((i) => i.batchId));
@@ -880,14 +1065,210 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
         throw new Error("This sale is already voided");
       }
 
-      // 1. Mark Sale as VOIDED
+      // 1. Mark Sale as VOIDED and clear open balanceDue
       const updatedSale = await tx.sale.update({
         where: { id: saleId },
         data: {
           status: "VOIDED",
+          balanceDue: new Prisma.Decimal(0),
           notes: reason ? `[VOIDED: ${reason}] ${lockedSale.notes || ""}`.trim() : lockedSale.notes,
         },
       });
+
+      // 1b. Restore any redeemed store credit atomically
+      if (sale.customerId && saleCreditAppliedP > BigInt(0)) {
+        await restoreRedeemedCreditForRefundInTx(tx, {
+          businessId: sale.businessId,
+          customerId: sale.customerId,
+          saleId: sale.id,
+          restoreAmountPesewas: saleCreditAppliedP,
+          reason: `Voided Sale #${sale.id.slice(-6)}${reason ? `: ${reason}` : ""}`,
+        });
+      }
+
+      // 1c. Re-verify no refunds exist inside transaction
+      if (typeof tx.saleRefund?.count === "function") {
+        const refundCount = await tx.saleRefund.count({
+          where: { businessId: sale.businessId, saleId: sale.id },
+        });
+        if (refundCount > 0) {
+          throw new Error(
+            `Cannot void Sale #${sale.id.slice(-6)} because refund record(s) already exist.`
+          );
+        }
+      }
+
+      // 1d. Mark associated SalePayment rows as voided (defensive if mocked)
+      let voidedPaymentIds: string[] = [];
+      if (typeof tx.salePayment?.findMany === "function") {
+        const activeSp = await tx.salePayment.findMany({
+          where: { businessId: sale.businessId, saleId: sale.id, isVoided: false },
+          select: { id: true },
+        });
+        voidedPaymentIds = activeSp.map((p: any) => p.id);
+      }
+      if (typeof tx.salePayment?.updateMany === "function") {
+        await tx.salePayment.updateMany({
+          where: { businessId: sale.businessId, saleId: sale.id, isVoided: false },
+          data: { isVoided: true, voidReason: reason || "Sale voided" },
+        });
+      }
+
+      // 1e. Reverse any posted GL journals for SALE_CHECKOUT, SALE_PAYMENT, and CREDIT_REDEMPTION
+      if (
+        typeof tx.journalTransaction?.findMany === "function" &&
+        typeof tx.financialEvent?.findMany === "function"
+      ) {
+        const redemptionIds =
+          typeof tx.customerCreditEntry?.findMany === "function"
+            ? (
+                await tx.customerCreditEntry.findMany({
+                  where: { businessId: sale.businessId, saleId: sale.id, type: "CREDIT_REDEMPTION" },
+                  select: { id: true },
+                })
+              ).map((e: any) => e.id)
+            : [];
+
+        const eventsToReverse = await tx.financialEvent.findMany({
+          where: {
+            businessId: sale.businessId,
+            OR: [
+              { sourceType: "SALE", sourceId: sale.id, eventType: "SALE_CHECKOUT" },
+              ...(voidedPaymentIds.length > 0
+                ? [{ sourceType: "SALE_PAYMENT", sourceId: { in: voidedPaymentIds }, eventType: "SALE_PAYMENT" }]
+                : []),
+              ...(redemptionIds.length > 0
+                ? [{ sourceType: "CUSTOMER_CREDIT", sourceId: { in: redemptionIds }, eventType: "CREDIT_REDEMPTION" }]
+                : []),
+            ],
+          },
+          select: { id: true, eventType: true, sourceType: true, sourceId: true },
+        });
+
+        const hasSaleCheckoutEvent = eventsToReverse.some(
+          (e: any) => e.eventType === "SALE_CHECKOUT" && e.sourceType === "SALE" && e.sourceId === sale.id
+        );
+
+        let reversedSettlementArDebit = 0;
+        if (eventsToReverse.length > 0) {
+          const eventIds = eventsToReverse.map((e: any) => e.id);
+          const postedJournals = await tx.journalTransaction.findMany({
+            where: {
+              businessId: sale.businessId,
+              eventId: { in: eventIds },
+              status: "POSTED",
+            },
+            include: {
+              reversalOrigin: true,
+              lines: { include: { account: { select: { code: true } } } },
+            },
+          });
+          for (const jt of postedJournals) {
+            if (!jt.reversalOrigin) {
+              const jtLines = Array.isArray((jt as any).lines) ? (jt as any).lines : [];
+              for (const line of jtLines) {
+                if (line?.account?.code === "1210") {
+                  reversedSettlementArDebit += Number(line.credit || 0) - Number(line.debit || 0);
+                }
+              }
+              await reverseJournalTransaction(
+                {
+                  businessId: sale.businessId,
+                  transactionId: jt.id,
+                  reason: `Sale #${sale.id.slice(-6)} voided${reason ? `: ${reason}` : ""}`,
+                },
+                tx
+              );
+            }
+          }
+        }
+
+        // Pre-cutover sale voided post-cutover: post balanced compensating REVERSAL journal
+        // so opening-balance AR (1210) and Inventory (1310) stay reconciled across the cutover boundary.
+        if (!hasSaleCheckoutEvent && typeof tx.account?.findMany === "function") {
+          const voidGate = await checkPostingCutoverEligibility(sale.businessId, tx);
+          if (voidGate.eligible) {
+            const openBal = Math.max(0, Math.round(Number(lockedSale.balanceDue || 0) * 100) / 100);
+            const arClearance = Math.max(
+              0,
+              Math.round((openBal + reversedSettlementArDebit) * 100) / 100
+            );
+            const saleCost = Math.max(0, Math.round(Number(lockedSale.totalCost || 0) * 100) / 100);
+            const neededCodes: string[] = [];
+            if (arClearance > 0) neededCodes.push("4130", "1210");
+            if (saleCost > 0) neededCodes.push("1310", "5110");
+
+            if (neededCodes.length > 0) {
+              const acctRows = await tx.account.findMany({
+                where: { businessId: sale.businessId, code: { in: neededCodes } },
+              });
+              const acctMap = new Map<string, any>(acctRows.map((a: any) => [a.code, a]));
+              if (neededCodes.every((c) => acctMap.has(c))) {
+                const preEvent = await createFinancialEvent(
+                  {
+                    businessId: sale.businessId,
+                    eventType: FinancialEventTypeEnum.REVERSAL,
+                    sourceType: "SALE",
+                    sourceId: sale.id,
+                    idempotencyKey: `fe_void_precutover_${sale.id}`,
+                    metadata: {
+                      preCutoverVoid: true,
+                      openBal,
+                      reversedSettlementArDebit: Math.round(reversedSettlementArDebit * 100) / 100,
+                      arClearance,
+                      saleCost,
+                      reason: reason || null,
+                    },
+                  },
+                  tx
+                );
+                if (!(preEvent as any).isIdempotentReplay) {
+                  const lines: Array<{ accountId: string; debit: number; credit: number; description: string }> = [];
+                  if (arClearance > 0) {
+                    lines.push({
+                      accountId: acctMap.get("4130").id,
+                      debit: arClearance,
+                      credit: 0,
+                      description: `Pre-cutover voided sale allowance #${sale.id.slice(-6)}`,
+                    });
+                    lines.push({
+                      accountId: acctMap.get("1210").id,
+                      debit: 0,
+                      credit: arClearance,
+                      description: `Pre-cutover voided AR clearance #${sale.id.slice(-6)}`,
+                    });
+                  }
+                  if (saleCost > 0) {
+                    lines.push({
+                      accountId: acctMap.get("1310").id,
+                      debit: saleCost,
+                      credit: 0,
+                      description: `Pre-cutover voided inventory restored #${sale.id.slice(-6)}`,
+                    });
+                    lines.push({
+                      accountId: acctMap.get("5110").id,
+                      debit: 0,
+                      credit: saleCost,
+                      description: `Pre-cutover voided COGS reversed #${sale.id.slice(-6)}`,
+                    });
+                  }
+                  await createJournalTransaction(
+                    {
+                      businessId: sale.businessId,
+                      eventId: preEvent.id,
+                      description: `Pre-Cutover Sale Void Reconciliation - Sale #${sale.id.slice(-6)}`,
+                      transactionDate: new Date(),
+                      autoPost: true,
+                      lines,
+                    },
+                    tx
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
 
       // 2. Restore BatchItem quantities & log RETURN inventory transactions in deterministic BatchItem ID ASC order
       const restoredBatchIds = new Set<string>();
@@ -957,6 +1338,19 @@ export async function voidSale(saleId: string, reason?: string, businessId?: str
     },
     { maxWait: 10000, timeout: 20000 }
   );
+
+  // Reverse any referral reward generated by this voided sale (durable idempotent call)
+  try {
+    const { reverseReferralRewardForSale } = await import("@/lib/marketing/referrals");
+    await reverseReferralRewardForSale(
+      updatedSale.businessId,
+      updatedSale.id,
+      `Sale voided${reason ? `: ${reason}` : ""}`,
+      null
+    );
+  } catch (refErr) {
+    console.error("Failed to reverse referral reward on voidSale:", refErr);
+  }
 
   try {
     automationEngine.emit({

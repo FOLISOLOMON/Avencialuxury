@@ -3,7 +3,10 @@ import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { acquireFailClosedAdvisoryLock } from "@/lib/inventory/locking";
 import { fromPesewas, toPesewas } from "@/lib/calculations/reporting-engine";
 import { logAudit } from "@/lib/services/audit";
-import { getCustomerCreditBalance } from "@/lib/services/customer-credits";
+import { createNotification } from "@/lib/services/notifications";
+import { getCustomerCreditBalance, postCreditJournalIfCutoverActive, releaseOnlineOrderCreditReservationInTx } from "@/lib/services/customer-credits";
+import { FinancialEventTypeEnum } from "@/lib/services/financial-core";
+import { sortDeterministicIds } from "@/lib/inventory/locking";
 import { normalizeGhanaPhone, buildWhatsAppHref } from "@/lib/connect/contact";
 import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
 import {
@@ -197,7 +200,8 @@ export async function getOrCreateCustomerReferralCode(params: {
           accountId: params.accountId || null,
           customerId: params.customerId || null,
           code: normalizePromoOrReferralCode(candidate),
-          isActive: true,
+          status: "PENDING_APPROVAL",
+          isActive: false,
         },
       });
     } catch (err: any) {
@@ -294,8 +298,9 @@ export async function getCustomerScentCircleSummary(params: {
       maxUsesPerCode: program.isUnlimitedUsesPerCode ? null : program.maxUsesPerCode,
       isUnlimitedUsesPerCode: program.isUnlimitedUsesPerCode,
     },
-    referralCode: codeRecord?.code || null,
-    shareWhatsAppUrl,
+    referralCode: codeRecord?.isActive && (codeRecord as any).status === "APPROVED" ? codeRecord.code : null,
+    referralStatus: (codeRecord as any)?.status || null,
+    shareWhatsAppUrl: codeRecord?.isActive && (codeRecord as any).status === "APPROVED" ? shareWhatsAppUrl : null,
     successfulReferrals,
     pendingRewardsCount: attributions.filter((a) => a.status === "PENDING").length,
     pendingRewardsAmount,
@@ -314,17 +319,292 @@ export async function getCustomerScentCircleSummary(params: {
   };
 }
 
+export async function searchCustomersForReferrerApproval(
+  businessId: string,
+  query: string
+) {
+  await ensureDefaultBusiness(businessId);
+  const q = query.trim();
+  const customers = await prisma.customer.findMany({
+    where: {
+      businessId,
+      isActive: true,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+              { email: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    take: 25,
+    orderBy: { name: "asc" },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      email: true,
+      referralCode: {
+        select: { id: true, code: true, status: true, isActive: true },
+      },
+      storefrontAccount: {
+        select: { id: true },
+      },
+    },
+  });
+  return customers;
+}
+
+export async function approveCustomerAsReferrer(params: {
+  businessId: string;
+  actorId: string;
+  customerId: string;
+  customCode?: string | null;
+  reason?: string | null;
+}) {
+  await ensureDefaultBusiness(params.businessId);
+  const customer = await prisma.customer.findFirst({
+    where: { id: params.customerId, businessId: params.businessId, isActive: true },
+    include: {
+      referralCode: true,
+      storefrontAccount: { select: { id: true, referralCode: true } },
+    },
+  });
+  if (!customer) {
+    throw new Error("Customer not found or inactive.");
+  }
+
+  const desiredCode = params.customCode?.trim()
+    ? normalizePromoOrReferralCode(params.customCode)
+    : null;
+  if (desiredCode && !/^[A-Z0-9_-]{3,40}$/.test(desiredCode)) {
+    throw new Error("Referral code must be 3–40 characters (letters, numbers, hyphens, underscores).");
+  }
+
+  const existing = customer.referralCode || customer.storefrontAccount?.referralCode || null;
+  const now = new Date();
+
+  if (existing) {
+    if (desiredCode && desiredCode !== existing.code) {
+      const taken = await prisma.referralCode.findUnique({
+        where: { businessId_code: { businessId: params.businessId, code: desiredCode } },
+      });
+      if (taken && taken.id !== existing.id) {
+        throw new Error(`Referral code "${desiredCode}" is already assigned to another customer.`);
+      }
+    }
+
+    const updated = await prisma.referralCode.update({
+      where: { id: existing.id },
+      data: {
+        customerId: customer.id,
+        accountId: existing.accountId || customer.storefrontAccount?.id || null,
+        code: desiredCode || existing.code,
+        status: "APPROVED",
+        isActive: true,
+        approvedById: params.actorId,
+        approvedAt: existing.approvedAt || now,
+        suspendedAt: null,
+        revokedAt: null,
+        statusReason: params.reason?.trim() || "Approved by owner",
+      },
+    });
+
+    await logAudit({
+      businessId: params.businessId,
+      userId: params.actorId,
+      action: "REFERRER_APPROVED",
+      entityType: "REFERRAL_CODE",
+      entityId: updated.id,
+      details: { customerId: customer.id, code: updated.code, reason: params.reason || null },
+    });
+    return updated;
+  }
+
+  // Create new APPROVED ReferralCode linked to existing CRM Customer (zero duplicates)
+  const baseCode = desiredCode || generateReferralCodeCandidate(customer.name);
+  let created = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const candidate =
+      desiredCode ||
+      (attempt === 0
+        ? baseCode
+        : generateReferralCodeCandidate(
+            customer.name,
+            Math.random().toString(36).slice(2, 6).toUpperCase()
+          ));
+    try {
+      created = await prisma.referralCode.create({
+        data: {
+          businessId: params.businessId,
+          customerId: customer.id,
+          accountId: customer.storefrontAccount?.id || null,
+          code: normalizePromoOrReferralCode(candidate),
+          status: "APPROVED",
+          isActive: true,
+          approvedById: params.actorId,
+          approvedAt: now,
+          statusReason: params.reason?.trim() || "Approved by owner",
+        },
+      });
+      break;
+    } catch (err: any) {
+      if (err?.code === "P2002") {
+        if (desiredCode) {
+          throw new Error(`Referral code "${desiredCode}" is already taken.`);
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+  if (!created) throw new Error("Could not allocate a unique referral code.");
+
+  await logAudit({
+    businessId: params.businessId,
+    userId: params.actorId,
+    action: "REFERRER_APPROVED",
+    entityType: "REFERRAL_CODE",
+    entityId: created.id,
+    details: { customerId: customer.id, code: created.code, reason: params.reason || null },
+  });
+  return created;
+}
+
+export async function updateReferralCodeStatus(params: {
+  businessId: string;
+  actorId: string;
+  referralCodeId: string;
+  status: "APPROVED" | "SUSPENDED" | "REVOKED";
+  reason?: string | null;
+}) {
+  await ensureDefaultBusiness(params.businessId);
+  const existing = await prisma.referralCode.findFirst({
+    where: { id: params.referralCodeId, businessId: params.businessId },
+  });
+  if (!existing) throw new Error("Referral code not found.");
+
+  const now = new Date();
+  const updated = await prisma.referralCode.update({
+    where: { id: existing.id },
+    data: {
+      status: params.status,
+      isActive: params.status === "APPROVED",
+      ...(params.status === "APPROVED" ? { approvedById: params.actorId, approvedAt: existing.approvedAt || now, suspendedAt: null } : {}),
+      ...(params.status === "SUSPENDED" ? { suspendedAt: now } : {}),
+      ...(params.status === "REVOKED" ? { revokedAt: now } : {}),
+      statusReason: params.reason?.trim() || null,
+    },
+  });
+
+  if (params.status === "REVOKED") {
+    await prisma.referralAttribution.updateMany({
+      where: {
+        businessId: params.businessId,
+        referralCodeId: existing.id,
+        status: "PENDING",
+      },
+      data: {
+        status: "CANCELLED",
+        reversedAt: now,
+        reversalReason: params.reason?.trim() || "Referrer participation revoked by owner.",
+      },
+    });
+  }
+
+  await logAudit({
+    businessId: params.businessId,
+    userId: params.actorId,
+    action: `REFERRER_${params.status}`,
+    entityType: "REFERRAL_CODE",
+    entityId: updated.id,
+    details: { code: updated.code, previousStatus: existing.status, newStatus: params.status, reason: params.reason || null },
+  });
+  return updated;
+}
+
 /**
  * Idempotently issues the referrer's store credit into CustomerCreditEntry once the referred
  * customer's Sale reaches PAID + COMPLETED with zero refunds.
+ * Lock order: 3. cust_credit:{referrerCustomerId} -> 7. referral_reward:{saleId}.
  */
 export async function issueReferralRewardForSale(
   businessId: string,
   saleId: string,
   actorId?: string | null
 ) {
+  // Pre-resolve referrerCustomerId outside lock so we strictly lock 3 -> 7
+  const preAttr = await prisma.referralAttribution.findFirst({
+    where: { businessId, saleId },
+    include: { referralCode: true },
+  });
+  if (!preAttr || preAttr.status !== "PENDING") {
+    return { issued: false, reason: preAttr ? `Status is ${preAttr.status}` : "No attribution" };
+  }
+
+  let preReferrerCustomerId = preAttr.referrerCustomerId || preAttr.referralCode.customerId || null;
+  if (!preReferrerCustomerId && (preAttr.referrerAccountId || preAttr.referralCode.accountId)) {
+    const acctId = preAttr.referrerAccountId || preAttr.referralCode.accountId!;
+    const acct = await prisma.storefrontCustomerAccount.findUnique({ where: { id: acctId } });
+    if (acct) {
+      if (acct.customerId) {
+        preReferrerCustomerId = acct.customerId;
+      } else {
+        const norm = normalizeGhanaPhone(acct.normalizedPhone || acct.phone).waDigits;
+        const allCustomers = await prisma.customer.findMany({
+          where: { businessId, isActive: true, phone: { not: null } },
+          select: { id: true, name: true, phone: true },
+        });
+        const matched = allCustomers.find((c) => {
+          if (!c.phone) return false;
+          try {
+            return (
+              normalizeGhanaPhone(c.phone).waDigits === norm &&
+              c.name.trim().toLowerCase() === acct.name.trim().toLowerCase()
+            );
+          } catch {
+            return false;
+          }
+        });
+        if (matched) {
+          preReferrerCustomerId = matched.id;
+        } else {
+          const createdCustomer = await prisma.customer.create({
+            data: {
+              businessId,
+              name: acct.name,
+              phone: acct.phone,
+              email: acct.email || null,
+              notes: "Auto-created for Avencia Scent Circle referral credit ledger.",
+            },
+            select: { id: true },
+          });
+          preReferrerCustomerId = createdCustomer.id;
+        }
+        await prisma.storefrontCustomerAccount.update({
+          where: { id: acct.id },
+          data: { customerId: preReferrerCustomerId },
+        });
+        await prisma.referralCode.update({
+          where: { id: preAttr.referralCodeId },
+          data: { customerId: preReferrerCustomerId },
+        });
+      }
+    }
+  }
+
+  if (!preReferrerCustomerId) {
+    return { issued: false, reason: "Could not resolve referrer CRM customer for credit ledger." };
+  }
+
+  const program = await getReferralProgramSettings(businessId);
+
   return prisma.$transaction(
     async (tx) => {
+      // Strict global lock hierarchy: 3. cust_credit -> 7. referral_reward
+      await acquireFailClosedAdvisoryLock(tx, `${businessId}:cust_credit:${preReferrerCustomerId}`);
       await acquireFailClosedAdvisoryLock(tx, `${businessId}:referral_reward:${saleId}`);
 
       const attribution = await tx.referralAttribution.findFirst({
@@ -353,63 +633,6 @@ export async function issueReferralRewardForSale(
         return { issued: false, reason: "Reward amount is zero." };
       }
 
-      // Resolve or create referrer CRM Customer so credit lives in the unified CustomerCreditEntry ledger
-      let referrerCustomerId = attribution.referrerCustomerId || attribution.referralCode.customerId || null;
-      if (!referrerCustomerId && (attribution.referrerAccountId || attribution.referralCode.accountId)) {
-        const acctId = attribution.referrerAccountId || attribution.referralCode.accountId!;
-        const acct = await tx.storefrontCustomerAccount.findUnique({ where: { id: acctId } });
-        if (acct) {
-          if (acct.customerId) {
-            referrerCustomerId = acct.customerId;
-          } else {
-            const norm = normalizeGhanaPhone(acct.normalizedPhone || acct.phone).waDigits;
-            const allCustomers = await tx.customer.findMany({
-              where: { businessId, isActive: true, phone: { not: null } },
-              select: { id: true, name: true, phone: true },
-            });
-            const matched = allCustomers.find((c) => {
-              if (!c.phone) return false;
-              try {
-                return (
-                  normalizeGhanaPhone(c.phone).waDigits === norm &&
-                  c.name.trim().toLowerCase() === acct.name.trim().toLowerCase()
-                );
-              } catch {
-                return false;
-              }
-            });
-            if (matched) {
-              referrerCustomerId = matched.id;
-            } else {
-              const createdCustomer = await tx.customer.create({
-                data: {
-                  businessId,
-                  name: acct.name,
-                  phone: acct.phone,
-                  email: acct.email || null,
-                  notes: "Auto-created for Avencia Scent Circle referral credit ledger.",
-                },
-                select: { id: true },
-              });
-              referrerCustomerId = createdCustomer.id;
-            }
-            await tx.storefrontCustomerAccount.update({
-              where: { id: acct.id },
-              data: { customerId: referrerCustomerId },
-            });
-            await tx.referralCode.update({
-              where: { id: attribution.referralCodeId },
-              data: { customerId: referrerCustomerId },
-            });
-          }
-        }
-      }
-
-      if (!referrerCustomerId) {
-        return { issued: false, reason: "Could not resolve referrer CRM customer for credit ledger." };
-      }
-
-      // Prevent duplicate credit issuance
       const existingEntry = await tx.customerCreditEntry.findFirst({
         where: {
           referralAttributionId: attribution.id,
@@ -419,33 +642,62 @@ export async function issueReferralRewardForSale(
       if (existingEntry) {
         await tx.referralAttribution.update({
           where: { id: attribution.id },
-          data: { status: "REWARDED", rewardIssuedAt: existingEntry.createdAt, referrerCustomerId },
+          data: { status: "REWARDED", rewardIssuedAt: existingEntry.createdAt, referrerCustomerId: preReferrerCustomerId },
         });
         return { issued: false, alreadyIssued: true, entryId: existingEntry.id };
       }
 
-      const pesewas = toPesewas(rewardAmount);
+      const now = new Date();
+      const expiresAt =
+        program.rewardExpiryDays && program.rewardExpiryDays > 0
+          ? new Date(now.getTime() + program.rewardExpiryDays * 24 * 60 * 60 * 1000)
+          : null;
+
+      const pesewas = BigInt(toPesewas(rewardAmount));
       const entry = await tx.customerCreditEntry.create({
         data: {
           businessId,
-          customerId: referrerCustomerId,
+          customerId: preReferrerCustomerId,
           saleId: sale.id,
           referralAttributionId: attribution.id,
           createdById: actorId || null,
           type: "REFERRAL_REWARD",
-          amount: new Prisma.Decimal(fromPesewas(pesewas)),
-          amountPesewas: BigInt(pesewas),
+          amount: new Prisma.Decimal(fromPesewas(Number(pesewas))),
+          amountPesewas: pesewas,
+          remainingPesewas: pesewas,
+          expiresAt,
+          rootOrigin: "REFERRAL_REWARD",
+          migrationStatus: "MIGRATED",
           reference: `REF-${sale.id.slice(-6)}`,
           notes: `Scent Circle referral reward for code ${attribution.referralCode.code} (Sale #${sale.id.slice(-6)})`,
         },
       });
 
+      const feId = await postCreditJournalIfCutoverActive(tx, {
+        businessId,
+        eventType: FinancialEventTypeEnum.REFERRAL_REWARD,
+        sourceType: "REFERRAL_ATTRIBUTION",
+        sourceId: attribution.id,
+        idempotencyKey: `fe_ref_issue_${attribution.id}`,
+        description: `Scent Circle referral reward issued (${attribution.referralCode.code})`,
+        debitAccountCode: "6130",
+        creditAccountCode: "2230",
+        amountPesewas: pesewas,
+        actorId: actorId || null,
+        metadata: { saleId: sale.id, referrerCustomerId: preReferrerCustomerId },
+      });
+
+      await tx.customerCreditEntry.update({
+        where: { id: entry.id },
+        data: { rootSourceEntryId: entry.id, ...(feId ? { financialEventId: feId } : {}) },
+      });
+
       await tx.referralAttribution.update({
         where: { id: attribution.id },
         data: {
-          referrerCustomerId,
+          referrerCustomerId: preReferrerCustomerId,
           status: "REWARDED",
-          rewardIssuedAt: new Date(),
+          rewardIssuedAt: now,
         },
       });
 
@@ -463,9 +715,10 @@ export async function issueReferralRewardForSale(
         details: {
           referralCode: attribution.referralCode.code,
           saleId: sale.id,
-          referrerCustomerId,
+          referrerCustomerId: preReferrerCustomerId,
           rewardAmount,
           creditEntryId: entry.id,
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
         },
       });
 
@@ -475,9 +728,19 @@ export async function issueReferralRewardForSale(
   );
 }
 
+class RetryWithOrderLocksError extends Error {
+  orderIds: string[];
+  constructor(orderIds: string[]) {
+    super("RETRY_WITH_ORDER_LOCKS");
+    this.orderIds = orderIds;
+  }
+}
+
 /**
  * Reverses a pending or issued referral reward when a qualifying Sale is refunded or voided.
- * Writes a compensating REFERRAL_REVERSAL debit entry into CustomerCreditEntry idempotently.
+ * Strict global lock order: 2. online_order_credit (ASC) -> 3. cust_credit -> 7. referral_reward.
+ * Only reverses the specific source REFERRAL_REWARD lot (never touches unrelated rewards).
+ * Unrecovered spent portion is absorbed and logged to AuditLog (no negative balances).
  */
 export async function reverseReferralRewardForSale(
   businessId: string,
@@ -485,104 +748,247 @@ export async function reverseReferralRewardForSale(
   reason: string,
   actorId?: string | null
 ) {
-  return prisma.$transaction(
-    async (tx) => {
-      await acquireFailClosedAdvisoryLock(tx, `${businessId}:referral_reward:${saleId}`);
+  let lockedOrderIds: string[] = [];
 
-      const attribution = await tx.referralAttribution.findFirst({
-        where: { businessId, saleId },
-        include: { referralCode: true },
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const preAttr = await prisma.referralAttribution.findFirst({
+      where: { businessId, saleId },
+      include: { referralCode: true },
+    });
+    if (!preAttr) return { reversed: false, reason: "No attribution for sale." };
+    if (preAttr.status === "CANCELLED" || preAttr.status === "REVERSED") {
+      return { reversed: false, reason: `Already ${preAttr.status}` };
+    }
+
+    const referrerCustomerId = preAttr.referrerCustomerId || preAttr.referralCode.customerId || null;
+    if (attempt === 0 && referrerCustomerId) {
+      const rewardEntry = await prisma.customerCreditEntry.findFirst({
+        where: { referralAttributionId: preAttr.id, type: "REFERRAL_REWARD" },
+        select: { id: true },
       });
-      if (!attribution) {
-        return { reversed: false, reason: "No attribution for sale." };
-      }
-      if (attribution.status === "CANCELLED" || attribution.status === "REVERSED") {
-        return { reversed: false, reason: `Already ${attribution.status}` };
-      }
-
-      if (attribution.status === "PENDING") {
-        await tx.referralAttribution.update({
-          where: { id: attribution.id },
-          data: {
-            status: "CANCELLED",
-            reversedAt: new Date(),
-            reversalReason: reason,
-          },
-        });
-        return { reversed: true, previousStatus: "PENDING", nextStatus: "CANCELLED" };
-      }
-
-      // Status is REWARDED: write compensating REFERRAL_REVERSAL ledger entry idempotently
-      const existingRev = await tx.customerCreditEntry.findFirst({
-        where: {
-          referralAttributionId: attribution.id,
-          type: "REFERRAL_REVERSAL",
-        },
-      });
-      if (existingRev) {
-        await tx.referralAttribution.update({
-          where: { id: attribution.id },
-          data: { status: "REVERSED", reversedAt: existingRev.createdAt, reversalReason: reason },
-        });
-        return { reversed: false, alreadyReversed: true, entryId: existingRev.id };
-      }
-
-      const referrerCustomerId = attribution.referrerCustomerId || attribution.referralCode.customerId;
-      const revAmount = roundCurrency(Number(attribution.rewardAmount || 0));
-      let revEntryId: string | null = null;
-      if (referrerCustomerId && revAmount > 0) {
-        const pesewas = toPesewas(revAmount);
-        const revEntry = await tx.customerCreditEntry.create({
-          data: {
+      if (rewardEntry) {
+        const resAllocs = await prisma.customerCreditAllocation.findMany({
+          where: {
             businessId,
-            customerId: referrerCustomerId,
-            saleId,
-            referralAttributionId: attribution.id,
-            createdById: actorId || null,
-            type: "REFERRAL_REVERSAL",
-            amount: new Prisma.Decimal(fromPesewas(pesewas)),
-            amountPesewas: BigInt(pesewas),
-            reference: `REVREF-${saleId.slice(-6)}`,
-            notes: `Referral reward reversed (${reason}) for Sale #${saleId.slice(-6)}`,
+            sourceEntryId: rewardEntry.id,
+            eventType: "RESERVE",
+            childAllocations: { none: { eventType: { in: ["RELEASE", "REDEEM", "REVERSE", "EXPIRE"] } } },
           },
+          select: { onlineOrderId: true },
         });
-        revEntryId = revEntry.id;
+        lockedOrderIds = sortDeterministicIds(resAllocs.map((a) => a.onlineOrderId));
       }
+    }
 
-      await tx.referralAttribution.update({
-        where: { id: attribution.id },
-        data: {
-          status: "REVERSED",
-          reversedAt: new Date(),
-          reversalReason: reason,
+    try {
+      return await prisma.$transaction(
+        async (tx) => {
+          // Strict global lock hierarchy: 2. online_order_credit (ASC) -> 3. cust_credit -> 7. referral_reward
+          for (const oid of lockedOrderIds) {
+            await acquireFailClosedAdvisoryLock(tx, `${businessId}:online_order_credit:${oid}`);
+          }
+          if (referrerCustomerId) {
+            await acquireFailClosedAdvisoryLock(tx, `${businessId}:cust_credit:${referrerCustomerId}`);
+          }
+          await acquireFailClosedAdvisoryLock(tx, `${businessId}:referral_reward:${saleId}`);
+
+          const attribution = await tx.referralAttribution.findFirst({
+            where: { businessId, saleId },
+            include: { referralCode: true },
+          });
+          if (!attribution) return { reversed: false, reason: "No attribution for sale." };
+          if (attribution.status === "CANCELLED" || attribution.status === "REVERSED") {
+            return { reversed: false, reason: `Already ${attribution.status}` };
+          }
+
+          if (attribution.status === "PENDING") {
+            await tx.referralAttribution.update({
+              where: { id: attribution.id },
+              data: { status: "CANCELLED", reversedAt: new Date(), reversalReason: reason },
+            });
+            return { reversed: true, previousStatus: "PENDING", nextStatus: "CANCELLED" };
+          }
+
+          const existingRev = await tx.customerCreditEntry.findFirst({
+            where: { referralAttributionId: attribution.id, type: "REFERRAL_REVERSAL" },
+          });
+          if (existingRev) {
+            await tx.referralAttribution.update({
+              where: { id: attribution.id },
+              data: { status: "REVERSED", reversedAt: existingRev.createdAt, reversalReason: reason },
+            });
+            return { reversed: false, alreadyReversed: true, entryId: existingRev.id };
+          }
+
+          const sourceReward = await tx.customerCreditEntry.findFirst({
+            where: { referralAttributionId: attribution.id, type: "REFERRAL_REWARD" },
+          });
+
+          let reversedPesewas = BigInt(0);
+          let unrecoveredPesewas = BigInt(0);
+          let revEntryId: string | null = null;
+
+          if (sourceReward && referrerCustomerId) {
+            // Check for any unterminated RESERVE rows referencing this exact source reward lot
+            const activeReserves = await tx.customerCreditAllocation.findMany({
+              where: {
+                businessId,
+                sourceEntryId: sourceReward.id,
+                eventType: "RESERVE",
+                childAllocations: {
+                  none: { eventType: { in: ["RELEASE", "REDEEM", "REVERSE", "EXPIRE"] } },
+                },
+              },
+              select: { id: true, onlineOrderId: true, amountPesewas: true },
+            });
+
+            const discoveredOrderIds = sortDeterministicIds(activeReserves.map((r) => r.onlineOrderId));
+            const lockedSet = new Set(lockedOrderIds);
+            const missingOrderIds = discoveredOrderIds.filter((id) => !lockedSet.has(id));
+            if (missingOrderIds.length > 0) {
+              throw new RetryWithOrderLocksError(
+                sortDeterministicIds([...lockedOrderIds, ...missingOrderIds])
+              );
+            }
+
+            // Invalidate any unconverted reservations tied to this reward lot
+            let invalidatedReservePesewas = BigInt(0);
+            for (const oid of discoveredOrderIds) {
+              const res = activeReserves.filter((r) => r.onlineOrderId === oid);
+              await releaseOnlineOrderCreditReservationInTx(tx, {
+                businessId,
+                customerId: referrerCustomerId,
+                onlineOrderId: oid,
+                reason: `Reserved credit invalidated due to referral reversal (${reason})`,
+                actorId: actorId || null,
+                terminalEventType: "REVERSE",
+              });
+              for (const r of res) invalidatedReservePesewas += BigInt(r.amountPesewas);
+            }
+
+            const unspentAvailableP = BigInt(sourceReward.remainingPesewas || 0);
+            reversedPesewas = unspentAvailableP + invalidatedReservePesewas;
+            const origP = BigInt(sourceReward.amountPesewas || 0);
+            unrecoveredPesewas = origP > reversedPesewas ? origP - reversedPesewas : BigInt(0);
+
+            if (unspentAvailableP > BigInt(0)) {
+              await tx.customerCreditEntry.update({
+                where: { id: sourceReward.id },
+                data: { remainingPesewas: BigInt(0) },
+              });
+            }
+
+            const revEntry = await tx.customerCreditEntry.create({
+              data: {
+                businessId,
+                customerId: referrerCustomerId,
+                saleId,
+                referralAttributionId: attribution.id,
+                createdById: actorId || null,
+                type: "REFERRAL_REVERSAL",
+                amount: new Prisma.Decimal(fromPesewas(Number(reversedPesewas))),
+                amountPesewas: reversedPesewas,
+                remainingPesewas: BigInt(0),
+                rootSourceEntryId: sourceReward.rootSourceEntryId || sourceReward.id,
+                rootOrigin: "REFERRAL_REWARD",
+                migrationStatus: "MIGRATED",
+                reference: `REVREF-${saleId.slice(-6)}`,
+                notes:
+                  unrecoveredPesewas > BigInt(0)
+                    ? `Referral reward reversed (${reason}). Unrecovered spent portion absorbed: GH₵${fromPesewas(Number(unrecoveredPesewas)).toFixed(2)}`
+                    : `Referral reward reversed (${reason}) for Sale #${saleId.slice(-6)}`,
+              },
+            });
+            revEntryId = revEntry.id;
+
+            if (unspentAvailableP > BigInt(0)) {
+              await tx.customerCreditAllocation.create({
+                data: {
+                  businessId,
+                  customerId: referrerCustomerId,
+                  sourceEntryId: sourceReward.id,
+                  eventType: "REVERSE",
+                  triggerEntryId: revEntry.id,
+                  saleId,
+                  amountPesewas: unspentAvailableP,
+                  idempotencyKey: `alloc:reverse:${attribution.id}:${sourceReward.id}`,
+                },
+              });
+            }
+
+            if (reversedPesewas > BigInt(0)) {
+              const feId = await postCreditJournalIfCutoverActive(tx, {
+                businessId,
+                eventType: FinancialEventTypeEnum.REFERRAL_REVERSAL,
+                sourceType: "REFERRAL_ATTRIBUTION",
+                sourceId: attribution.id,
+                idempotencyKey: `fe_ref_rev_${attribution.id}`,
+                description: `Referral reward reversed (${reason})`,
+                debitAccountCode: "2230",
+                creditAccountCode: "6130",
+                amountPesewas: reversedPesewas,
+                actorId: actorId || null,
+                metadata: { saleId, unrecoveredPromoCostPesewas: Number(unrecoveredPesewas) },
+              });
+              if (feId) {
+                await tx.customerCreditEntry.update({ where: { id: revEntry.id }, data: { financialEventId: feId } });
+              }
+            }
+          }
+
+          await tx.referralAttribution.update({
+            where: { id: attribution.id },
+            data: {
+              status: "REVERSED",
+              reversedAt: new Date(),
+              reversalReason:
+                unrecoveredPesewas > BigInt(0)
+                  ? `${reason} (absorbed spent reward: GH₵${fromPesewas(Number(unrecoveredPesewas)).toFixed(2)})`
+                  : reason,
+            },
+          });
+
+          if (attribution.referralCode.successfulUses > 0) {
+            await tx.referralCode.update({
+              where: { id: attribution.referralCodeId },
+              data: { successfulUses: { decrement: 1 } },
+            });
+          }
+
+          await logAudit({
+            businessId,
+            userId: actorId || undefined,
+            action: "REFERRAL_REWARD_REVERSED",
+            entityType: "REFERRAL_ATTRIBUTION",
+            entityId: attribution.id,
+            details: {
+              saleId,
+              reason,
+              reversedAmount: fromPesewas(Number(reversedPesewas)),
+              unrecoveredPromoCostPesewas: Number(unrecoveredPesewas),
+              creditEntryId: revEntryId,
+            },
+          });
+
+          return {
+            reversed: true,
+            previousStatus: "REWARDED",
+            nextStatus: "REVERSED",
+            entryId: revEntryId,
+            unrecoveredPromoCostPesewas: Number(unrecoveredPesewas),
+          };
         },
-      });
-
-      if (attribution.referralCode.successfulUses > 0) {
-        await tx.referralCode.update({
-          where: { id: attribution.referralCodeId },
-          data: { successfulUses: { decrement: 1 } },
-        });
+        { maxWait: 10000, timeout: 20000 }
+      );
+    } catch (err: any) {
+      if (err instanceof RetryWithOrderLocksError && attempt < 2) {
+        lockedOrderIds = err.orderIds;
+        continue;
       }
-
-      await logAudit({
-        businessId,
-        userId: actorId || undefined,
-        action: "REFERRAL_REWARD_REVERSED",
-        entityType: "REFERRAL_ATTRIBUTION",
-        entityId: attribution.id,
-        details: {
-          saleId,
-          reason,
-          reversedAmount: revAmount,
-          creditEntryId: revEntryId,
-        },
-      });
-
-      return { reversed: true, previousStatus: "REWARDED", nextStatus: "REVERSED", entryId: revEntryId };
-    },
-    { maxWait: 10000, timeout: 20000 }
-  );
+      throw err;
+    }
+  }
+  throw new Error("Could not acquire consistent referral reservation locks after retries.");
 }
 
 export async function getReferralProgramReport(businessId: string) {
@@ -701,15 +1107,26 @@ export async function getReferralProgramReport(businessId: string) {
       netAttributableRevenue: Math.max(0, roundCurrency(revenueGenerated - refundsTotal)),
       profitContribution: hasUnreliableCost ? null : profitContribution,
     },
-    codes: codes.map((c) => ({
-      id: c.id,
-      code: c.code,
-      ownerName: c.account?.name || c.customer?.name || "Customer",
-      ownerPhone: c.account?.phone || c.customer?.phone || null,
-      isActive: c.isActive,
-      successfulUses: c.successfulUses,
-      createdAt: c.createdAt.toISOString(),
-    })),
+    codes: await Promise.all(
+      codes.map(async (c) => {
+        const availableStoreCredit = c.customerId
+          ? (await getCustomerCreditBalance(businessId, c.customerId)).balance
+          : 0;
+        return {
+          id: c.id,
+          code: c.code,
+          customerId: c.customerId,
+          ownerName: c.account?.name || c.customer?.name || "Customer",
+          ownerPhone: c.account?.phone || c.customer?.phone || null,
+          status: (c as any).status || (c.isActive ? "APPROVED" : "PENDING_APPROVAL"),
+          isActive: c.isActive,
+          approvedAt: (c as any).approvedAt ? new Date((c as any).approvedAt).toISOString() : null,
+          successfulUses: c.successfulUses,
+          availableStoreCredit,
+          createdAt: c.createdAt.toISOString(),
+        };
+      })
+    ),
     attributions: attributions.map((a) => ({
       id: a.id,
       code: a.referralCode.code,
@@ -726,5 +1143,126 @@ export async function getReferralProgramReport(businessId: string) {
       reversalReason: a.reversalReason,
       createdAt: a.createdAt.toISOString(),
     })),
+  };
+}
+
+/**
+ * Durable recovery sweep for any referral attributions still PENDING or REWARDED
+ * whose linked Sale has already transitioned to VOIDED or REFUNDED (e.g. after a
+ * transient post-commit failure in voidSale or createSaleRefund), as well as any
+ * PENDING attribution whose linked OnlineOrder is CANCELLED or REJECTED.
+ */
+export async function reconcilePendingReferralReversals(businessId: string): Promise<{
+  businessId: string;
+  checkedCount: number;
+  recoveredCount: number;
+  cancelledPendingOrdersCount: number;
+  errors: Array<{ attributionId: string; saleId: string; message: string }>;
+}> {
+  await ensureDefaultBusiness(businessId);
+  const candidates = await prisma.referralAttribution.findMany({
+    where: {
+      businessId,
+      status: { in: ["PENDING", "REWARDED"] },
+      saleId: { not: null },
+      sale: {
+        status: { in: ["VOIDED", "REFUNDED"] },
+      },
+    },
+    select: { id: true, saleId: true },
+  });
+
+  let recoveredCount = 0;
+  const errors: Array<{ attributionId: string; saleId: string; message: string }> = [];
+
+  for (const attr of candidates) {
+    if (!attr.saleId) continue;
+    try {
+      const res = await reverseReferralRewardForSale(
+        businessId,
+        attr.saleId,
+        "Scheduled recovery for voided/refunded sale",
+        null
+      );
+      if (res.reversed) recoveredCount += 1;
+    } catch (err: any) {
+      errors.push({
+        attributionId: attr.id,
+        saleId: attr.saleId,
+        message: err?.message || String(err),
+      });
+    }
+  }
+
+  let cancelledPendingOrdersCount = 0;
+  const staleOrderAttributions = await prisma.referralAttribution.findMany({
+    where: {
+      businessId,
+      status: "PENDING",
+      onlineOrder: {
+        status: { in: ["CANCELLED", "REJECTED"] },
+      },
+    },
+    select: { id: true },
+  });
+
+  if (staleOrderAttributions.length > 0) {
+    const cancelRes = await prisma.referralAttribution.updateMany({
+      where: {
+        id: { in: staleOrderAttributions.map((a) => a.id) },
+        businessId,
+        status: "PENDING",
+      },
+      data: {
+        status: "CANCELLED",
+        reversedAt: new Date(),
+        reversalReason: "Scheduled recovery for cancelled/rejected online order",
+      },
+    });
+    cancelledPendingOrdersCount = cancelRes.count;
+  }
+
+  if (errors.length > 0) {
+    try {
+      await prisma.auditLog.create({
+        data: {
+          businessId,
+          action: "REFERRAL_REVERSAL_RECOVERY_FAILED",
+          entityType: "ReferralAttribution",
+          entityId: businessId,
+          details: { errorCount: errors.length, errors },
+        },
+      });
+    } catch (auditErr) {
+      console.warn("[Referrals] Failed to write recovery failure audit log:", auditErr);
+    }
+
+    try {
+      const dayKey = new Date().toISOString().slice(0, 10);
+      await createNotification({
+        businessId,
+        type: "REFERRAL_REVERSAL_RECOVERY_FAILED",
+        category: "FINANCE",
+        severity: "WARNING",
+        title: "Referral Reversal Recovery Attention Required",
+        message: `${errors.length} referral reversal(s) could not be reconciled automatically for voided or refunded sales. Review marketing referral history.`,
+        actionLabel: "Review Referrals",
+        actionUrl: "/marketing",
+        entityType: "ReferralAttribution",
+        entityId: businessId,
+        metadata: { errorCount: errors.length, errors },
+        dedupeKey: `REFERRAL_REVERSAL_RECOVERY:${businessId}:${dayKey}`,
+      });
+    } catch (notifErr) {
+      console.warn("[Referrals] Failed to emit recovery failure notification:", notifErr);
+    }
+  }
+
+  return {
+    businessId,
+    checkedCount: candidates.length,
+    recoveredCount,
+    cancelledPendingOrdersCount,
+    errors,
   };
 }

@@ -7,6 +7,7 @@ import {
   cleanupExpiredNotifications,
   runDebtReminders,
   runStockMatchingRecovery,
+  runCustomerCreditExpiryAndReservationSweeps,
 } from "@/lib/automation/scheduler";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +52,7 @@ async function handleCronExecution(req: NextRequest) {
   const taskParam = (searchParams.get("task") || "all").toLowerCase();
   const businessId = searchParams.get("businessId") || undefined;
 
-  const validTasks = ["daily", "weekly", "dormancy", "cleanup", "debts", "stock_matching", "all"];
+  const validTasks = ["daily", "weekly", "dormancy", "cleanup", "debts", "stock_matching", "credit_sweeps", "all"];
   if (!validTasks.includes(taskParam)) {
     return NextResponse.json(
       {
@@ -86,6 +87,10 @@ async function handleCronExecution(req: NextRequest) {
 
   if (taskParam === "stock_matching" || taskParam === "all") {
     results.stockMatching = await runStockMatchingRecovery(businessId);
+  }
+
+  if (taskParam === "credit_sweeps" || taskParam === "all") {
+    results.creditSweeps = await runCustomerCreditExpiryAndReservationSweeps(businessId);
   }
 
   return NextResponse.json({

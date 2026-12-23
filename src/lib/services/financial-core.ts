@@ -46,6 +46,10 @@ export enum FinancialEventTypeEnum {
   CUSTOMER_REFUND = "CUSTOMER_REFUND",
   REVERSAL = "REVERSAL",
   MIGRATION_OPENING_BALANCE = "MIGRATION_OPENING_BALANCE",
+  CREDIT_REDEMPTION = "CREDIT_REDEMPTION",
+  REFERRAL_REWARD = "REFERRAL_REWARD",
+  REFERRAL_REVERSAL = "REFERRAL_REVERSAL",
+  CREDIT_EXPIRY = "CREDIT_EXPIRY",
 }
 
 export interface JournalLineInput {
@@ -102,6 +106,7 @@ export const STANDARD_CHART_OF_ACCOUNTS = [
   { code: "2120", name: "Liability: Goods Received Not Invoiced (GRNI)", category: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2210", name: "Liability: Customer Advance Deposits", category: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2220", name: "Liability: Unreconciled Customer Remittance Suspense", category: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2230", name: "Liability: Customer Store Credit & Referral Liability", category: "LIABILITY", normalBalance: "CREDIT" },
 
   // 3000 - EQUITY
   { code: "3110", name: "Equity: Owner Contributed Capital", category: "EQUITY", normalBalance: "CREDIT" },
@@ -115,6 +120,7 @@ export const STANDARD_CHART_OF_ACCOUNTS = [
   { code: "4110", name: "Revenue: Gross Merchandise Sales", category: "REVENUE", normalBalance: "CREDIT" },
   { code: "4120", name: "Revenue: Sales Discounts Allowed", category: "REVENUE", normalBalance: "DEBIT" },
   { code: "4130", name: "Revenue: Sales Returns & Allowances", category: "REVENUE", normalBalance: "DEBIT" },
+  { code: "4190", name: "Revenue: Store Credit Breakage Income", category: "REVENUE", normalBalance: "CREDIT" },
 
   // 5000 - COST OF GOODS SOLD
   { code: "5110", name: "COGS: Wholesale Merchandise Sold", category: "COGS", normalBalance: "DEBIT" },

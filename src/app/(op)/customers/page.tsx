@@ -80,6 +80,7 @@ interface Customer {
   totalSpend: number;
   totalProfit: number;
   totalOutstandingDebt?: number;
+  customerCreditBalance?: number;
   avgOrderValue: number;
   lastPurchaseDate: string | null;
   sales?: CustomerSale[];
@@ -580,13 +581,20 @@ function CustomersContent() {
                       </td>
 
                       <td className="py-3 px-4">
-                        {hasDebt ? (
-                          <span className="text-warning font-semibold tabular-nums text-xs">
-                            {formatCurrency(debt)} due
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">Settled</span>
-                        )}
+                        <div className="flex flex-col gap-0.5">
+                          {hasDebt ? (
+                            <span className="text-warning font-semibold tabular-nums text-xs">
+                              {formatCurrency(debt)} due
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">Settled</span>
+                          )}
+                          {(c.customerCreditBalance || 0) > 0 && (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums text-[11px]">
+                              Credit: {formatCurrency(c.customerCreditBalance || 0)}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-4 text-muted-foreground">

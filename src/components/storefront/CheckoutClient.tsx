@@ -73,6 +73,8 @@ export function CheckoutClient() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signedInName, setSignedInName] = useState<string | null>(null);
+  const [availableStoreCredit, setAvailableStoreCredit] = useState(0);
+  const [applyStoreCredit, setApplyStoreCredit] = useState(false);
 
   // Milestone 3: Promo & Referral Code state
   const [codeDraft, setCodeDraft] = useState("");
@@ -106,6 +108,15 @@ export function CheckoutClient() {
         setDeliveryLocation(
           (prev) => prev || p.defaultDeliveryLocation || ""
         );
+        // Fetch available store credit for authenticated customer
+        fetch("/api/storefront/account/referrals", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((rj) => {
+            if (active && rj?.success && rj.data) {
+              setAvailableStoreCredit(Number(rj.data.availableStoreCredit || 0));
+            }
+          })
+          .catch(() => {});
       })
       .catch(() => {});
     return () => {
@@ -192,6 +203,7 @@ export function CheckoutClient() {
             incentives?.giftWrap.active && giftWrapRequested
               ? giftMessage.trim() || null
               : null,
+          applyStoreCredit: Boolean(signedInName && applyStoreCredit && availableStoreCredit > 0),
           idempotencyKey: activeKey,
           items: entries.map((item) => ({
             productId: item.productId,
@@ -660,12 +672,47 @@ export function CheckoutClient() {
                 </span>
               </div>
             )}
+            {signedInName && availableStoreCredit > 0 && (
+              <div className="pt-2 border-t border-white/15 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-neutral-200">
+                  <input
+                    type="checkbox"
+                    checked={applyStoreCredit}
+                    onChange={(e) => setApplyStoreCredit(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-white"
+                  />
+                  <span>
+                    Apply Store Credit ({formatCurrency(availableStoreCredit)} available)
+                  </span>
+                </label>
+                {applyStoreCredit && (
+                  <div className="flex items-center justify-between text-xs text-emerald-300">
+                    <span className="sf-mono text-[10px] uppercase tracking-[0.2em]">
+                      Credit Reserved
+                    </span>
+                    <span className="sf-mono font-medium">
+                      -{formatCurrency(Math.min(availableStoreCredit, displayOrderTotal))}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between pt-2 border-t border-white/15">
               <span className="sf-mono text-[10px] uppercase tracking-[0.22em] text-neutral-300">
-                Verified Total
+                {signedInName && applyStoreCredit && availableStoreCredit > 0
+                  ? "Balance Due on Delivery"
+                  : "Verified Total"}
               </span>
               <span className="sf-mono text-xl font-medium text-white">
-                {formatCurrency(displayOrderTotal)}
+                {formatCurrency(
+                  Math.max(
+                    0,
+                    displayOrderTotal -
+                      (signedInName && applyStoreCredit
+                        ? Math.min(availableStoreCredit, displayOrderTotal)
+                        : 0)
+                  )
+                )}
               </span>
             </div>
           </div>

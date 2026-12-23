@@ -141,10 +141,16 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
               <span>Total Invoice Amount</span>
               <span className="tabular-nums">{formatCurrency(Number(sale.totalAmount))}</span>
             </div>
+            {Number(sale.creditApplied || 0) > 0 && (
+              <div className="flex justify-between text-xs text-emerald-700 font-medium pt-0.5">
+                <span>Store Credit Applied</span>
+                <span className="tabular-nums">-{formatCurrency(Number(sale.creditApplied))}</span>
+              </div>
+            )}
             {balDue > 0 ? (
               <>
                 <div className="flex justify-between text-xs text-muted-foreground pt-0.5">
-                  <span>Amount Paid</span>
+                  <span>{Number(sale.creditApplied || 0) > 0 ? "Cash/MoMo Paid" : "Amount Paid"}</span>
                   <span className="font-medium text-foreground tabular-nums">{formatCurrency(amtPaid)}</span>
                 </div>
                 <div className="flex justify-between text-xs font-semibold text-destructive pt-0.5 border-t border-dashed border-border">
@@ -161,7 +167,7 @@ export function ReceiptModal({ sale, isOpen, onClose }: ReceiptModalProps) {
             ) : (
               <>
                 <div className="flex justify-between text-xs text-foreground font-medium pt-0.5">
-                  <span>Total Paid</span>
+                  <span>{Number(sale.creditApplied || 0) > 0 ? "Cash/MoMo Paid" : "Total Paid"}</span>
                   <span className="tabular-nums">{formatCurrency(amtPaid)}</span>
                 </div>
                 <div className="flex justify-between text-[11px] pt-1 items-center">

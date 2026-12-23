@@ -31,6 +31,19 @@ interface ReferralReportResponse {
     netAttributableRevenue: number;
     profitContribution: number | null;
   };
+  codes: Array<{
+    id: string;
+    code: string;
+    customerId: string | null;
+    ownerName: string;
+    ownerPhone: string | null;
+    status: "PENDING_APPROVAL" | "APPROVED" | "SUSPENDED" | "REVOKED";
+    isActive: boolean;
+    approvedAt: string | null;
+    successfulUses: number;
+    availableStoreCredit: number;
+    createdAt: string;
+  }>;
   attributions: Array<{
     id: string;
     code: string;
@@ -67,6 +80,88 @@ export function ReferralsTab() {
   const [maxUsesPerCode, setMaxUsesPerCode] = useState("");
   const [minOrderAmount, setMinOrderAmount] = useState("");
   const [rewardExpiryDays, setRewardExpiryDays] = useState("");
+
+  // CEO Referrer Approval state
+  const [custQuery, setCustQuery] = useState("");
+  const [custResults, setCustResults] = useState<
+    Array<{
+      id: string;
+      name: string;
+      phone: string | null;
+      referralCode: { id: string; code: string; status: string } | null;
+    }>
+  >([]);
+  const [searchingCust, setSearchingCust] = useState(false);
+  const [customCodeInput, setCustomCodeInput] = useState("");
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [updatingCodeId, setUpdatingCodeId] = useState<string | null>(null);
+
+  const handleSearchCustomers = async () => {
+    setSearchingCust(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/marketing/referrals/customers?q=${encodeURIComponent(custQuery)}`,
+        { cache: "no-store" }
+      );
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || "Failed to search customers.");
+      setCustResults(json.data || []);
+    } catch (err: any) {
+      setError(err?.message || "Failed to search customers.");
+    } finally {
+      setSearchingCust(false);
+    }
+  };
+
+  const handleApproveCustomer = async (customerId: string) => {
+    setApprovingId(customerId);
+    setError(null);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/marketing/referrals/codes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId,
+          customCode: customCodeInput.trim() || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || "Failed to approve referrer.");
+      setMsg(`Referrer approved with code ${json.data.code}.`);
+      setCustomCodeInput("");
+      await Promise.all([loadReport(), handleSearchCustomers()]);
+    } catch (err: any) {
+      setError(err?.message || "Failed to approve referrer.");
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleCodeStatusChange = async (
+    codeId: string,
+    status: "APPROVED" | "SUSPENDED" | "REVOKED"
+  ) => {
+    setUpdatingCodeId(codeId);
+    setError(null);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/marketing/referrals/codes/${codeId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || "Failed to update referrer status.");
+      setMsg(`Referral code ${json.data.code} marked ${status}.`);
+      await loadReport();
+    } catch (err: any) {
+      setError(err?.message || "Failed to update referrer status.");
+    } finally {
+      setUpdatingCodeId(null);
+    }
+  };
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -345,6 +440,143 @@ export function ReferralsTab() {
           </div>
         </div>
       )}
+
+      {/* CEO Referrer Approval & Directory */}
+      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-muted-foreground" />
+            <h3 className="text-sm font-bold">Referrer Approval &amp; Directory ({data?.codes?.length || 0})</h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={custQuery}
+              onChange={(e) => setCustQuery(e.target.value)}
+              placeholder="Search CRM customer name/phone..."
+              className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs"
+            />
+            <input
+              type="text"
+              value={customCodeInput}
+              onChange={(e) => setCustomCodeInput(e.target.value.toUpperCase())}
+              placeholder="Optional custom code"
+              className="h-8 w-40 rounded-lg border border-border bg-background px-2.5 text-xs font-mono"
+            />
+            <Button size="sm" variant="outline" onClick={handleSearchCustomers} disabled={searchingCust}>
+              {searchingCust ? "Searching..." : "Find Customer"}
+            </Button>
+          </div>
+        </div>
+
+        {custResults.length > 0 && (
+          <div className="p-3 bg-muted/30 border-b border-border space-y-1.5">
+            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+              Search Results — Click Approve to Issue Code
+            </div>
+            <div className="divide-y divide-border rounded-xl border border-border bg-card">
+              {custResults.map((c) => (
+                <div key={c.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-semibold">{c.name}</span>
+                    {c.phone && <span className="text-muted-foreground ml-2">{c.phone}</span>}
+                    {c.referralCode && (
+                      <span className="ml-2 font-mono text-[10px] text-muted-foreground">
+                        ({c.referralCode.code} · {c.referralCode.status})
+                      </span>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={c.referralCode?.status === "APPROVED" ? "outline" : "primary"}
+                    disabled={approvingId === c.id || c.referralCode?.status === "APPROVED"}
+                    onClick={() => handleApproveCustomer(c.id)}
+                  >
+                    {c.referralCode?.status === "APPROVED"
+                      ? "Approved"
+                      : approvingId === c.id
+                      ? "Approving..."
+                      : "Approve Referrer"}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!data || !data.codes || data.codes.length === 0 ? (
+          <div className="p-6 text-center text-xs text-muted-foreground">
+            No referral codes registered yet. Search a CRM customer above to approve your first referrer.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-secondary/60 text-muted-foreground text-[11px] uppercase tracking-wider">
+                <tr>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Successful Uses</th>
+                  <th className="px-4 py-3 text-right">Available Credit</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {data.codes.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold">{c.ownerName}</div>
+                      {c.ownerPhone && (
+                        <div className="text-[10px] text-muted-foreground">{c.ownerPhone}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono font-bold">{c.code}</td>
+                    <td className="px-4 py-3">
+                      <Badge variant="outline">{c.status}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">{c.successfulUses}</td>
+                    <td className="px-4 py-3 text-right font-semibold">
+                      {formatCurrency(c.availableStoreCredit)}
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                      {c.status !== "APPROVED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingCodeId === c.id}
+                          onClick={() => handleCodeStatusChange(c.id, "APPROVED")}
+                        >
+                          {c.status === "SUSPENDED" ? "Reactivate" : "Approve"}
+                        </Button>
+                      )}
+                      {c.status === "APPROVED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingCodeId === c.id}
+                          onClick={() => handleCodeStatusChange(c.id, "SUSPENDED")}
+                        >
+                          Suspend
+                        </Button>
+                      )}
+                      {c.status !== "REVOKED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingCodeId === c.id}
+                          onClick={() => handleCodeStatusChange(c.id, "REVOKED")}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Attribution Ledger Table */}
       <div className="rounded-2xl border border-border bg-card overflow-hidden">

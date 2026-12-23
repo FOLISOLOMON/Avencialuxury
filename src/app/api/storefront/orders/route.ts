@@ -16,6 +16,7 @@ const CreateOrderSchema = z.object({
   promoOrReferralCode: z.string().trim().max(50).optional().nullable(),
   giftWrapRequested: z.boolean().optional().default(false),
   giftMessage: z.string().trim().max(300).optional().nullable(),
+  applyStoreCredit: z.boolean().optional().default(false),
   idempotencyKey: z.string().trim().min(8).max(128),
   items: z
     .array(
@@ -69,6 +70,7 @@ export async function POST(req: Request) {
       promoOrReferralCode: parsed.data.promoOrReferralCode || null,
       giftWrapRequested: Boolean(parsed.data.giftWrapRequested),
       giftMessage: parsed.data.giftMessage || null,
+      applyStoreCredit: Boolean(customerAuth && parsed.data.applyStoreCredit),
       idempotencyKey: parsed.data.idempotencyKey,
       items: parsed.data.items,
     });

@@ -3,6 +3,10 @@
     {
       "path": "/api/automation/cron?task=cleanup",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/automation/cron?task=credit_sweeps",
+      "schedule": "0 4 * * *"
     }
   ]
 }

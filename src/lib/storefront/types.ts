@@ -118,6 +118,7 @@ export interface PublicOrderSummary {
   deliveryZone?: string | null;
   freeDeliveryQualified?: boolean;
   freeDeliveryThresholdApplied?: number | null;
+  storeCreditApplied?: number;
   orderTotal?: number;
   currency: string;
   createdAt: string;

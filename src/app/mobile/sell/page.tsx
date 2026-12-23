@@ -89,6 +89,8 @@ function MobileSellContent() {
   const [selectedCustomer, setSelectedCustomer] = useState<MobileCustomer | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>("CASH");
   const [paymentType, setPaymentType] = useState<"FULL" | "PARTIAL" | "CREDIT">("FULL");
+  const [applyStoreCredit, setApplyStoreCredit] = useState(false);
+  const [storeCreditInput, setStoreCreditInput] = useState("");
   const [amountPaidCustom, setAmountPaidCustom] = useState<string>("");
   const [discountCustom, setDiscountCustom] = useState<string>("");
   const [dueDate, setDueDate] = useState<string>("");
@@ -227,14 +229,24 @@ function MobileSellContent() {
     return Math.max(0, Math.round((subtotal - discountVal) * 100) / 100);
   }, [subtotal, discountVal]);
 
+  const availableCustomerCredit = Number((selectedCustomer as any)?.customerCreditBalance || 0);
+  const appliedStoreCredit = useMemo(() => {
+    if (!applyStoreCredit || !selectedCustomer || availableCustomerCredit <= 0) return 0;
+    const raw = parseFloat(storeCreditInput);
+    const val = isNaN(raw) ? 0 : Math.max(0, raw);
+    return Math.min(availableCustomerCredit, totalAmount, Math.round(val * 100) / 100);
+  }, [applyStoreCredit, selectedCustomer, availableCustomerCredit, storeCreditInput, totalAmount]);
+
+  const payableAfterCredit = Math.max(0, Math.round((totalAmount - appliedStoreCredit) * 100) / 100);
+
   const finalAmountPaid = useMemo(() => {
-    if (paymentType === "FULL") return totalAmount;
+    if (paymentType === "FULL") return payableAfterCredit;
     if (paymentType === "CREDIT") return 0;
     const parsed = parseFloat(amountPaidCustom);
-    return isNaN(parsed) ? 0 : Math.min(totalAmount, Math.max(0, parsed));
-  }, [paymentType, totalAmount, amountPaidCustom]);
+    return isNaN(parsed) ? 0 : Math.min(payableAfterCredit, Math.max(0, parsed));
+  }, [paymentType, payableAfterCredit, amountPaidCustom]);
 
-  const debtRemaining = Math.max(0, totalAmount - finalAmountPaid);
+  const debtRemaining = Math.max(0, Math.round((payableAfterCredit - finalAmountPaid) * 100) / 100);
 
   const getQuickDueDate = (days: number): string => {
     const d = new Date();
@@ -309,6 +321,7 @@ function MobileSellContent() {
           paymentMethod,
           discount: discountVal,
           amountPaid: finalAmountPaid,
+          storeCreditAmount: appliedStoreCredit > 0 ? appliedStoreCredit : undefined,
           dueDate: dueDate || undefined,
           notes: saleNotes.trim() || undefined,
           saleDate: new Date().toISOString(),
@@ -878,6 +891,47 @@ function MobileSellContent() {
             Credit / Debt
           </button>
         </div>
+
+        {/* Store Credit Redemption (if selected customer has available credit) */}
+        {selectedCustomer && !isOfflineUnsyncedCustomer && availableCustomerCredit > 0 && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={applyStoreCredit}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setApplyStoreCredit(next);
+                    setStoreCreditInput(
+                      next ? Math.min(availableCustomerCredit, totalAmount).toFixed(2) : ""
+                    );
+                  }}
+                  className="h-4 w-4 rounded border-border"
+                />
+                <span>Apply Store Credit</span>
+              </label>
+              <span className="text-[11px] font-semibold text-emerald-700">
+                Avail: GH₵{availableCustomerCredit.toFixed(2)}
+              </span>
+            </div>
+            {applyStoreCredit && (
+              <div className="space-y-1">
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={storeCreditInput}
+                  onChange={(e) => setStoreCreditInput(e.target.value)}
+                  placeholder="0.00"
+                  className="text-sm font-bold"
+                />
+                <p className="text-[11px] font-semibold text-foreground">
+                  Cash/MoMo Payable: GH₵{payableAfterCredit.toFixed(2)}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* If Partial Payment: Enter Amount Paid */}
         {paymentType === "PARTIAL" && (

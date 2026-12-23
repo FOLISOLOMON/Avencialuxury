@@ -2,6 +2,88 @@ import { prisma, ensureDefaultBusiness } from "@/lib/db/prisma";
 import { Prisma, InventoryTransactionType, ExpenseCategory } from "@prisma/client";
 import { syncBatchStatus } from "./batches";
 import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import {
+  createFinancialEvent,
+  createJournalTransaction,
+  FinancialEventTypeEnum,
+} from "./financial-core";
+import { checkPostingCutoverEligibility } from "./expenses";
+
+export function getInventoryAdjustmentAccountCode(type: InventoryTransactionType): string {
+  switch (type) {
+    case "DAMAGE":
+      return "6150"; // Expense: Damaged & Spoiled Stock
+    case "TESTER":
+      return "6140"; // Expense: Store Operations & Utilities
+    case "LOSS":
+    case "ADJUSTMENT_OUT":
+    case "ADJUSTMENT_IN":
+      return "6160"; // Expense: Inventory Transit Loss / Adjustment offset
+    default:
+      return "6160";
+  }
+}
+
+async function postInventoryAdjustmentJournalIfCutoverActive(
+  tx: any,
+  params: {
+    businessId: string;
+    inventoryTxnId: string;
+    type: InventoryTransactionType;
+    amountPesewas: bigint;
+    description: string;
+  }
+): Promise<boolean> {
+  if (params.amountPesewas <= BigInt(0)) return false;
+  if (typeof tx?.account?.findUnique !== "function" || typeof tx?.financialEvent?.create !== "function") {
+    return false;
+  }
+  const gate = await checkPostingCutoverEligibility(params.businessId, tx);
+  if (!gate.eligible) return false;
+
+  const adjCode = getInventoryAdjustmentAccountCode(params.type);
+  const [invAcct, expAcct] = await Promise.all([
+    tx.account.findUnique({ where: { businessId_code: { businessId: params.businessId, code: "1310" } } }),
+    tx.account.findUnique({ where: { businessId_code: { businessId: params.businessId, code: adjCode } } }),
+  ]);
+  if (!invAcct || !expAcct) return false;
+
+  const amt = Number(params.amountPesewas) / 100;
+  const fe = await createFinancialEvent(
+    {
+      businessId: params.businessId,
+      eventType: FinancialEventTypeEnum.INVENTORY_ADJUSTMENT,
+      sourceType: "INVENTORY_TRANSACTION",
+      sourceId: params.inventoryTxnId,
+      idempotencyKey: `fe_inv_adj_${params.inventoryTxnId}`,
+      metadata: { type: params.type, accountCode: adjCode, amount: amt },
+    },
+    tx
+  );
+  if ((fe as any).isIdempotentReplay) return true;
+
+  const isIncrease = params.type === "ADJUSTMENT_IN";
+  await createJournalTransaction(
+    {
+      businessId: params.businessId,
+      eventId: fe.id,
+      description: params.description,
+      transactionDate: new Date(),
+      autoPost: true,
+      lines: isIncrease
+        ? [
+            { accountId: invAcct.id, debit: amt, credit: 0, description: "Inventory adjustment increase (1310)" },
+            { accountId: expAcct.id, debit: 0, credit: amt, description: `Inventory adjustment offset (${adjCode})` },
+          ]
+        : [
+            { accountId: expAcct.id, debit: amt, credit: 0, description: `Inventory ${params.type} (${adjCode})` },
+            { accountId: invAcct.id, debit: 0, credit: amt, description: "Inventory reduction (1310)" },
+          ],
+    },
+    tx
+  );
+  return true;
+}
 
 export interface AdjustStockInput {
   businessId: string;
@@ -147,7 +229,20 @@ export async function adjustStock(input: AdjustStockInput) {
 
         touchedBatchIds.add(bi.batchId);
 
-        if (type === "DAMAGE" || type === "TESTER") {
+        const multiAdjPesewas =
+          deductCostPesewas !== null
+            ? deductCostPesewas
+            : BigInt(Math.round(deduct * bi.unitCost.toNumber() * 100));
+        const glPostedMulti = await postInventoryAdjustmentJournalIfCutoverActive(tx, {
+          businessId,
+          inventoryTxnId: txn.id,
+          type,
+          amountPesewas: multiAdjPesewas,
+          description: `${type}: ${bi.product.name} (${deduct} unit(s))`,
+        });
+
+        // Prevent duplicate expense when GL cutover is active; preserve legacy operational Expense pre-cutover
+        if (!glPostedMulti && (type === "DAMAGE" || type === "TESTER")) {
           const unitCost = bi.unitCost.toNumber();
           const totalExpenseAmount = Math.round(deduct * unitCost * 100) / 100;
           if (totalExpenseAmount > 0) {
@@ -229,6 +324,8 @@ export async function adjustStock(input: AdjustStockInput) {
               quantityRemaining: 0, // will be incremented below
               unitCost: new Prisma.Decimal(defaultCost),
               totalCost: new Prisma.Decimal(Math.round(quantity * defaultCost * 100) / 100),
+              totalCostPesewas: BigInt(Math.round(quantity * defaultCost * 100)),
+              remainingCostPesewas: BigInt(0), // incremented below when quantityRemaining increments
             },
           ],
         },
@@ -257,16 +354,38 @@ export async function adjustStock(input: AdjustStockInput) {
       );
     }
 
-    // 1. Atomic BatchItem quantityRemaining update with non-negative stock guard
+    // 1. Atomic BatchItem quantityRemaining & remainingCostPesewas update with non-negative stock guard
+    const singleDeductCostPesewas =
+      batchItem.remainingCostPesewas !== null && batchItem.quantityRemaining > 0
+        ? batchItem.quantityRemaining === quantity
+          ? batchItem.remainingCostPesewas
+          : BigInt(
+              Math.min(
+                Number(batchItem.remainingCostPesewas),
+                Math.round((Number(batchItem.remainingCostPesewas) / batchItem.quantityRemaining) * quantity)
+              )
+            )
+        : null;
+    const singleAddCostPesewas =
+      batchItem.remainingCostPesewas !== null
+        ? BigInt(Math.round(quantity * batchItem.unitCost.toNumber() * 100))
+        : null;
+
     if (isDeduction) {
+      const whereSingle: any = {
+        id: batchItem.id,
+        quantityRemaining: { gte: quantity },
+      };
+      const dataSingle: any = {
+        quantityRemaining: { decrement: quantity },
+      };
+      if (singleDeductCostPesewas !== null) {
+        whereSingle.remainingCostPesewas = { gte: singleDeductCostPesewas };
+        dataSingle.remainingCostPesewas = { decrement: singleDeductCostPesewas };
+      }
       const updatedCount = await tx.batchItem.updateMany({
-        where: {
-          id: batchItem.id,
-          quantityRemaining: { gte: quantity },
-        },
-        data: {
-          quantityRemaining: { decrement: quantity },
-        },
+        where: whereSingle,
+        data: dataSingle,
       });
       if (updatedCount.count === 0) {
         throw new Error(
@@ -274,11 +393,15 @@ export async function adjustStock(input: AdjustStockInput) {
         );
       }
     } else {
+      const dataInc: any = {
+        quantityRemaining: { increment: quantity },
+      };
+      if (singleAddCostPesewas !== null) {
+        dataInc.remainingCostPesewas = { increment: singleAddCostPesewas };
+      }
       await tx.batchItem.update({
         where: { id: batchItem.id },
-        data: {
-          quantityRemaining: { increment: quantity },
-        },
+        data: dataInc,
       });
     }
 
@@ -303,8 +426,26 @@ export async function adjustStock(input: AdjustStockInput) {
     // Automatically closes depleted batches; never silently reopens COMPLETED batches on unrelated adjustments.
     await syncBatchStatus(tx, batchItem.batchId, { allowReopen: false });
 
-    // 3. User Decision: Automatically log operational expense equal to cost price for DAMAGE or TESTER
-    if (type === "DAMAGE" || type === "TESTER") {
+    const singleAdjPesewas = isDeduction
+      ? singleDeductCostPesewas !== null
+        ? singleDeductCostPesewas
+        : BigInt(Math.round(quantity * batchItem.unitCost.toNumber() * 100))
+      : singleAddCostPesewas !== null
+      ? singleAddCostPesewas
+      : BigInt(Math.round(quantity * batchItem.unitCost.toNumber() * 100));
+
+    const glPostedSingle = createdFallbackBatch
+      ? false
+      : await postInventoryAdjustmentJournalIfCutoverActive(tx, {
+          businessId,
+          inventoryTxnId: txn.id,
+          type,
+          amountPesewas: singleAdjPesewas,
+          description: `${type}: ${batchItem.product.name} (${quantity} unit(s))`,
+        });
+
+    // Prevent duplicate expense when GL cutover is active; preserve legacy operational Expense pre-cutover
+    if (!glPostedSingle && (type === "DAMAGE" || type === "TESTER")) {
       const unitCost = batchItem.unitCost.toNumber();
       const totalExpenseAmount = Math.round(quantity * unitCost * 100) / 100;
 

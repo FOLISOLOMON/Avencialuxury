@@ -33,6 +33,14 @@ import {
   getReferralProgramSettings,
   issueReferralRewardForSale,
 } from "@/lib/marketing/referrals";
+import {
+  getCustomerCreditBalance,
+  reserveCustomerCreditInTx,
+  releaseOnlineOrderCreditReservationInTx,
+  toBigIntPesewas,
+  bigIntPesewasToNumber,
+} from "@/lib/services/customer-credits";
+import crypto from "crypto";
 import type {
   CartClientItemInput,
   OnlineOrderStatusType,
@@ -73,6 +81,7 @@ function toPublicOrderSummary(order: any): PublicOrderSummary {
       order.freeDeliveryThresholdApplied !== undefined
         ? Number(order.freeDeliveryThresholdApplied)
         : null,
+    storeCreditApplied: Number(order.storeCreditApplied || 0),
     orderTotal,
     currency: order.currency || "GHS",
     createdAt:
@@ -109,6 +118,7 @@ export interface CreateOnlineOrderInput {
   promoOrReferralCode?: string | null;
   giftWrapRequested?: boolean;
   giftMessage?: string | null;
+  applyStoreCredit?: boolean;
   idempotencyKey: string;
   items: CartClientItemInput[];
 }
@@ -396,6 +406,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
         if (!refLookup) {
           throw new Error(`PROMO_INVALID: Code "${requestedCode}" was not recognized.`);
         }
+        await acquireFailClosedAdvisoryLock(tx, `${businessId}:referral_buyer:${normalized.waDigits}`);
         await acquireFailClosedAdvisoryLock(tx, `${businessId}:referral:${refLookup.id}`);
         const referral = await tx.referralCode.findUnique({
           where: { id: refLookup.id },
@@ -415,7 +426,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
             referrerPhone = null;
           }
         }
-        const [activeUsesCount, priorOrdersCount, priorReferralsCount, buyerOwnReferral] =
+        const [activeUsesCount, priorOnlinePaidCount, priorPosPaidCount, priorReferralsCount, buyerOwnReferral] =
           await Promise.all([
             tx.referralAttribution.count({
               where: {
@@ -427,11 +438,22 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
             tx.onlineOrder.count({
               where: {
                 businessId,
-                status: { notIn: ["CANCELLED", "REJECTED"] },
+                status: { in: ["PAID", "COMPLETED"] },
                 OR: [
                   { normalizedPhone: normalized.waDigits },
                   ...(resolvedCustomerId ? [{ customerId: resolvedCustomerId }] : []),
                   ...(input.accountId ? [{ accountId: input.accountId }] : []),
+                ],
+              },
+            }),
+            tx.sale.count({
+              where: {
+                businessId,
+                status: "COMPLETED",
+                paymentStatus: "PAID",
+                OR: [
+                  ...(resolvedCustomerId ? [{ customerId: resolvedCustomerId }] : []),
+                  { customer: { phone: { contains: normalized.waDigits.slice(-9) } } },
                 ],
               },
             }),
@@ -459,6 +481,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
                 })
               : Promise.resolve(null),
           ]);
+        const priorOrdersCount = priorOnlinePaidCount + priorPosPaidCount;
 
         let isCycleReferral = false;
         if (buyerOwnReferral && (referral.accountId || referral.customerId || referrerPhone)) {
@@ -479,7 +502,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
 
         const evalRef = evaluateReferralEligibility({
           program: referralProgram,
-          codeIsActive: referral.isActive,
+          codeIsActive: referral.isActive && (referral as any).status === "APPROVED",
           codeUsageCount: activeUsesCount,
           merchandiseSubtotal: validated.subtotal,
           referrer: {
@@ -525,8 +548,35 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
       giftWrapFee: giftWrapEval.fee,
     });
 
+    const preOrderId = `ord_${crypto.randomBytes(12).toString("hex")}`;
+    let reservedCreditPesewas = BigInt(0);
+    let creditReservationExpiresAt: Date | null = null;
+
+    // Authenticated-only online store credit reservation
+    // Strict global lock hierarchy: 2. online_order_credit:{preOrderId} -> 3. cust_credit:{customerId}
+    if (input.applyStoreCredit && input.accountId && resolvedCustomerId) {
+      await acquireFailClosedAdvisoryLock(tx, `${businessId}:online_order_credit:${preOrderId}`);
+      await acquireFailClosedAdvisoryLock(tx, `${businessId}:cust_credit:${resolvedCustomerId}`);
+      const bal = await getCustomerCreditBalance(businessId, resolvedCustomerId, tx);
+      const orderTotalP = toBigIntPesewas(pricingSummary.orderTotal);
+      const availP = BigInt(Math.max(0, bal.balancePesewas));
+      const reserveP = availP < orderTotalP ? availP : orderTotalP;
+      if (reserveP > BigInt(0)) {
+        const resOut = await reserveCustomerCreditInTx(tx, {
+          businessId,
+          customerId: resolvedCustomerId,
+          onlineOrderId: preOrderId,
+          orderReference,
+          requestedPesewas: reserveP,
+        });
+        reservedCreditPesewas = resOut.reservedPesewas;
+        creditReservationExpiresAt = resOut.reservationExpiresAt;
+      }
+    }
+
     const created = await tx.onlineOrder.create({
       data: {
+        id: preOrderId,
         orderReference,
         businessId,
         customerId: resolvedCustomerId,
@@ -554,6 +604,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput): Promise<
           freeDeliveryEval.active && freeDeliveryEval.threshold !== null
             ? new Prisma.Decimal(freeDeliveryEval.threshold.toFixed(2))
             : null,
+        storeCreditApplied: new Prisma.Decimal(bigIntPesewasToNumber(reservedCreditPesewas)),
+        creditReservationExpiresAt,
         orderTotal: new Prisma.Decimal(pricingSummary.orderTotal.toFixed(2)),
         currency: validated.currency,
         idempotencyKey,
@@ -871,6 +923,22 @@ export async function updateOnlineOrderStatus(params: {
         },
       });
     }
+
+    // Release any active store credit reservation (strict order: 2. online_order_credit -> 3. cust_credit)
+    if (existing.customerId && Number((existing as any).storeCreditApplied || 0) > 0) {
+      await prisma.$transaction(async (tx) => {
+        await acquireFailClosedAdvisoryLock(tx, `${params.businessId}:online_order_credit:${existing.id}`);
+        await acquireFailClosedAdvisoryLock(tx, `${params.businessId}:cust_credit:${existing.customerId}`);
+        await releaseOnlineOrderCreditReservationInTx(tx, {
+          businessId: params.businessId,
+          customerId: existing.customerId!,
+          onlineOrderId: existing.id,
+          reason: `Online order ${targetStatus}`,
+          actorId: params.actorId,
+          terminalEventType: "RELEASE",
+        });
+      });
+    }
   }
 
   await logAudit({
@@ -996,6 +1064,7 @@ export async function convertOnlineOrderToSale(params: {
       freeDeliveryQualified: Boolean(order.freeDeliveryQualified),
       paymentMethod: params.paymentMethod,
       amountPaid: params.amountPaid,
+      onlineOrderId: Number((order as any).storeCreditApplied || 0) > 0 ? order.id : null,
       notes: saleNotes,
       idempotencyKey: `online-order-${order.id}`,
       items: order.items.map((item) => ({

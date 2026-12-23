@@ -490,3 +490,30 @@ export async function runStockMatchingRecovery(businessId?: string) {
   return results;
 }
 
+/**
+ * 7. runCustomerCreditExpiryAndReservationSweeps(businessId)
+ * Releases 48-hour expired reservations on unreviewed OnlineOrders and then expires
+ * unused promotional credit lots respecting the one-time 14-day return grace window.
+ */
+export async function runCustomerCreditExpiryAndReservationSweeps(
+  businessId?: string,
+  now: Date = new Date()
+) {
+  const {
+    runExpiredCreditReservationSweep,
+    sweepExpiredCustomerCredits,
+  } = await import("@/lib/services/customer-credits");
+  const { reconcilePendingReferralReversals } = await import("@/lib/marketing/referrals");
+  const targetIds = await resolveBusinessIds(businessId);
+  const results = [];
+
+  for (const bId of targetIds) {
+    const reservations = await runExpiredCreditReservationSweep(bId, now);
+    const expiries = await sweepExpiredCustomerCredits(bId, now);
+    const referralReversals = await reconcilePendingReferralReversals(bId);
+    results.push({ businessId: bId, reservations, expiries, referralReversals });
+  }
+
+  return results;
+}
+

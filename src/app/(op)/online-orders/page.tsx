@@ -50,6 +50,7 @@ interface OwnerOnlineOrder {
   deliveryZone?: string | null;
   freeDeliveryQualified?: boolean;
   freeDeliveryThresholdApplied?: number | null;
+  storeCreditApplied?: number;
   orderTotal?: number;
   currency: string;
   convertedSaleId: string | null;
@@ -667,6 +668,14 @@ export default function OnlineOrdersPage() {
                       <span>Luxury Gift Wrapping</span>
                       <span>
                         +{formatCurrency(selectedOrder.giftWrapFee ?? 0, selectedOrder.currency)}
+                      </span>
+                    </div>
+                  )}
+                  {(selectedOrder.storeCreditApplied ?? 0) > 0 && (
+                    <div className="flex justify-between text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                      <span>Store Credit Reserved</span>
+                      <span>
+                        -{formatCurrency(selectedOrder.storeCreditApplied ?? 0, selectedOrder.currency)}
                       </span>
                     </div>
                   )}

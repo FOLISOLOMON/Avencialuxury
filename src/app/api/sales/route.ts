@@ -233,6 +233,15 @@ export async function POST(request: Request) {
       }
     }
 
+    let storeCreditAmount: number | undefined = undefined;
+    if (body.storeCreditAmount !== undefined && body.storeCreditAmount !== null && body.storeCreditAmount !== "") {
+      const parsedCredit = parseFloat(body.storeCreditAmount);
+      if (isNaN(parsedCredit) || parsedCredit < 0) {
+        return NextResponse.json({ success: false, error: "Store credit amount must be a valid non-negative number" }, { status: 400 });
+      }
+      storeCreditAmount = parsedCredit;
+    }
+
     const sale = await createSale({
       businessId: auth!.businessId,
       creatorId: auth!.user.id, // Strictly bind authoritative creator from session
@@ -242,6 +251,7 @@ export async function POST(request: Request) {
       discount,
       paymentMethod: body.paymentMethod || "CASH",
       amountPaid,
+      storeCreditAmount,
       payments: splitPayments,
       notes: body.notes ? String(body.notes).trim() : undefined,
       idempotencyKey,

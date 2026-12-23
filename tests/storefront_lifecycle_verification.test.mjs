@@ -386,7 +386,7 @@ function createInMemoryStore() {
         return hydrateOrder(found);
       },
       create: async ({ data }) => {
-        const orderId = nextId("ord");
+        const orderId = data.id || nextId("ord");
         const { items, ...rest } = data;
         const createdOrder = {
           id: orderId,

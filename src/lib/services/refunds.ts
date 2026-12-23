@@ -1,8 +1,22 @@
 import { prisma } from "@/lib/db/prisma";
 import { Prisma, RefundMethod, ReturnCondition } from "@prisma/client";
 import { syncBatchStatus } from "./batches";
-import { acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
+import { acquireFailClosedAdvisoryLock, acquireInventoryLocks, sortDeterministicIds } from "@/lib/inventory/locking";
 import { recomputeCustomerDerivedPreferences } from "./customer-intelligence";
+import {
+  allocateBigIntRefundByTender,
+  bigIntPesewasToNumber,
+  restoreRedeemedCreditForRefundInTx,
+  toBigIntPesewas,
+  type CreditTenderType,
+} from "./customer-credits";
+import {
+  createFinancialEvent,
+  createJournalTransaction,
+  FinancialEventTypeEnum,
+} from "./financial-core";
+import { getTenderAccountCode } from "./payment-ledger-integration";
+import { checkPostingCutoverEligibility } from "./expenses";
 import {
   computeRefundLinesValidation,
   fromPesewas,
@@ -21,6 +35,7 @@ export interface CreateSaleRefundInput {
   userId?: string | null;
   reason: string;
   refundMethod: RefundMethod;
+  overrideToStoreCredit?: boolean;
   notes?: string | null;
   items: RefundLineRequest[];
 }
@@ -47,6 +62,41 @@ export function validateRefundItemsAgainstHistory(params: {
   return computeRefundLinesValidation(params);
 }
 
+export async function getRefundRestoredCreditAllocations(
+  businessId: string,
+  saleRefundId: string
+) {
+  return prisma.customerCreditAllocation.findMany({
+    where: {
+      businessId,
+      saleRefundId,
+      eventType: "RESTORE",
+    },
+    include: {
+      sourceEntry: {
+        select: {
+          id: true,
+          type: true,
+          rootSourceEntryId: true,
+          rootOrigin: true,
+          expiresAt: true,
+        },
+      },
+      triggerEntry: {
+        select: {
+          id: true,
+          type: true,
+          amount: true,
+          amountPesewas: true,
+          remainingPesewas: true,
+          expiresAt: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
 export async function getSaleRefunds(businessId: string, saleId?: string) {
   return prisma.saleRefund.findMany({
     where: {
@@ -57,6 +107,7 @@ export async function getSaleRefunds(businessId: string, saleId?: string) {
     include: {
       customer: { select: { id: true, name: true } },
       createdBy: { select: { id: true, name: true, email: true } },
+      tenders: true,
       items: {
         include: {
           product: { select: { id: true, name: true, sku: true } },
@@ -73,9 +124,18 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
     throw new Error("A reason is required to record a refund.");
   }
 
+  // Pre-read sale.customerId so we strictly acquire 3. cust_credit -> 4. refund:{saleId} -> 5. inventory
+  const preSale = await prisma.sale.findFirst({
+    where: { id: input.saleId, businessId: input.businessId },
+    select: { id: true, customerId: true },
+  });
+
   const createdRefund = await prisma.$transaction(
     async (tx) => {
-      // Fail-closed concurrency lock scoped to (businessId, saleId)
+      // Fail-closed concurrency locks in strict global hierarchy: 3. cust_credit -> 4. refund:{saleId}
+      if (preSale?.customerId) {
+        await acquireFailClosedAdvisoryLock(tx, `${input.businessId}:cust_credit:${preSale.customerId}`);
+      }
       if (typeof (tx as any).$queryRaw !== "function") {
         throw new Error("Transaction client missing $queryRaw for refund advisory lock.");
       }
@@ -85,7 +145,8 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
         where: { id: input.saleId, businessId: input.businessId },
         include: {
           saleItems: true,
-          refunds: { include: { items: true } },
+          salePayments: { where: { isVoided: false } },
+          refunds: { include: { items: true, tenders: true } },
         },
       });
 
@@ -133,26 +194,61 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
       }
 
       const currentBalanceDueP = Math.max(0, toPesewas(sale.balanceDue));
-      const balanceReductionP = Math.min(currentBalanceDueP, refundAmountPesewas);
-      const excessCustomerCreditP =
-        input.refundMethod === "CUSTOMER_CREDIT"
-          ? Math.max(0, refundAmountPesewas - balanceReductionP)
-          : 0;
+      const saleCreditAppliedP = toBigIntPesewas((sale as any).creditAppliedPesewas ?? (sale as any).creditApplied ?? 0);
+      const saleAmountPaidP = toBigIntPesewas(sale.amountPaid);
 
-      if (excessCustomerCreditP > 0 && !sale.customerId) {
+      // Build tender-by-tender remaining caps in strict BigInt
+      const remainingCaps: Partial<Record<CreditTenderType, bigint>> = {
+        CASH: BigInt(0),
+        MOBILE_MONEY: BigInt(0),
+        BANK_TRANSFER: BigInt(0),
+        CARD: BigInt(0),
+        OTHER: BigInt(0),
+        STORE_CREDIT: saleCreditAppliedP,
+      };
+      const salePaymentsList = (sale as any).salePayments || [];
+      if (salePaymentsList.length > 0) {
+        for (const sp of salePaymentsList) {
+          const tKey = (sp.paymentMethod || "OTHER") as CreditTenderType;
+          remainingCaps[tKey] = (remainingCaps[tKey] || BigInt(0)) + toBigIntPesewas(sp.amount);
+        }
+      } else if (saleAmountPaidP > BigInt(0)) {
+        // Fallback for legacy sales recorded before SalePayment rows existed
+        const tKey = ((sale.paymentMethod as string) || "CASH") as CreditTenderType;
+        remainingCaps[tKey] = (remainingCaps[tKey] || BigInt(0)) + saleAmountPaidP;
+      }
+      for (const pr of sale.refunds) {
+        const prTenders = (pr as any).tenders || [];
+        for (const pt of prTenders) {
+          const tKey = pt.tenderType as CreditTenderType;
+          const prev = remainingCaps[tKey] || BigInt(0);
+          const sub = toBigIntPesewas(pt.amountPesewas ?? pt.amount);
+          remainingCaps[tKey] = prev > sub ? prev - sub : BigInt(0);
+        }
+      }
+
+      const tenderAlloc = allocateBigIntRefundByTender({
+        requestedRefundPesewas: BigInt(refundAmountPesewas),
+        currentBalanceDuePesewas: BigInt(currentBalanceDueP),
+        remainingCapsByTender: remainingCaps,
+        overrideToStoreCredit: input.overrideToStoreCredit,
+        requestedRefundMethod: input.refundMethod as any,
+      });
+
+      const balanceReductionP = Number(tenderAlloc.balanceReductionPesewas);
+      const excessCustomerCreditP = Number(tenderAlloc.excessNewStoreCreditPesewas);
+      const storeCreditRestoredP = tenderAlloc.storeCreditRestoredPesewas;
+
+      if ((excessCustomerCreditP > 0 || storeCreditRestoredP > BigInt(0)) && !sale.customerId) {
         throw new Error(
-          "A linked Customer account is required to issue store credit exceeding the order balance."
+          "A linked Customer account is required to issue or restore store credit."
         );
       }
 
       const creditAppliedPesewas =
-        input.refundMethod === "CUSTOMER_CREDIT"
-          ? refundAmountPesewas
-          : balanceReductionP;
-      const cashRefundedPesewas =
-        input.refundMethod === "CUSTOMER_CREDIT"
-          ? 0
-          : Math.max(0, refundAmountPesewas - balanceReductionP);
+        Number(tenderAlloc.storeCreditRestoredPesewas + tenderAlloc.excessNewStoreCreditPesewas) +
+        (input.refundMethod === "CUSTOMER_CREDIT" ? balanceReductionP : balanceReductionP);
+      const cashRefundedPesewas = Number(tenderAlloc.totalCashOrDigitalRefundPesewas);
 
       // Canonical Inventory Concurrency Locks (Product ASC -> Batch ASC -> BatchItem ASC)
       // Acquire BEFORE modifying any BatchItem or reopening Batch so concurrent sales/adjustments serialize safely.
@@ -237,9 +333,37 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
         },
       });
 
+      // Persist tender-by-tender refund allocations (SaleRefundTender)
+      if (tenderAlloc.allocations.length > 0 && typeof (tx as any).saleRefundTender?.create === "function") {
+        for (const ta of tenderAlloc.allocations) {
+          await (tx as any).saleRefundTender.create({
+            data: {
+              refundId: refund.id,
+              tenderType: ta.tenderType,
+              amount: new Prisma.Decimal(bigIntPesewasToNumber(ta.amountPesewas)),
+              amountPesewas: ta.amountPesewas,
+            },
+          });
+        }
+      }
+
+      // Restore redeemed store credit with atomic one-time 14-day return grace claim
+      if (storeCreditRestoredP > BigInt(0) && sale.customerId) {
+        await restoreRedeemedCreditForRefundInTx(tx, {
+          businessId: input.businessId,
+          customerId: sale.customerId,
+          saleId: sale.id,
+          saleRefundId: refund.id,
+          restoreAmountPesewas: storeCreditRestoredP,
+          actorId: input.userId || null,
+          reason: `Refund ${refundNumber}: ${reason}`,
+        });
+      }
+
       // Persist excess customer credit liability cleanly (never discard or treat as cash/expense)
       if (excessCustomerCreditP > 0 && sale.customerId) {
-        await (tx as any).customerCreditEntry.create({
+        const excessP = BigInt(excessCustomerCreditP);
+        const exEntry = await (tx as any).customerCreditEntry.create({
           data: {
             businessId: input.businessId,
             customerId: sale.customerId,
@@ -248,10 +372,17 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
             createdById: input.userId || null,
             type: "REFUND_ISSUANCE",
             amount: new Prisma.Decimal(fromPesewas(excessCustomerCreditP)),
-            amountPesewas: BigInt(excessCustomerCreditP),
+            amountPesewas: excessP,
+            remainingPesewas: excessP,
+            rootOrigin: "REFUND_ISSUANCE",
+            migrationStatus: "MIGRATED",
             reference: refundNumber,
             notes: `Excess store credit from Refund ${refundNumber}: ${reason}`,
           },
+        });
+        await (tx as any).customerCreditEntry.update({
+          where: { id: exEntry.id },
+          data: { rootSourceEntryId: exEntry.id },
         });
       }
 
@@ -332,6 +463,118 @@ export async function createSaleRefund(input: CreateSaleRefundInput) {
         where: { id: sale.id },
         data: saleUpdateData,
       });
+
+      // Cutover-gated single balanced CUSTOMER_REFUND GL journal (zero double-counting of restored credit)
+      if (
+        typeof (tx as any).account?.findMany === "function" &&
+        typeof (tx as any).financialEvent?.create === "function"
+      ) {
+        const refGate = await checkPostingCutoverEligibility(input.businessId, tx);
+        if (refGate.eligible) {
+          const totalCreditLiabilityP =
+            storeCreditRestoredP + BigInt(excessCustomerCreditP);
+          const tenderCodes = tenderAlloc.allocations
+            .filter((a) => a.tenderType !== "STORE_CREDIT" && a.amountPesewas > BigInt(0))
+            .map((a) => getTenderAccountCode(a.tenderType as any));
+          const reqCodes = new Set<string>(["4130", ...tenderCodes]);
+          if (balanceReductionP > 0) reqCodes.add("1210");
+          if (totalCreditLiabilityP > BigInt(0)) reqCodes.add("2230");
+          if (returnedCogsPesewas > 0) {
+            reqCodes.add("1310");
+            reqCodes.add("5110");
+          }
+
+          const acctRows = await (tx as any).account.findMany({
+            where: { businessId: input.businessId, code: { in: Array.from(reqCodes) } },
+          });
+          const acctMap = new Map<string, any>(acctRows.map((a: any) => [a.code, a]));
+          const allPresent = Array.from(reqCodes).every((c) => acctMap.has(c));
+
+          if (allPresent && refundAmountPesewas > 0) {
+            const refEvent = await createFinancialEvent(
+              {
+                businessId: input.businessId,
+                eventType: FinancialEventTypeEnum.CUSTOMER_REFUND,
+                sourceType: "SALE_REFUND",
+                sourceId: refund.id,
+                idempotencyKey: `fe_refund_${refund.id}`,
+                metadata: {
+                  saleId: sale.id,
+                  refundNumber,
+                  refundAmount: fromPesewas(refundAmountPesewas),
+                  balanceReduction: fromPesewas(balanceReductionP),
+                  cashRefunded: fromPesewas(cashRefundedPesewas),
+                  creditLiabilityRestoredOrIssued: bigIntPesewasToNumber(totalCreditLiabilityP),
+                  returnedCogs: fromPesewas(returnedCogsPesewas),
+                },
+              },
+              tx
+            );
+            if (!(refEvent as any).isIdempotentReplay) {
+              const lines: Array<{ accountId: string; debit: number; credit: number; description: string }> = [
+                {
+                  accountId: acctMap.get("4130").id,
+                  debit: fromPesewas(refundAmountPesewas),
+                  credit: 0,
+                  description: `Sales return ${refundNumber}`,
+                },
+              ];
+              if (balanceReductionP > 0) {
+                lines.push({
+                  accountId: acctMap.get("1210").id,
+                  debit: 0,
+                  credit: fromPesewas(balanceReductionP),
+                  description: `AR reduction for ${refundNumber}`,
+                });
+              }
+              for (const ta of tenderAlloc.allocations) {
+                if (ta.tenderType === "STORE_CREDIT" || ta.amountPesewas <= BigInt(0)) continue;
+                const tCode = getTenderAccountCode(ta.tenderType as any);
+                lines.push({
+                  accountId: acctMap.get(tCode).id,
+                  debit: 0,
+                  credit: bigIntPesewasToNumber(ta.amountPesewas),
+                  description: `Tender refund (${ta.tenderType}) for ${refundNumber}`,
+                });
+              }
+              if (totalCreditLiabilityP > BigInt(0)) {
+                lines.push({
+                  accountId: acctMap.get("2230").id,
+                  debit: 0,
+                  credit: bigIntPesewasToNumber(totalCreditLiabilityP),
+                  description: `Store credit restored/issued for ${refundNumber}`,
+                });
+              }
+              if (returnedCogsPesewas > 0) {
+                lines.push({
+                  accountId: acctMap.get("1310").id,
+                  debit: fromPesewas(returnedCogsPesewas),
+                  credit: 0,
+                  description: `Resalable stock restocked for ${refundNumber}`,
+                });
+                lines.push({
+                  accountId: acctMap.get("5110").id,
+                  debit: 0,
+                  credit: fromPesewas(returnedCogsPesewas),
+                  description: `COGS reversed for ${refundNumber}`,
+                });
+              }
+              await createJournalTransaction(
+                {
+                  businessId: input.businessId,
+                  eventId: refEvent.id,
+                  description: `Customer Refund ${refundNumber} (Sale #${sale.id.slice(-6)})`,
+                  transactionDate: new Date(),
+                  postedById: input.userId || undefined,
+                  autoPost: true,
+                  lines,
+                },
+                tx
+              );
+            }
+          }
+        }
+      }
 
       return refund;
     },

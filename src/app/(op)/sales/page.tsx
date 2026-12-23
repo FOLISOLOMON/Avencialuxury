@@ -70,6 +70,7 @@ interface Customer {
   id: string;
   name: string;
   phone?: string | null;
+  customerCreditBalance?: number;
 }
 
 interface SaleItem {
@@ -209,6 +210,8 @@ export default function SalesPage() {
 
   // Checkout Form State
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [applyStoreCredit, setApplyStoreCredit] = useState(false);
+  const [storeCreditInput, setStoreCreditInput] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
   const [discount, setDiscount] = useState("0");
   const [isPartialCredit, setIsPartialCredit] = useState(false);
@@ -458,8 +461,22 @@ export default function SalesPage() {
   const cartSubtotal = cart.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   const discountVal = Math.max(0, parseFloat(discount) || 0);
   const cartTotal = Math.max(0, cartSubtotal - discountVal);
-  const parsedPaid = isPartialCredit ? Math.max(0, parseFloat(amountPaid) || 0) : cartTotal;
-  const balanceDue = Math.max(0, cartTotal - parsedPaid);
+  const selectedCustomerAvailableCredit = selectedCustomerId
+    ? Math.max(0, Number(customers.find((c) => c.id === selectedCustomerId)?.customerCreditBalance || 0))
+    : 0;
+  const effectiveCreditApplied =
+    applyStoreCredit && selectedCustomerAvailableCredit > 0
+      ? Math.min(
+          selectedCustomerAvailableCredit,
+          cartTotal,
+          Math.max(0, parseFloat(storeCreditInput) || 0)
+        )
+      : 0;
+  const payableAfterCredit = Math.max(0, Math.round((cartTotal - effectiveCreditApplied) * 100) / 100);
+  const parsedPaid = isPartialCredit
+    ? Math.min(payableAfterCredit, Math.max(0, parseFloat(amountPaid) || 0))
+    : payableAfterCredit;
+  const balanceDue = Math.max(0, Math.round((payableAfterCredit - parsedPaid) * 100) / 100);
 
   // Complete Sale
   const getQuickDueDate = (daysFromNow: number): string => {
@@ -500,6 +517,7 @@ export default function SalesPage() {
           paymentMethod,
           discount: discountVal,
           amountPaid: parsedPaid,
+          storeCreditAmount: effectiveCreditApplied > 0 ? effectiveCreditApplied : undefined,
           dueDate: dueDate ? dueDate : undefined,
           notes: notes.trim() || undefined,
           items: cart.map((i) => ({
@@ -515,6 +533,8 @@ export default function SalesPage() {
         // Reset POS state
         clearCart();
         setSelectedCustomerId("");
+        setApplyStoreCredit(false);
+        setStoreCreditInput("");
         setDiscount("0");
         setIsPartialCredit(false);
         setAmountPaid("");
@@ -1641,6 +1661,55 @@ export default function SalesPage() {
               >
                 Preferences / Request
               </Button>
+            </div>
+          )}
+
+          {selectedCustomerId && selectedCustomerAvailableCredit > 0 && (
+            <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={applyStoreCredit}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setApplyStoreCredit(next);
+                      if (next) {
+                        setStoreCreditInput(
+                          Math.min(selectedCustomerAvailableCredit, cartTotal).toFixed(2)
+                        );
+                      } else {
+                        setStoreCreditInput("");
+                      }
+                    }}
+                    className="rounded border-border text-primary focus:ring-primary w-4 h-4"
+                  />
+                  <span>Redeem Store Credit</span>
+                </label>
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  Available: <Money amount={selectedCustomerAvailableCredit} />
+                </span>
+              </div>
+              {applyStoreCredit && (
+                <div className="space-y-1.5 pt-1">
+                  <Input
+                    label="Store Credit to Apply (GH₵)"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max={Math.min(selectedCustomerAvailableCredit, cartTotal)}
+                    value={storeCreditInput}
+                    onChange={(e) => setStoreCreditInput(e.target.value)}
+                    placeholder="0.00"
+                  />
+                  <div className="flex justify-between text-xs font-bold text-foreground">
+                    <span>Remaining Cash/MoMo Payable:</span>
+                    <span className="text-primary">
+                      <Money amount={payableAfterCredit} />
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

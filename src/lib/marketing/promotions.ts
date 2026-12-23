@@ -479,42 +479,59 @@ export async function validateStorefrontCode(params: {
       ...(params.accountId ? [{ accountId: params.accountId }] : []),
     ];
 
-    const [priorOrdersCount, priorReferralsCount, buyerOwnReferral] = await Promise.all([
-      buyerConditions.length > 0
-        ? prisma.onlineOrder.count({
-            where: {
-              businessId: params.businessId,
-              status: { notIn: ["CANCELLED", "REJECTED"] },
-              OR: buyerConditions,
-            },
-          })
-        : Promise.resolve(0),
-      buyerConditions.length > 0
-        ? prisma.referralAttribution.count({
-            where: {
-              businessId: params.businessId,
-              status: { in: ["PENDING", "REWARDED"] },
-              OR: [
-                ...(buyerNormalizedPhone ? [{ referredNormalizedPhone: buyerNormalizedPhone }] : []),
-                ...(params.customerId ? [{ referredCustomerId: params.customerId }] : []),
-                ...(params.accountId ? [{ referredAccountId: params.accountId }] : []),
-              ],
-            },
-          })
-        : Promise.resolve(0),
-      params.accountId || params.customerId
-        ? prisma.referralCode.findFirst({
-            where: {
-              businessId: params.businessId,
-              OR: [
-                ...(params.accountId ? [{ accountId: params.accountId }] : []),
-                ...(params.customerId ? [{ customerId: params.customerId }] : []),
-              ],
-            },
-            select: { id: true },
-          })
-        : Promise.resolve(null),
-    ]);
+    const [priorOnlinePaidCount, priorPosPaidCount, priorReferralsCount, buyerOwnReferral] =
+      await Promise.all([
+        buyerConditions.length > 0
+          ? prisma.onlineOrder.count({
+              where: {
+                businessId: params.businessId,
+                status: { in: ["PAID", "COMPLETED"] },
+                OR: buyerConditions,
+              },
+            })
+          : Promise.resolve(0),
+        params.customerId || buyerNormalizedPhone
+          ? prisma.sale.count({
+              where: {
+                businessId: params.businessId,
+                status: "COMPLETED",
+                paymentStatus: "PAID",
+                OR: [
+                  ...(params.customerId ? [{ customerId: params.customerId }] : []),
+                  ...(buyerNormalizedPhone
+                    ? [{ customer: { phone: { contains: buyerNormalizedPhone.slice(-9) } } }]
+                    : []),
+                ],
+              },
+            })
+          : Promise.resolve(0),
+        buyerConditions.length > 0
+          ? prisma.referralAttribution.count({
+              where: {
+                businessId: params.businessId,
+                status: { in: ["PENDING", "REWARDED"] },
+                OR: [
+                  ...(buyerNormalizedPhone ? [{ referredNormalizedPhone: buyerNormalizedPhone }] : []),
+                  ...(params.customerId ? [{ referredCustomerId: params.customerId }] : []),
+                  ...(params.accountId ? [{ referredAccountId: params.accountId }] : []),
+                ],
+              },
+            })
+          : Promise.resolve(0),
+        params.accountId || params.customerId
+          ? prisma.referralCode.findFirst({
+              where: {
+                businessId: params.businessId,
+                OR: [
+                  ...(params.accountId ? [{ accountId: params.accountId }] : []),
+                  ...(params.customerId ? [{ customerId: params.customerId }] : []),
+                ],
+              },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+      ]);
+    const priorOrdersCount = priorOnlinePaidCount + priorPosPaidCount;
 
     let isCycleReferral = false;
     if (buyerOwnReferral && (referral.accountId || referral.customerId || referrerPhone)) {
@@ -535,7 +552,7 @@ export async function validateStorefrontCode(params: {
 
     const evalRef = evaluateReferralEligibility({
       program,
-      codeIsActive: referral.isActive,
+      codeIsActive: referral.isActive && (referral as any).status === "APPROVED",
       codeUsageCount: activeUsesCount,
       merchandiseSubtotal: cartCheck.subtotal,
       referrer: {

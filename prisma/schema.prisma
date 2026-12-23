@@ -97,6 +97,7 @@ enum RefundMethod {
   CASH
   MOBILE_MONEY
   BANK_TRANSFER
+  CARD
   CUSTOMER_CREDIT
 }
 
@@ -113,6 +114,25 @@ enum CustomerCreditEntryType {
   REVERSAL
   REFERRAL_REWARD
   REFERRAL_REVERSAL
+  CREDIT_RESERVATION
+  CREDIT_RESERVATION_RELEASE
+  CREDIT_EXPIRY
+}
+
+enum CustomerCreditAllocationEventType {
+  RESERVE
+  RELEASE
+  REDEEM
+  RESTORE
+  EXPIRE
+  REVERSE
+}
+
+enum ReferralCodeStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUSPENDED
+  REVOKED
 }
 
 model User {
@@ -202,6 +222,8 @@ model Business {
   supplierInvoicePostingEvents SupplierInvoicePostingEvent[]
   saleRefunds          SaleRefund[]
   customerCreditEntries CustomerCreditEntry[]
+  customerCreditAllocations CustomerCreditAllocation[]
+  customerCreditGraceClaims CustomerCreditGraceClaim[]
   purchasePriceVarianceRecords PurchasePriceVarianceRecord[]
   landedCostClassifications     LandedCostClassification[]
   landedCostClassificationEvents LandedCostClassificationEvent[]
@@ -392,6 +414,8 @@ model Customer {
   salePayments SalePayment[]
   saleRefunds  SaleRefund[]
   creditEntries CustomerCreditEntry[]
+  creditAllocations CustomerCreditAllocation[]
+  influencerPromoCodes PromoCode[]
   preferenceProfile  CustomerPreferenceProfile?
   interestedProducts CustomerInterestedProduct[]
   stockMatches       CustomerStockMatch[]
@@ -429,6 +453,8 @@ model Sale {
   paymentMethod       PaymentMethod            @default(CASH)
   paymentStatus       PaymentStatus            @default(PAID)
   amountPaid          Decimal                  @default(0) @db.Decimal(12, 2)
+  creditApplied       Decimal                  @default(0) @db.Decimal(12, 2)
+  creditAppliedPesewas BigInt                  @default(0)
   balanceDue          Decimal                  @default(0) @db.Decimal(12, 2)
   dueDate             DateTime?
   status              SaleStatus               @default(COMPLETED)
@@ -566,6 +592,7 @@ model SaleRefund {
   notes               String?
   createdAt           DateTime        @default(now())
   items               SaleRefundItem[]
+  tenders             SaleRefundTender[]
   creditEntry         CustomerCreditEntry?
 
   @@unique([businessId, refundNumber])
@@ -573,6 +600,20 @@ model SaleRefund {
   @@index([saleId])
   @@index([customerId])
   @@index([refundDate])
+}
+
+model SaleRefundTender {
+  id            String     @id @default(cuid())
+  refundId      String
+  refund        SaleRefund @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  tenderType    String
+  amount        Decimal    @db.Decimal(12, 2)
+  amountPesewas BigInt
+  creditEntryId String?
+  createdAt     DateTime   @default(now())
+
+  @@index([refundId])
+  @@index([tenderType])
 }
 
 model SaleRefundItem {
@@ -601,30 +642,88 @@ model SaleRefundItem {
 }
 
 model CustomerCreditEntry {
-  id            String                  @id @default(cuid())
-  businessId    String
-  business      Business                @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  customerId    String
-  customer      Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  saleRefundId          String?                 @unique
-  saleRefund            SaleRefund?             @relation(fields: [saleRefundId], references: [id], onDelete: Restrict)
-  saleId                String?
-  sale                  Sale?                   @relation(fields: [saleId], references: [id], onDelete: SetNull)
-  referralAttributionId String?
-  referralAttribution   ReferralAttribution?    @relation(fields: [referralAttributionId], references: [id], onDelete: SetNull)
-  createdById           String?
-  createdBy             User?                   @relation("CustomerCreditCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  type                  CustomerCreditEntryType
-  amount                Decimal                 @db.Decimal(12, 2)
-  amountPesewas         BigInt
-  reference             String?
-  notes                 String?
-  createdAt             DateTime                @default(now())
+  id                       String                     @id @default(cuid())
+  businessId               String
+  business                 Business                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId               String
+  customer                 Customer                   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  saleRefundId             String?                    @unique
+  saleRefund               SaleRefund?                @relation(fields: [saleRefundId], references: [id], onDelete: Restrict)
+  saleId                   String?
+  sale                     Sale?                      @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  onlineOrderId            String?
+  referralAttributionId    String?
+  referralAttribution      ReferralAttribution?       @relation(fields: [referralAttributionId], references: [id], onDelete: SetNull)
+  financialEventId         String?
+  createdById              String?
+  createdBy                User?                      @relation("CustomerCreditCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  type                     CustomerCreditEntryType
+  amount                   Decimal                    @db.Decimal(12, 2)
+  amountPesewas            BigInt
+  remainingPesewas         BigInt                     @default(0)
+  expiresAt                DateTime?
+  reservationExpiresAt     DateTime?
+  rootSourceEntryId        String?
+  rootOrigin               String?
+  restoredFromAllocationId String?
+  migrationStatus          String                     @default("MIGRATED")
+  reference                String?
+  notes                    String?
+  createdAt                DateTime                   @default(now())
+  sourceAllocations        CustomerCreditAllocation[] @relation("CreditAllocationSource")
+  triggerAllocations       CustomerCreditAllocation[] @relation("CreditAllocationTrigger")
+  graceClaim               CustomerCreditGraceClaim?
 
   @@index([businessId, customerId])
+  @@index([businessId, customerId, expiresAt, remainingPesewas])
   @@index([businessId, createdAt])
   @@index([saleId])
+  @@index([onlineOrderId])
   @@index([referralAttributionId])
+  @@index([rootSourceEntryId])
+}
+
+model CustomerCreditAllocation {
+  id                 String                            @id @default(cuid())
+  businessId         String
+  business           Business                          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customerId         String
+  customer           Customer                          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  sourceEntryId      String
+  sourceEntry        CustomerCreditEntry               @relation("CreditAllocationSource", fields: [sourceEntryId], references: [id], onDelete: Restrict)
+  eventType          CustomerCreditAllocationEventType
+  triggerEntryId     String
+  triggerEntry       CustomerCreditEntry               @relation("CreditAllocationTrigger", fields: [triggerEntryId], references: [id], onDelete: Restrict)
+  parentAllocationId String?
+  parentAllocation   CustomerCreditAllocation?         @relation("CreditAllocationParent", fields: [parentAllocationId], references: [id], onDelete: Restrict)
+  childAllocations   CustomerCreditAllocation[]        @relation("CreditAllocationParent")
+  onlineOrderId      String?
+  saleId             String?
+  saleRefundId       String?
+  amountPesewas      BigInt
+  idempotencyKey     String                            @unique
+  createdAt          DateTime                          @default(now())
+
+  @@index([businessId, customerId, eventType])
+  @@index([sourceEntryId, eventType])
+  @@index([triggerEntryId])
+  @@index([parentAllocationId])
+  @@index([onlineOrderId])
+  @@index([saleId])
+  @@index([saleRefundId])
+}
+
+model CustomerCreditGraceClaim {
+  id                String              @id @default(cuid())
+  businessId        String
+  business          Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  rootSourceEntryId String              @unique
+  rootSourceEntry   CustomerCreditEntry @relation(fields: [rootSourceEntryId], references: [id], onDelete: Restrict)
+  claimedByRefundId String
+  claimedAt         DateTime            @default(now())
+  graceExpiresAt    DateTime
+
+  @@index([businessId, claimedByRefundId])
 }
 
 model Expense {
@@ -1147,6 +1246,10 @@ enum FinancialEventType {
   REVERSAL
   MIGRATION_OPENING_BALANCE
   LANDED_COST_ALLOCATION
+  CREDIT_REDEMPTION
+  REFERRAL_REWARD
+  REFERRAL_REVERSAL
+  CREDIT_EXPIRY
 }
 
 model Account {
@@ -2261,6 +2364,8 @@ model OnlineOrder {
   deliveryZone                 String?
   freeDeliveryQualified        Boolean                    @default(false)
   freeDeliveryThresholdApplied Decimal?                   @db.Decimal(12, 2)
+  storeCreditApplied           Decimal                    @default(0) @db.Decimal(12, 2)
+  creditReservationExpiresAt   DateTime?
   orderTotal                   Decimal?                   @db.Decimal(12, 2)
   currency                     String                     @default("GHS")
   idempotencyKey   String
@@ -2424,6 +2529,8 @@ model PromoCode {
   code                 String
   description          String?
   sourceType           PromoCodeSourceType @default(GENERAL)
+  customerId           String?
+  customer             Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
   influencerName       String?
   influencerHandle     String?
   discountType         PromoDiscountType
@@ -2509,7 +2616,13 @@ model ReferralCode {
   customerId     String?                    @unique
   customer       Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
   code           String
+  status         ReferralCodeStatus         @default(PENDING_APPROVAL)
   isActive       Boolean                    @default(true)
+  approvedById   String?
+  approvedAt     DateTime?
+  suspendedAt    DateTime?
+  revokedAt      DateTime?
+  statusReason   String?
   successfulUses Int                        @default(0)
   createdAt      DateTime                   @default(now())
   updatedAt      DateTime                   @updatedAt
