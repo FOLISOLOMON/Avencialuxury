@@ -20,6 +20,8 @@ export interface OlfactoryChapter {
   subtitle: string;
   href: string;
   count: number;
+  unitSingular?: string;
+  unitPlural?: string;
   previewProduct?: PublicStorefrontProduct | null;
 }
 
@@ -109,7 +111,7 @@ export function OlfactoryChaptersShowcase({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-2">
               <span className="sf-mono text-[10px] uppercase tracking-[0.26em] text-neutral-400 block">
-                [02] Olfactory Chapters
+                [02] Boutique Departments
               </span>
               <SplitHeading
                 text="Curated Collections"
@@ -173,7 +175,10 @@ export function OlfactoryChaptersShowcase({
 
                   <div className="flex items-center gap-4 shrink-0">
                     <span className="hidden sm:inline sf-mono text-[11px] uppercase tracking-[0.18em] text-neutral-400">
-                      {chapter.count} {chapter.count === 1 ? "Bottle" : "Bottles"}
+                      {chapter.count}{" "}
+                      {chapter.count === 1
+                        ? chapter.unitSingular || "Item"
+                        : chapter.unitPlural || "Items"}
                     </span>
                     <span
                       className={`w-10 h-10 border flex items-center justify-center transition-colors ${

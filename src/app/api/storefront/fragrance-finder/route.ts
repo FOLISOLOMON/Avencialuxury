@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getStorefrontCatalog } from "@/lib/storefront/catalog";
 import {
+  extractCatalogFacets,
   findClosestFragranceAlternatives,
   recommendFragrances,
 } from "@/lib/storefront/catalog-core";
+import { isFragranceFinderEligible } from "@/lib/catalog/product-taxonomy";
 import {
   checkDistributedRateLimit,
   getClientIpAddress,
@@ -46,10 +48,13 @@ export async function POST(req: Request) {
     }
 
     const catalog = await getStorefrontCatalog({ page: 1, pageSize: 250 });
-    const recommendations = recommendFragrances(catalog.products, parsed.data, 6);
+    const eligibleProducts = catalog.products.filter((p) =>
+      isFragranceFinderEligible(p.category)
+    );
+    const recommendations = recommendFragrances(eligibleProducts, parsed.data, 6);
     const closestAlternatives =
       recommendations.length === 0
-        ? findClosestFragranceAlternatives(catalog.products, parsed.data, 3)
+        ? findClosestFragranceAlternatives(eligibleProducts, parsed.data, 3)
         : [];
 
     return NextResponse.json(
@@ -58,8 +63,12 @@ export async function POST(req: Request) {
         data: {
           recommendations,
           closestAlternatives,
-          facets: catalog.facets,
-          totalAvailableCount: catalog.allInStockCount,
+          facets: extractCatalogFacets(
+            eligibleProducts.filter((p) => p.availableQuantity > 0 && p.sellingPrice > 0)
+          ),
+          totalAvailableCount: eligibleProducts.filter(
+            (p) => p.availableQuantity > 0 && p.sellingPrice > 0
+          ).length,
         },
       },
       { headers: { "Cache-Control": "no-store, must-revalidate" } }

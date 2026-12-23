@@ -10,6 +10,7 @@ interface ProductImageProps {
   src?: string | null;
   alt: string;
   sizeLabel?: string | null;
+  fallbackLabel?: string | null;
   className?: string;
   aspectClassName?: string;
   variant?: StorefrontImageVariant;
@@ -21,6 +22,7 @@ export function ProductImage({
   src,
   alt,
   sizeLabel,
+  fallbackLabel,
   className = "",
   aspectClassName = "aspect-[4/5]",
   variant = "card",
@@ -97,7 +99,7 @@ export function ProductImage({
                 darkSurface ? "text-neutral-400" : "text-neutral-500"
               }`}
             >
-              {sizeLabel || "EDP"}
+              {sizeLabel || fallbackLabel || "AVENCIA"}
             </span>
           </div>
         </div>

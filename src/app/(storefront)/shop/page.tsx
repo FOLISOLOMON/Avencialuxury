@@ -10,9 +10,9 @@ import { AnimatedCounter } from "@/components/storefront/motion/AnimatedCounter"
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Shop Fragrances",
+  title: "Shop Fragrances & Beauty",
   description:
-    "Browse available authentic perfumes from Avencia Luxury with live pricing and stock status.",
+    "Browse available perfumes, deodorants, lip gloss, lip liners, and luxury beauty essentials from Avencia Luxury with live pricing and stock status.",
   alternates: {
     canonical: `${getStorefrontBaseUrl()}/shop`,
   },
@@ -21,7 +21,13 @@ export const metadata: Metadata = {
 export default async function ShopPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; family?: string; search?: string }>;
+  searchParams: Promise<{
+    department?: string;
+    category?: string;
+    family?: string;
+    finish?: string;
+    search?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const catalog = await getStorefrontCatalog({
@@ -42,20 +48,19 @@ export default async function ShopPage({
               Avencia Boutique Archive
             </span>
             <SplitHeading
-              text="Fragrance Catalogue"
+              text="The Catalogue"
               as="h1"
               immediate
               className="sf-serif text-5xl sm:text-6xl font-normal text-black leading-[0.95]"
             />
             <p className="text-sm text-neutral-600 max-w-xl pt-1">
-              Every bottle presented below reflects live Avencia inventory and current
-              boutique retail pricing.
+              Every fragrance, deodorant, lip gloss, and beauty essential below reflects live Avencia inventory and current boutique pricing.
             </p>
           </div>
 
           <div className="sf-mono text-[11px] uppercase tracking-[0.22em] border border-black px-3.5 py-2 self-start md:self-auto">
             <AnimatedCounter value={catalog.allInStockCount} /> Live{" "}
-            {catalog.allInStockCount === 1 ? "Bottle" : "Bottles"}
+            {catalog.allInStockCount === 1 ? "Item" : "Items"}
           </div>
         </div>
 
@@ -66,8 +71,10 @@ export default async function ShopPage({
         initialProducts={catalog.products}
         facets={catalog.facets}
         soldOutCount={soldOutCount}
+        initialDepartment={sp.department || ""}
         initialCategory={sp.category || ""}
         initialFamily={sp.family || ""}
+        initialFinish={sp.finish || ""}
         initialSearch={sp.search || ""}
       />
     </div>

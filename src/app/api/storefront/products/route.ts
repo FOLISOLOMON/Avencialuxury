@@ -23,7 +23,9 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search") || undefined;
+    const department = searchParams.get("department") || undefined;
     const category = searchParams.get("category") || undefined;
+    const finish = searchParams.get("finish") || undefined;
     const fragranceFamily = searchParams.get("family") || undefined;
     const concentration = searchParams.get("concentration") || undefined;
     const minPriceRaw = searchParams.get("minPrice");
@@ -42,7 +44,9 @@ export async function GET(req: Request) {
 
     const result = await getStorefrontCatalog({
       search,
+      department,
       category,
+      finish,
       fragranceFamily,
       concentration,
       minPrice: minPrice !== null && Number.isFinite(minPrice) ? minPrice : null,

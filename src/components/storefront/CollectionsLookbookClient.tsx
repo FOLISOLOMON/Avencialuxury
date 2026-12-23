@@ -18,6 +18,10 @@ if (typeof window !== "undefined") {
 
 export interface CollectionGroup {
   title: string;
+  subtitle?: string;
+  unitSingular?: string;
+  unitPlural?: string;
+  filterHref?: string;
   items: PublicStorefrontProduct[];
 }
 
@@ -74,14 +78,14 @@ export function CollectionsLookbookClient({
               Curated Edit · Live Archive
             </span>
             <SplitHeading
-              text="Fragrance Collections"
+              text="Boutique Collections"
               as="h1"
               immediate
               className="sf-serif text-5xl sm:text-7xl font-normal text-white leading-[0.94]"
             />
             <p className="text-sm text-neutral-400 max-w-2xl leading-relaxed">
-              Organized dynamically from Avencia&apos;s authentic active catalogue by
-              olfactory family and curated category.
+              Organized dynamically from Avencia&apos;s authentic active catalogue across
+              fragrances, deodorants, lip gloss, lip liner, and curated beauty edits.
             </p>
           </div>
 
@@ -146,8 +150,12 @@ export function CollectionsLookbookClient({
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div className="space-y-1">
                       <span className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500 block">
-                        Chapter {code} · {group.items.length}{" "}
-                        {group.items.length === 1 ? "Fragrance" : "Fragrances"}
+                        Chapter {code}
+                        {group.subtitle ? ` · ${group.subtitle}` : ""} ·{" "}
+                        {group.items.length}{" "}
+                        {group.items.length === 1
+                          ? group.unitSingular || "Item"
+                          : group.unitPlural || "Items"}
                       </span>
                       <SplitHeading
                         text={group.title}
@@ -157,9 +165,12 @@ export function CollectionsLookbookClient({
                     </div>
 
                     <Link
-                      href={`/shop?search=${encodeURIComponent(
-                        group.title === "Signature Selection" ? "" : group.title
-                      )}`}
+                      href={
+                        group.filterHref ||
+                        `/shop?search=${encodeURIComponent(
+                          group.title === "Signature Selection" ? "" : group.title
+                        )}`
+                      }
                       data-cursor="EXPLORE"
                       className="sf-mono text-[11px] uppercase tracking-[0.2em] text-black hover:opacity-65 inline-flex items-center gap-1.5 border-b border-black pb-1 self-start sm:self-auto"
                     >

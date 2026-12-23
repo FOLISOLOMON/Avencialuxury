@@ -12,24 +12,27 @@ import { useDialogA11y } from "@/hooks/useDialogA11y";
 import { useStorefrontMotion } from "./motion/StorefrontMotionProvider";
 
 const LEFT_LINKS = [
-  { href: "/shop", label: "Shop" },
-  { href: "/collections", label: "Collections" },
-  { href: "/fragrance-finder", label: "Finder" },
+  { href: "/shop", label: "Shop All" },
+  { href: "/shop?department=fragrances", label: "Fragrances" },
+  { href: "/shop?department=beauty", label: "Lip & Beauty" },
 ];
 
 const RIGHT_LINKS = [
-  { href: "/order-status", label: "Track" },
+  { href: "/collections", label: "Collections" },
+  { href: "/fragrance-finder", label: "Finder" },
   { href: "/contact", label: "Concierge" },
 ];
 
 const MOBILE_LINKS = [
   { code: "01", href: "/store", label: "Maison" },
-  { code: "02", href: "/shop", label: "Fragrance Shop" },
-  { code: "03", href: "/collections", label: "Collections" },
-  { code: "04", href: "/fragrance-finder", label: "Fragrance Finder" },
-  { code: "05", href: "/order-status", label: "Track Order" },
-  { code: "06", href: "/contact", label: "Concierge" },
-  { code: "07", href: "/account", label: "Client Account" },
+  { code: "02", href: "/shop", label: "Shop All" },
+  { code: "03", href: "/shop?department=fragrances", label: "Fragrances & Deos" },
+  { code: "04", href: "/shop?department=beauty", label: "Lip Gloss & Beauty" },
+  { code: "05", href: "/collections", label: "Collections" },
+  { code: "06", href: "/fragrance-finder", label: "Fragrance Finder" },
+  { code: "07", href: "/order-status", label: "Track Order" },
+  { code: "08", href: "/contact", label: "Concierge" },
+  { code: "09", href: "/account", label: "Client Account" },
 ];
 
 export function StorefrontHeader({
@@ -161,8 +164,10 @@ export function StorefrontHeader({
 
   const overDarkHero = isStoreHome && !scrolled && !mobileMenuOpen;
 
-  const isActive = (href: string) =>
-    pathname === href || (href !== "/store" && pathname?.startsWith(`${href}/`));
+  const isActive = (href: string) => {
+    if (href.includes("?")) return false;
+    return pathname === href || (href !== "/store" && pathname?.startsWith(`${href}/`));
+  };
 
   const renderDesktopLink = (link: { href: string; label: string }) => {
     const active = isActive(link.href);

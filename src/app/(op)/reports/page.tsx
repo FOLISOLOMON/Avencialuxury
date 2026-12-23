@@ -378,7 +378,7 @@ function scopeSalesToBatchInputs(
         (it.product?.name ? productLookup.byName.get(it.product.name.toLowerCase()) : undefined);
       return {
         ...it,
-        category: it.product?.category || match?.category || "Perfumes",
+        category: it.product?.category || match?.category || "Uncategorized",
       };
     }),
   });
@@ -827,7 +827,7 @@ export default function ReportsPage() {
     const map: Record<string, { count: number; amountPesewas: number }> = {};
     derivedSalesWithDates.forEach(({ derived }) => {
       derived.lines.forEach((line) => {
-        const category = line.category || "Perfumes";
+        const category = line.category || "Uncategorized";
         if (!map[category]) map[category] = { count: 0, amountPesewas: 0 };
         map[category].count += line.netQuantity;
         map[category].amountPesewas += line.netRevenuePesewas;
@@ -978,8 +978,8 @@ export default function ReportsPage() {
         const uCost = Number(bi.unitCost || match?.defaultCostPriceNum || 0);
         const sPrice = Number(match?.sellingPriceNum || 0);
         return {
-          name: bi.product?.name || "Perfume",
-          category: match?.category || "Perfumes",
+          name: bi.product?.name || "Product",
+          category: match?.category || "Uncategorized",
           remainingStock: rem,
           threshold: match?.lowStockThreshold ?? 3,
           isLowStock: match?.isLowStock ?? false,
@@ -992,7 +992,7 @@ export default function ReportsPage() {
       const rem = Number(p.remainingStock || 0);
       return {
         name: p.name,
-        category: p.category || "Perfumes",
+        category: p.category || "Uncategorized",
         remainingStock: rem,
         threshold: p.lowStockThreshold ?? 3,
         isLowStock: Boolean(p.isLowStock),
@@ -1754,7 +1754,7 @@ export default function ReportsPage() {
                     : "Asset Valuation & Stock Health"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  {totalStockUnits} bottles remaining across {scopedStockLines.length} lines
+                  {totalStockUnits} units remaining across {scopedStockLines.length} lines
                   {selectedBatch ? ` · Total Batch Investment: ${formatCurrency(selectedBatch.totalInvestment)}` : ""}
                 </p>
               </div>
@@ -1773,7 +1773,7 @@ export default function ReportsPage() {
                   Total Physical Units
                 </div>
                 <div className="text-lg font-semibold text-foreground mt-1 tabular-nums">
-                  {totalStockUnits} bottles
+                  {totalStockUnits} units
                 </div>
               </div>
               <div className="p-4">

@@ -98,7 +98,17 @@ export function StorefrontFooter() {
               </li>
               <li>
                 <Link href="/shop" className="hover:text-white transition-colors">
-                  All Fragrances
+                  Shop All
+                </Link>
+              </li>
+              <li>
+                <Link href="/shop?department=fragrances" className="hover:text-white transition-colors">
+                  Fragrances &amp; Deos
+                </Link>
+              </li>
+              <li>
+                <Link href="/shop?department=beauty" className="hover:text-white transition-colors">
+                  Lip Gloss &amp; Beauty
                 </Link>
               </li>
               <li>

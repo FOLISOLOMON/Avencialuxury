@@ -260,7 +260,7 @@ export default function BatchesPage() {
             Inventory Batches & Shipments
           </h1>
           <p className="text-sm text-muted-foreground">
-            Track imported perfume batches, landed costs & FIFO inventory allocation
+            Track imported perfume, lip gloss, beauty &amp; accessory batches with FIFO allocation
           </p>
         </div>
 
@@ -291,7 +291,7 @@ export default function BatchesPage() {
           sparkline={[18, 28, 35, 42, 58, 72]}
         />
         <MetricCard
-          label="Remaining Bottles"
+          label="Remaining Units"
           value={totalUnitsInBatches}
           description="Across active shipments"
           icon={Boxes}

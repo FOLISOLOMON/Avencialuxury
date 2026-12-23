@@ -19,6 +19,7 @@ import type {
   ApprovedPublicReviewDTO,
 } from "@/lib/services/verified-reviews-core";
 import { formatGenderLabel } from "@/lib/storefront/fragrance-taxonomy";
+import { getDepartmentForCategory } from "@/lib/catalog/product-taxonomy";
 import { formatCurrency } from "@/lib/utils";
 import { buildProductWhatsAppUrl } from "@/lib/storefront/whatsapp";
 import { ProductImage } from "./ProductImage";
@@ -198,15 +199,32 @@ export function ProductDetailClient({
     }, 2000);
   };
 
-  const genderLabel = formatGenderLabel(product.gender);
-  const specItems = [
-    product.size ? { label: "Volume", value: product.size } : null,
-    product.concentration ? { label: "Strength", value: product.concentration } : null,
-    product.fragranceFamily ? { label: "Family", value: product.fragranceFamily } : null,
-    genderLabel ? { label: "For Whom", value: genderLabel } : null,
-    product.longevity ? { label: "Longevity", value: product.longevity } : null,
-    product.sillage ? { label: "Projection", value: product.sillage } : null,
-  ].filter((item): item is { label: string; value: string } => Boolean(item));
+  const department = product.department || getDepartmentForCategory(product.category);
+  const isBeauty = department === "BEAUTY";
+  const isFragrance = department === "FRAGRANCES";
+  const genderLabel = isFragrance ? formatGenderLabel(product.gender) : null;
+  const specItems = (
+    isBeauty
+      ? [
+          product.category ? { label: "Category", value: product.category } : null,
+          product.shade ? { label: "Shade", value: product.shade } : null,
+          product.finish ? { label: "Finish", value: product.finish } : null,
+          product.size ? { label: "Size / Weight", value: product.size } : null,
+        ]
+      : isFragrance
+        ? [
+            product.size ? { label: "Volume", value: product.size } : null,
+            product.concentration ? { label: "Strength", value: product.concentration } : null,
+            product.fragranceFamily ? { label: "Family", value: product.fragranceFamily } : null,
+            genderLabel ? { label: "For Whom", value: genderLabel } : null,
+            product.longevity ? { label: "Longevity", value: product.longevity } : null,
+            product.sillage ? { label: "Projection", value: product.sillage } : null,
+          ]
+        : [
+            product.category ? { label: "Category", value: product.category } : null,
+            product.size ? { label: "Size / Pack", value: product.size } : null,
+          ]
+  ).filter((item): item is { label: string; value: string } => Boolean(item));
 
   const whatsappUrl = buildProductWhatsAppUrl({
     name: product.name,
@@ -232,7 +250,7 @@ export function ProductDetailClient({
           <span>Catalogue</span>
         </Link>
         <span>/</span>
-        {product.fragranceFamily && (
+        {isFragrance && product.fragranceFamily ? (
           <>
             <Link
               href={`/shop?family=${encodeURIComponent(product.fragranceFamily)}`}
@@ -242,7 +260,17 @@ export function ProductDetailClient({
             </Link>
             <span>/</span>
           </>
-        )}
+        ) : product.category ? (
+          <>
+            <Link
+              href={`/shop?category=${encodeURIComponent(product.category)}`}
+              className="hover:text-black transition-colors"
+            >
+              {product.category}
+            </Link>
+            <span>/</span>
+          </>
+        ) : null}
         <span className="text-black truncate">{product.name}</span>
       </nav>
 
@@ -260,6 +288,7 @@ export function ProductDetailClient({
                 src={product.imageUrl}
                 alt={product.name}
                 sizeLabel={product.size}
+                fallbackLabel={product.category}
                 aspectClassName="aspect-[4/4.5]"
                 variant="detail"
                 priority
@@ -267,8 +296,13 @@ export function ProductDetailClient({
             </div>
 
             <div className="pointer-events-none absolute top-4 left-4 bg-black text-white px-3 py-1 sf-mono text-[10px] uppercase tracking-[0.2em]">
-              {[product.size, product.concentration].filter(Boolean).join(" · ") ||
-                "Original Flacon"}
+              {isBeauty
+                ? [product.shade, product.finish, product.size].filter(Boolean).join(" · ") ||
+                  product.category ||
+                  "Avencia Beauty"
+                : [product.size, product.concentration].filter(Boolean).join(" · ") ||
+                  product.category ||
+                  "Original Flacon"}
             </div>
           </div>
 
@@ -408,7 +442,9 @@ export function ProductDetailClient({
               <span>
                 {isOut
                   ? "Request Restock Alert on WhatsApp"
-                  : "Enquire About This Scent on WhatsApp"}
+                  : isFragrance
+                    ? "Enquire About This Scent on WhatsApp"
+                    : "Enquire About This Item on WhatsApp"}
               </span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </a>
@@ -420,11 +456,11 @@ export function ProductDetailClient({
             payment instructions personally.
           </div>
 
-          {/* Recorded Fragrance Notes */}
+          {/* Recorded Notes / Key Ingredients */}
           {product.fragranceNotes.length > 0 && (
             <div className="space-y-3 border-t border-black/15 pt-6">
               <h2 className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
-                Recorded Fragrance Notes
+                {isBeauty ? "Key Notes & Ingredients" : "Recorded Fragrance Notes"}
               </h2>
               <div ref={notesWrapRef} className="flex flex-wrap gap-2">
                 {product.fragranceNotes.map((note, idx) => (
@@ -446,7 +482,7 @@ export function ProductDetailClient({
           {product.description && (
             <div className="space-y-2 border-t border-black/15 pt-6">
               <h2 className="sf-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
-                About This Fragrance
+                {isFragrance ? "About This Fragrance" : "About This Product"}
               </h2>
               <p className="text-sm leading-relaxed text-neutral-700">
                 {product.description}

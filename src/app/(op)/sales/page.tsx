@@ -975,7 +975,7 @@ export default function SalesPage() {
 
                       <div>
                         <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider line-clamp-1">
-                          {p.category || "Perfume"}
+                          {p.category || "Product"}
                         </div>
                         <h4 className="text-xs font-bold text-foreground mt-0.5 line-clamp-2 leading-snug group-hover:text-primary transition-colors">
                           {p.name}

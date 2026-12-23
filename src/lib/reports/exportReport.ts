@@ -365,7 +365,7 @@ export function exportExecutiveReportPdf(payload: ExecutiveReportPayload): void 
       head: [["Product", "Category", "Remaining Stock", "Cost Value"]],
       body: inv.watchlist.slice(0, 25).map((w) => [
         w.name,
-        w.category || "Perfumes",
+        w.category || "Uncategorized",
         `${w.remainingStock} units`,
         fmtMoney(w.costValue, currency),
       ]),

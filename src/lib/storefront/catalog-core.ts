@@ -5,6 +5,85 @@ import type {
   StorefrontAvailabilityStatus,
   StorefrontCatalogFacets,
 } from "./types";
+import type { ProductDepartment } from "../catalog/product-taxonomy";
+
+const LEGACY_CATEGORY_MAP: Record<string, string> = {
+  oils: "Perfume Oils",
+  "perfume oil": "Perfume Oils",
+  "perfume oils": "Perfume Oils",
+  deodorant: "Deodorants",
+  deodorants: "Deodorants",
+  "deodorants & sprays": "Deodorants",
+  "deodorant & sprays": "Deodorants",
+  perfume: "Perfumes",
+  perfumes: "Perfumes",
+  "body mist": "Body Mists",
+  "body mists": "Body Mists",
+  "lip gloss": "Lip Gloss",
+  lipgloss: "Lip Gloss",
+  "lip glosses": "Lip Gloss",
+  "lip liner": "Lip Liner",
+  lipliner: "Lip Liner",
+  "lip liners": "Lip Liner",
+  "lip oil": "Lip Oil & Balm",
+  "lip balm": "Lip Oil & Balm",
+  "lip oil & balm": "Lip Oil & Balm",
+  "body care": "Body Care",
+  "beauty & makeup": "Beauty & Makeup",
+  "gift set": "Gift Sets",
+  "gift sets": "Gift Sets",
+  accessory: "Accessories",
+  accessories: "Accessories",
+};
+
+const BEAUTY_KEYWORDS =
+  /\b(lip\s*gloss|lipgloss|lip\s*liner|lipliner|lip\s*pencil|lip\s*oil|lip\s*balm|lipstick|gloss|liner|makeup|cosmetic|beauty|blush|mascara|concealer|foundation|powder|bronzer|highlighter|primer|eyeliner|brow|lotion|scrub|butter|body\s*care|skincare|serum|cream)\b/i;
+
+const GIFTS_KEYWORDS =
+  /\b(gift\s*set|gift\s*box|gifts?|accessor(y|ies)|bag|pouch|atomizer)\b/i;
+
+function normalizeCategoryName(category?: string | null): string | null {
+  if (!category || typeof category !== "string") return null;
+  const trimmed = category.trim().replace(/\s+/g, " ");
+  if (!trimmed) return null;
+  return LEGACY_CATEGORY_MAP[trimmed.toLowerCase()] || trimmed;
+}
+
+function getDepartmentForCategory(category?: string | null): ProductDepartment {
+  const normalized = normalizeCategoryName(category);
+  if (!normalized) return "FRAGRANCES";
+  const lower = normalized.toLowerCase();
+  if (
+    lower === "perfumes" ||
+    lower === "perfume oils" ||
+    lower === "body mists" ||
+    lower === "deodorants"
+  ) {
+    return "FRAGRANCES";
+  }
+  if (
+    lower === "lip gloss" ||
+    lower === "lip liner" ||
+    lower === "lip oil & balm" ||
+    lower === "body care" ||
+    lower === "beauty & makeup" ||
+    BEAUTY_KEYWORDS.test(lower)
+  ) {
+    return "BEAUTY";
+  }
+  if (
+    lower === "gift sets" ||
+    lower === "accessories" ||
+    GIFTS_KEYWORDS.test(lower)
+  ) {
+    return "GIFTS_ACCESSORIES";
+  }
+  return "FRAGRANCES";
+}
+
+function isFragranceFinderEligible(category?: string | null): boolean {
+  return getDepartmentForCategory(category) === "FRAGRANCES";
+}
 
 export interface RawCatalogProductInput {
   id: string;
@@ -19,6 +98,8 @@ export interface RawCatalogProductInput {
   gender?: string | null;
   longevity?: string | null;
   sillage?: string | null;
+  shade?: string | null;
+  finish?: string | null;
   description?: string | null;
   imageUrl?: string | null;
   sellingPrice: number | { toNumber: () => number };
@@ -93,13 +174,19 @@ export function toPublicStorefrontProduct(
       ? raw.createdAt.toISOString()
       : String(raw.createdAt || new Date().toISOString());
 
+  const normalizedCategory = normalizeCategoryName(raw.category);
+  const department = getDepartmentForCategory(normalizedCategory);
+
   return {
     id: raw.id,
     slug: buildProductSlug(raw.name, raw.id),
     name: raw.name,
     brand: raw.brand || null,
-    category: raw.category || null,
+    category: normalizedCategory,
+    department,
     size: raw.size || null,
+    shade: raw.shade?.trim() || null,
+    finish: raw.finish?.trim() || null,
     fragranceFamily: raw.fragranceFamily || null,
     fragranceNotes: Array.isArray(raw.fragranceNotes)
       ? raw.fragranceNotes.filter((n) => typeof n === "string" && n.trim().length > 0)
@@ -145,7 +232,9 @@ function normalizeGenderToken(input: string | null | undefined): "MEN" | "WOMEN"
 
 export interface StorefrontCatalogFilterParams {
   search?: string;
+  department?: string;
   category?: string;
+  finish?: string;
   fragranceFamily?: string;
   concentration?: string;
   gender?: string;
@@ -156,12 +245,35 @@ export interface StorefrontCatalogFilterParams {
   sort?: "featured" | "newest" | "price-asc" | "price-desc" | "best-selling";
 }
 
+function normalizeDepartmentParam(input?: string | null): ProductDepartment | null {
+  if (!input || !input.trim()) return null;
+  const val = input.trim().toLowerCase();
+  if (val === "all") return null;
+  if (val === "fragrances" || val === "fragrance" || val === "perfumes") {
+    return "FRAGRANCES";
+  }
+  if (val === "beauty" || val === "lip" || val === "lip-beauty" || val === "lips") {
+    return "BEAUTY";
+  }
+  if (
+    val === "gifts" ||
+    val === "gifts_accessories" ||
+    val === "gifts-accessories" ||
+    val === "accessories"
+  ) {
+    return "GIFTS_ACCESSORIES";
+  }
+  return null;
+}
+
 export function filterAndSortStorefrontProducts(
   products: PublicStorefrontProduct[],
   params: StorefrontCatalogFilterParams = {}
 ): PublicStorefrontProduct[] {
   const searchLower = params.search?.trim().toLowerCase() || "";
-  const categoryLower = params.category?.trim().toLowerCase() || "";
+  const targetDepartment = normalizeDepartmentParam(params.department);
+  const categoryNormalized = normalizeCategoryName(params.category)?.toLowerCase() || "";
+  const finishLower = params.finish?.trim().toLowerCase() || "";
   const familyLower = params.fragranceFamily?.trim().toLowerCase() || "";
   const concLower = params.concentration?.trim().toLowerCase() || "";
   const targetGender = normalizeGenderToken(params.gender);
@@ -176,6 +288,10 @@ export function filterAndSortStorefrontProducts(
         p.name,
         p.brand,
         p.category,
+        p.department,
+        p.shade,
+        p.finish,
+        p.size,
         p.fragranceFamily,
         p.concentration,
         p.gender,
@@ -191,8 +307,19 @@ export function filterAndSortStorefrontProducts(
       if (!haystack.includes(searchLower)) return false;
     }
 
-    if (categoryLower && categoryLower !== "all") {
-      if ((p.category || "").toLowerCase() !== categoryLower) return false;
+    if (targetDepartment) {
+      const prodDept = p.department || getDepartmentForCategory(p.category);
+      if (prodDept !== targetDepartment) return false;
+    }
+
+    if (categoryNormalized && categoryNormalized !== "all") {
+      if ((normalizeCategoryName(p.category) || "").toLowerCase() !== categoryNormalized) {
+        return false;
+      }
+    }
+
+    if (finishLower && finishLower !== "all") {
+      if ((p.finish || "").toLowerCase() !== finishLower) return false;
     }
 
     if (familyLower && familyLower !== "all") {
@@ -257,7 +384,9 @@ export function filterAndSortStorefrontProducts(
 export function extractCatalogFacets(
   products: PublicStorefrontProduct[]
 ): StorefrontCatalogFacets {
+  const departments = new Set<ProductDepartment>();
   const categories = new Set<string>();
+  const finishes = new Set<string>();
   const fragranceFamilies = new Set<string>();
   const concentrations = new Set<string>();
   const brands = new Set<string>();
@@ -266,18 +395,25 @@ export function extractCatalogFacets(
   let maxPrice = 0;
 
   for (const p of products) {
+    const dept = p.department || getDepartmentForCategory(p.category);
+    departments.add(dept);
     if (p.category) categories.add(p.category);
+    if (p.finish) finishes.add(p.finish);
     if (p.fragranceFamily) fragranceFamilies.add(p.fragranceFamily);
     if (p.concentration) concentrations.add(p.concentration);
     if (p.brand) brands.add(p.brand);
-    const g = normalizeGenderToken(p.gender) || normalizeGenderToken(p.category);
-    if (g) genders.add(g);
+    if (dept === "FRAGRANCES") {
+      const g = normalizeGenderToken(p.gender) || normalizeGenderToken(p.category);
+      if (g) genders.add(g);
+    }
     if (p.sellingPrice < minPrice) minPrice = p.sellingPrice;
     if (p.sellingPrice > maxPrice) maxPrice = p.sellingPrice;
   }
 
   return {
+    departments: Array.from(departments).sort((a, b) => a.localeCompare(b)),
     categories: Array.from(categories).sort((a, b) => a.localeCompare(b)),
+    finishes: Array.from(finishes).sort((a, b) => a.localeCompare(b)),
     fragranceFamilies: Array.from(fragranceFamilies).sort((a, b) => a.localeCompare(b)),
     concentrations: Array.from(concentrations).sort((a, b) => a.localeCompare(b)),
     brands: Array.from(brands).sort((a, b) => a.localeCompare(b)),
@@ -350,7 +486,12 @@ export function recommendFragrances(
   input: FragranceFinderInput,
   limit = 6
 ): FragranceRecommendation[] {
-  const available = products.filter((p) => p.availableQuantity > 0 && p.sellingPrice > 0);
+  const available = products.filter(
+    (p) =>
+      p.availableQuantity > 0 &&
+      p.sellingPrice > 0 &&
+      isFragranceFinderEligible(p.category)
+  );
   const selectedVibes = (input.vibes || []).map((v) => v.toLowerCase()).filter(Boolean);
   const selectedOccasions = (input.occasions || []).map((o) => o.toLowerCase()).filter(Boolean);
   const targetFamily = input.fragranceFamily?.trim().toLowerCase() || "";
@@ -528,7 +669,12 @@ export function findClosestFragranceAlternatives(
   input: FragranceFinderInput,
   limit = 3
 ): FragranceRecommendation[] {
-  const available = products.filter((p) => p.availableQuantity > 0 && p.sellingPrice > 0);
+  const available = products.filter(
+    (p) =>
+      p.availableQuantity > 0 &&
+      p.sellingPrice > 0 &&
+      isFragranceFinderEligible(p.category)
+  );
   const selectedVibes = (input.vibes || []).map((v) => v.toLowerCase()).filter(Boolean);
   const targetFamily = input.fragranceFamily?.trim().toLowerCase() || "";
   const targetGender = normalizeGenderToken(input.intendedFor);

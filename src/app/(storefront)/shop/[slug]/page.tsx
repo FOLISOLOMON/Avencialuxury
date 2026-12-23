@@ -8,6 +8,9 @@ import {
 import { getApprovedProductReviews } from "@/lib/services/verified-reviews";
 import { buildProductReviewJsonLd } from "@/lib/services/verified-reviews-core";
 import { getStorefrontBaseUrl } from "@/lib/storefront/urls";
+import { getOptimizedProductImageUrl } from "@/lib/media/cloudinary-core";
+import { formatCurrency } from "@/lib/utils";
+import { getDepartmentForCategory } from "@/lib/catalog/product-taxonomy";
 import { ProductDetailClient } from "@/components/storefront/ProductDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -19,13 +22,33 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const product = await getStorefrontProductBySlugOrId(slug);
-  if (!product) return { title: "Fragrance Not Found" };
+  if (!product) return { title: "Product Not Found" };
 
   const baseUrl = getStorefrontBaseUrl();
   const canonicalUrl = `${baseUrl}/shop/${product.slug}`;
-  const description =
-    product.description ||
-    `${product.name} at Avencia Luxury — ${product.size || "Authentic Fragrance"}.`;
+  const formattedPrice = formatCurrency(product.sellingPrice, product.currency);
+  const ogTitle = `${product.name} — ${formattedPrice}`;
+  const detailPrefix = [
+    product.brand,
+    product.category,
+    product.shade,
+    product.finish,
+    product.size,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const description = product.description?.trim()
+    ? `${detailPrefix ? `${detailPrefix} — ` : ""}${product.description.trim()}`
+    : detailPrefix
+      ? `${product.name} (${detailPrefix}) available at Avencia Luxury.`
+      : `${product.name} available at Avencia Luxury.`;
+
+  const ogImageUrl = product.imageUrl
+    ? getOptimizedProductImageUrl(product.imageUrl, "og") ||
+      `${baseUrl}/api/storefront/products/${product.slug}/og-image`
+    : `${baseUrl}/api/storefront/products/${product.slug}/og-image`;
+
+  const ogImageType = product.imageUrl ? "image/jpeg" : "image/png";
 
   return {
     title: product.name,
@@ -34,19 +57,26 @@ export async function generateMetadata({
       canonical: canonicalUrl,
     },
     openGraph: {
-      title: `${product.name} | Avencia Luxury`,
+      title: ogTitle,
       description,
       url: canonicalUrl,
       type: "website",
-      ...(product.imageUrl
-        ? { images: [{ url: product.imageUrl, alt: product.name }] }
-        : {}),
+      siteName: "Avencia Luxury",
+      images: [
+        {
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+          alt: `${product.name} — ${formattedPrice}`,
+          type: ogImageType,
+        },
+      ],
     },
     twitter: {
-      card: product.imageUrl ? "summary_large_image" : "summary",
-      title: `${product.name} | Avencia Luxury`,
+      card: "summary_large_image",
+      title: ogTitle,
       description,
-      ...(product.imageUrl ? { images: [product.imageUrl] } : {}),
+      images: [ogImageUrl],
     },
   };
 }
@@ -72,17 +102,23 @@ export default async function ProductDetailPage({
     reviewsData.summary
   );
 
+  const productDept = product.department || getDepartmentForCategory(product.category);
   const others = catalog.products.filter((p) => p.id !== product.id);
-  const matchedFamilyOrCategory = others.filter(
+  const sameCategory = others.filter(
     (p) =>
-      (product.fragranceFamily &&
-        p.fragranceFamily?.toLowerCase() === product.fragranceFamily.toLowerCase()) ||
-      (product.category &&
-        p.category?.toLowerCase() === product.category.toLowerCase())
+      product.category &&
+      p.category?.toLowerCase() === product.category.toLowerCase()
+  );
+  const sameDepartment = others.filter(
+    (p) =>
+      (p.department || getDepartmentForCategory(p.category)) === productDept
   );
   const relatedProducts = Array.from(
     new Map(
-      [...matchedFamilyOrCategory, ...others].map((item) => [item.id, item])
+      [...sameCategory, ...sameDepartment, ...others].map((item) => [
+        item.id,
+        item,
+      ])
     ).values()
   ).slice(0, 3);
 

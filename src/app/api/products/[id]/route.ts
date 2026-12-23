@@ -45,6 +45,8 @@ export async function GET(
         gender: p.gender ?? null,
         longevity: p.longevity ?? null,
         sillage: p.sillage ?? null,
+        shade: p.shade ?? null,
+        finish: p.finish ?? null,
         imageUrl: p.imageUrl ?? null,
         sellingPrice: p.sellingPrice,
         sellingPriceNum: p.sellingPriceNum ?? (typeof p.sellingPrice?.toNumber === "function" ? p.sellingPrice.toNumber() : Number(p.sellingPrice || 0)),
@@ -184,6 +186,18 @@ export async function PATCH(
         body.sillage !== undefined
           ? body.sillage
             ? String(body.sillage).trim()
+            : null
+          : undefined,
+      shade:
+        body.shade !== undefined
+          ? body.shade
+            ? String(body.shade).trim()
+            : null
+          : undefined,
+      finish:
+        body.finish !== undefined
+          ? body.finish
+            ? String(body.finish).trim()
             : null
           : undefined,
       imageUrl: validatedImageUrl,

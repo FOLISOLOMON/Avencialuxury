@@ -6,6 +6,13 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { formatCurrency } from "@/lib/utils";
 import {
+  PRODUCT_CATEGORY_GROUPS,
+  PRODUCT_FINISH_OPTIONS,
+  getDefaultSizeForCategory,
+  getSizePresetsForCategory,
+  isBeautyCategory,
+} from "@/lib/catalog/product-taxonomy";
+import {
   Button,
   IconButton,
   Input,
@@ -37,6 +44,8 @@ import {
   Pencil,
   Boxes,
   Sparkles,
+  Copy,
+  Trash2,
 } from "lucide-react";
 
 const CameraScanner = dynamic(() => import("@/components/scanner/CameraScanner"), { ssr: false });
@@ -48,9 +57,45 @@ interface Product {
   barcode: string | null;
   brand: string | null;
   size: string | null;
+  shade?: string | null;
+  finish?: string | null;
   category: string | null;
   sellingPriceNum?: number;
   defaultCostPriceNum?: number;
+}
+
+interface BulkDraftRow {
+  localId: string;
+  mode: "new" | "existing";
+  productId: string;
+  productLabel: string;
+  name: string;
+  brand: string;
+  category: string;
+  size: string;
+  shade: string;
+  finish: string;
+  sellingPrice: string;
+  unitCost: string;
+  quantityPurchased: string;
+}
+
+function createEmptyBulkRow(defaultCategory = "Perfumes"): BulkDraftRow {
+  return {
+    localId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    mode: "new",
+    productId: "",
+    productLabel: "",
+    name: "",
+    brand: "",
+    category: defaultCategory,
+    size: getDefaultSizeForCategory(defaultCategory),
+    shade: "",
+    finish: "",
+    sellingPrice: "",
+    unitCost: "",
+    quantityPurchased: "1",
+  };
 }
 
 interface BatchItem {
@@ -99,13 +144,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
 
   // Add Item to Batch Sheet
   const [isAddItemOpen, setIsAddItemOpen] = useState(false);
-  const [addMode, setAddMode] = useState<"search" | "new">("search");
+  const [addMode, setAddMode] = useState<"search" | "new" | "bulk">("search");
   const [addItemSubmitting, setAddItemSubmitting] = useState(false);
   const [addItemError, setAddItemError] = useState<string | null>(null);
+  const [addItemSuccess, setAddItemSuccess] = useState<string | null>(null);
+  const [lastUsedCategory, setLastUsedCategory] = useState("Perfumes");
 
   // Search existing product state
   const [productQuery, setProductQuery] = useState("");
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [allCatalogProducts, setAllCatalogProducts] = useState<Product[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   // Form Fields for Item
@@ -119,9 +167,17 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [newBrand, setNewBrand] = useState("");
   const [newSize, setNewSize] = useState("100ml");
   const [newCategory, setNewCategory] = useState("Perfumes");
+  const [newCustomCategory, setNewCustomCategory] = useState("");
+  const [newShade, setNewShade] = useState("");
+  const [newFinish, setNewFinish] = useState("");
   const [newSku, setNewSku] = useState("");
   const [newBarcode, setNewBarcode] = useState("");
   const [newSellingPrice, setNewSellingPrice] = useState("");
+
+  // Multi-row Bulk Entry State
+  const [bulkRows, setBulkRows] = useState<BulkDraftRow[]>([createEmptyBulkRow("Perfumes")]);
+  const [bulkZeroCostConfirmed, setBulkZeroCostConfirmed] = useState(false);
+  const [bulkZeroCostReason, setBulkZeroCostReason] = useState("");
 
   // Camera Scanner
   const [showCamera, setShowCamera] = useState(false);
@@ -162,6 +218,12 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       .then((r) => r.json())
       .then((j) => {
         if (j.success) setSuppliers(j.data || []);
+      })
+      .catch(() => {});
+    fetch("/api/products?includeArchived=true")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.success) setAllCatalogProducts(j.data || []);
       })
       .catch(() => {});
   }, [fetchBatch]);
@@ -226,12 +288,12 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     }
   };
 
-  const handleAddExistingProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitExistingProduct = async (keepOpen: boolean) => {
     if (!selectedProduct) return;
     setAddItemError(null);
+    setAddItemSuccess(null);
 
-    const qty = parseInt(itemQuantity);
+    const qty = parseInt(itemQuantity, 10);
     if (isNaN(qty) || qty <= 0) {
       setAddItemError("Quantity must be greater than 0.");
       return;
@@ -264,11 +326,17 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       const json = await res.json();
       if (json.success) {
         await fetchBatch();
-        setIsAddItemOpen(false);
+        const addedName = selectedProduct.name;
         setSelectedProduct(null);
         setProductQuery("");
+        setItemQuantity("1");
         setItemZeroCostConfirmed(false);
         setItemZeroCostReason("");
+        if (keepOpen) {
+          setAddItemSuccess(`Added ${qty} × ${addedName}. Pick the next item below.`);
+        } else {
+          setIsAddItemOpen(false);
+        }
       } else {
         setAddItemError(json.error || "Failed to add item to batch");
       }
@@ -279,10 +347,21 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     }
   };
 
-  const handleAddNewProductToBatch = async (e: React.FormEvent) => {
+  const handleAddExistingProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAddItemError(null);
+    await submitExistingProduct(false);
+  };
 
+  const submitNewProductToBatch = async (keepOpen: boolean) => {
+    setAddItemError(null);
+    setAddItemSuccess(null);
+
+    const resolvedCategory =
+      newCategory === "__custom__" ? newCustomCategory.trim() : newCategory.trim();
+    if (!resolvedCategory) {
+      setAddItemError("Please select or enter a product category.");
+      return;
+    }
     if (!newName.trim()) {
       setAddItemError("Product name is required.");
       return;
@@ -292,7 +371,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       setAddItemError("Valid selling price is required.");
       return;
     }
-    const qty = parseInt(itemQuantity);
+    const qty = parseInt(itemQuantity, 10);
     if (isNaN(qty) || qty <= 0) {
       setAddItemError("Quantity must be greater than 0.");
       return;
@@ -307,17 +386,19 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       return;
     }
 
+    const beauty = isBeautyCategory(resolvedCategory);
     setAddItemSubmitting(true);
     try {
-      // 1. Create product
       const prodRes = await fetch("/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: newName.trim(),
           brand: newBrand.trim() || undefined,
-          size: newSize || undefined,
-          category: newCategory || undefined,
+          size: newSize.trim() || undefined,
+          shade: beauty ? newShade.trim() || undefined : undefined,
+          finish: beauty ? newFinish.trim() || undefined : undefined,
+          category: resolvedCategory,
           sku: newSku.trim() || undefined,
           barcode: newBarcode.trim() || undefined,
           sellingPrice: sellPrice,
@@ -332,7 +413,6 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         return;
       }
 
-      // 2. Add to batch
       const itemRes = await fetch(`/api/batches/${batchId}/items`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -349,17 +429,171 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       const itemJson = await itemRes.json();
       if (itemJson.success) {
         await fetchBatch();
-        setIsAddItemOpen(false);
-        setNewName("");
-        setNewBrand("");
-        setNewSellingPrice("");
-        setItemZeroCostConfirmed(false);
-        setItemZeroCostReason("");
+        setLastUsedCategory(resolvedCategory);
+        const createdLabel = newName.trim();
+        setAllCatalogProducts((prev) => [prodJson.data, ...prev]);
+        if (keepOpen) {
+          // Keep Category, Brand, Size, Selling Price, and Unit Cost prefilled for rapid variant entry
+          setNewName("");
+          setNewShade("");
+          setNewSku("");
+          setNewBarcode("");
+          setItemQuantity("1");
+          setItemZeroCostConfirmed(false);
+          setItemZeroCostReason("");
+          setAddItemSuccess(`Saved ${qty} × ${createdLabel} (${resolvedCategory}). Enter next item below.`);
+        } else {
+          setIsAddItemOpen(false);
+          setNewName("");
+          setNewBrand("");
+          setNewShade("");
+          setNewFinish("");
+          setNewSku("");
+          setNewBarcode("");
+          setNewSellingPrice("");
+          setItemZeroCostConfirmed(false);
+          setItemZeroCostReason("");
+        }
       } else {
         setAddItemError(itemJson.error || "Product created but failed to link to batch");
       }
     } catch (err: any) {
       setAddItemError(err.message || "Server error");
+    } finally {
+      setAddItemSubmitting(false);
+    }
+  };
+
+  const handleAddNewProductToBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitNewProductToBatch(false);
+  };
+
+  const updateBulkRow = (localId: string, patch: Partial<BulkDraftRow>) => {
+    setBulkRows((prev) =>
+      prev.map((row) => (row.localId === localId ? { ...row, ...patch } : row))
+    );
+  };
+
+  const duplicateBulkRow = (row: BulkDraftRow) => {
+    const copy: BulkDraftRow = {
+      ...row,
+      localId: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      shade: "",
+    };
+    setBulkRows((prev) => {
+      const idx = prev.findIndex((r) => r.localId === row.localId);
+      if (idx === -1) return [...prev, copy];
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+  };
+
+  const removeBulkRow = (localId: string) => {
+    setBulkRows((prev) => (prev.length > 1 ? prev.filter((r) => r.localId !== localId) : prev));
+  };
+
+  const handleBulkSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddItemError(null);
+    setAddItemSuccess(null);
+
+    const hasZeroCostRow = bulkRows.some((r) => {
+      const c = parseFloat(r.unitCost || "0");
+      return Number.isFinite(c) && Math.round(c * 100) === 0;
+    });
+
+    if (
+      hasZeroCostRow &&
+      (!bulkZeroCostConfirmed || bulkZeroCostReason.trim().length < 3)
+    ) {
+      setAddItemError(
+        "One or more rows have GH₵0 unit cost. Please confirm zero cost and enter a brief reason."
+      );
+      return;
+    }
+
+    const payloadLines = [];
+    for (let i = 0; i < bulkRows.length; i++) {
+      const r = bulkRows[i];
+      const qty = parseInt(r.quantityPurchased, 10);
+      const cost = parseFloat(r.unitCost || "0");
+      if (isNaN(qty) || qty <= 0) {
+        setAddItemError(`Row ${i + 1}: Quantity must be at least 1.`);
+        return;
+      }
+      if (isNaN(cost) || cost < 0) {
+        setAddItemError(`Row ${i + 1}: Unit cost must be 0 or greater.`);
+        return;
+      }
+      const isZero = Math.round(cost * 100) === 0;
+      if (r.mode === "existing") {
+        if (!r.productId) {
+          setAddItemError(`Row ${i + 1}: Select an existing product.`);
+          return;
+        }
+        payloadLines.push({
+          mode: "existing",
+          productId: r.productId,
+          quantityPurchased: qty,
+          unitCost: cost,
+          isZeroCostConfirmed: isZero ? bulkZeroCostConfirmed : false,
+          zeroCostConfirmationReason: isZero ? bulkZeroCostReason.trim() : undefined,
+        });
+      } else {
+        if (!r.name.trim()) {
+          setAddItemError(`Row ${i + 1}: Product name is required.`);
+          return;
+        }
+        const sellPrice = parseFloat(r.sellingPrice);
+        if (isNaN(sellPrice) || sellPrice <= 0) {
+          setAddItemError(`Row ${i + 1}: Selling price must be greater than 0.`);
+          return;
+        }
+        payloadLines.push({
+          mode: "new",
+          name: r.name.trim(),
+          brand: r.brand.trim() || undefined,
+          category: r.category.trim() || "Perfumes",
+          size: r.size.trim() || undefined,
+          shade: isBeautyCategory(r.category) ? r.shade.trim() || undefined : undefined,
+          finish: isBeautyCategory(r.category) ? r.finish.trim() || undefined : undefined,
+          sellingPrice: sellPrice,
+          quantityPurchased: qty,
+          unitCost: cost,
+          isZeroCostConfirmed: isZero ? bulkZeroCostConfirmed : false,
+          zeroCostConfirmationReason: isZero ? bulkZeroCostReason.trim() : undefined,
+        });
+      }
+    }
+
+    setAddItemSubmitting(true);
+    try {
+      const res = await fetch(`/api/batches/${batchId}/items/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lines: payloadLines }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setAddItemError(json.error || "Failed to save bulk items");
+        return;
+      }
+
+      await fetchBatch();
+      fetch("/api/products?includeArchived=true")
+        .then((r) => r.json())
+        .then((j) => {
+          if (j.success) setAllCatalogProducts(j.data || []);
+        })
+        .catch(() => {});
+      setBulkRows([createEmptyBulkRow(lastUsedCategory)]);
+      setBulkZeroCostConfirmed(false);
+      setBulkZeroCostReason("");
+      setIsAddItemOpen(false);
+    } catch (err: any) {
+      setAddItemError(err?.message || "Server error saving bulk items");
     } finally {
       setAddItemSubmitting(false);
     }
@@ -473,6 +707,34 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const sellThroughRate = totalPurchased > 0 ? Math.round((totalSold / totalPurchased) * 100) : 0;
   const isCompleted = batch.status === "COMPLETED";
 
+  const categoryBreakdownMap = new Map<string, number>();
+  for (const item of items) {
+    const cat = item.product.category || "Uncategorized";
+    categoryBreakdownMap.set(cat, (categoryBreakdownMap.get(cat) || 0) + 1);
+  }
+  const categoryBreakdownText = Array.from(categoryBreakdownMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([cat, count]) => `${count} ${cat}`)
+    .join(" · ");
+
+  const newResolvedCategory =
+    newCategory === "__custom__" ? newCustomCategory.trim() : newCategory;
+  const newIsBeauty = isBeautyCategory(newResolvedCategory);
+  const newSizePresets = getSizePresetsForCategory(newResolvedCategory);
+
+  const bulkTotalUnits = bulkRows.reduce(
+    (sum, r) => sum + (parseInt(r.quantityPurchased, 10) || 0),
+    0
+  );
+  const bulkTotalCost = bulkRows.reduce(
+    (sum, r) =>
+      sum + (parseInt(r.quantityPurchased, 10) || 0) * (parseFloat(r.unitCost || "0") || 0),
+    0
+  );
+  const bulkHasZeroCost = bulkRows.some(
+    (r) => r.unitCost !== "" && Math.round((parseFloat(r.unitCost || "0") || 0) * 100) === 0
+  );
+
   return (
     <div className="space-y-6 pb-24 md:pb-8">
       {/* Top Breadcrumb & Actions Bar */}
@@ -530,6 +792,10 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   setProductQuery("");
                   setItemQuantity("1");
                   setItemUnitCost("0");
+                  setNewCategory(lastUsedCategory);
+                  setNewSize(getDefaultSizeForCategory(lastUsedCategory));
+                  setAddItemError(null);
+                  setAddItemSuccess(null);
                   setIsAddItemOpen(true);
                 }}
               >
@@ -588,7 +854,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           <div>
             <h3 className="text-sm font-semibold text-foreground">Shipment Manifest</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {items.length} unique perfume lines in this consignment
+              {items.length} product line{items.length === 1 ? "" : "s"}
+              {categoryBreakdownText ? ` · ${categoryBreakdownText}` : ""}
             </p>
           </div>
         </div>
@@ -596,7 +863,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         {items.length === 0 ? (
           <div className="py-12 text-center text-muted-foreground">
             <p className="text-sm font-medium">No products added yet</p>
-            <p className="text-xs mt-1">Click &quot;Add Items&quot; to log perfume bottles into this batch</p>
+            <p className="text-xs mt-1">Click &quot;Add Items&quot; to log perfumes, lip gloss, lip liner, deodorants &amp; more</p>
           </div>
         ) : (
           <div>
@@ -606,6 +873,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground border-b border-border">
                   <tr>
                     <th className="py-3 px-4">Product Line</th>
+                    <th className="py-3 px-4">Category</th>
                     <th className="py-3 px-4">SKU</th>
                     <th className="py-3 px-4 text-right">Unit Cost</th>
                     <th className="py-3 px-4 text-right">Remaining Stock</th>
@@ -628,8 +896,20 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
 
                     return (
                       <tr key={item.id} className="hover:bg-muted/30 transition-colors">
-                        <td className="py-3 px-4 font-medium text-foreground">
-                          {item.product.name}
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-foreground">{item.product.name}</div>
+                          {(item.product.shade || item.product.finish || item.product.size) && (
+                            <div className="text-[11px] text-muted-foreground mt-0.5">
+                              {[item.product.shade, item.product.finish, item.product.size]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant="outline" className="text-[10px] whitespace-nowrap">
+                            {item.product.category || "Uncategorized"}
+                          </Badge>
                         </td>
                         <td className="py-3 px-4 text-xs text-muted-foreground">
                           {item.product.sku || "—"}
@@ -691,8 +971,15 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   <div key={item.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm font-medium text-foreground">{item.product.name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="text-sm font-medium text-foreground">{item.product.name}</div>
+                          <Badge variant="outline" className="text-[10px]">
+                            {item.product.category || "Uncategorized"}
+                          </Badge>
+                        </div>
                         <div className="text-xs text-muted-foreground mt-0.5">
+                          {[item.product.shade, item.product.size].filter(Boolean).join(" • ")}
+                          {(item.product.shade || item.product.size) ? " • " : ""}
                           {item.product.sku ? `SKU: ${item.product.sku} • ` : ""}
                           Unit Cost: {formatCurrency(item.unitCost)}
                         </div>
@@ -779,8 +1066,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       <Sheet
         isOpen={isAddItemOpen}
         onClose={() => setIsAddItemOpen(false)}
-        title="Add Inventory Item to Shipment"
-        description="Select from existing catalog or register a new perfume SKU"
+        title="Add Inventory Items to Shipment"
+        description="Pick existing SKUs, create a new product, or enter multiple rows at once"
       >
         <div className="space-y-4 pt-2">
           {addItemError && (
@@ -790,29 +1077,55 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             </div>
           )}
 
+          {addItemSuccess && (
+            <div className="p-3 rounded-xl bg-success/10 text-success border border-success/30 text-xs font-semibold">
+              {addItemSuccess}
+            </div>
+          )}
+
           {/* Mode Switcher */}
-          <div className="inline-flex p-1 bg-muted rounded-xl border border-border w-full">
+          <div className="inline-flex p-1 bg-muted rounded-xl border border-border w-full gap-1">
             <button
               type="button"
-              onClick={() => setAddMode("search")}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              onClick={() => {
+                setAddMode("search");
+                setAddItemError(null);
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
                 addMode === "search"
                   ? "bg-card text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Existing Catalog SKU
+              Existing SKU
             </button>
             <button
               type="button"
-              onClick={() => setAddMode("new")}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              onClick={() => {
+                setAddMode("new");
+                setAddItemError(null);
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
                 addMode === "new"
                   ? "bg-card text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Create New Perfume
+              New Product
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAddMode("bulk");
+                setAddItemError(null);
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                addMode === "bulk"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Multi-Item ({bulkRows.length})
             </button>
           </div>
 
@@ -823,7 +1136,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   <SearchField
                     value={productQuery}
                     onChange={setProductQuery}
-                    placeholder="Search existing perfumes by name or SKU..."
+                    placeholder="Search existing products by name, shade, or SKU..."
                   />
 
                   {catalogProducts.length > 0 && (
@@ -835,13 +1148,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                           onClick={() => {
                             setSelectedProduct(p);
                             setItemUnitCost(p.defaultCostPriceNum?.toString() || "0");
+                            setAddItemSuccess(null);
                           }}
                           className="w-full text-left p-2.5 rounded-xl border border-border/80 hover:border-primary/60 hover:bg-muted/40 transition-all flex items-center justify-between"
                         >
                           <div>
                             <div className="text-xs font-bold text-foreground">{p.name}</div>
                             <div className="text-[11px] text-muted-foreground">
-                              {p.sku || p.category || "Perfume"}
+                              {[p.category || "Uncategorized", p.shade, p.size, p.sku]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           </div>
                           <Plus className="w-4 h-4 text-primary" />
@@ -855,7 +1171,9 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   <div>
                     <div className="text-xs font-bold text-foreground">{selectedProduct.name}</div>
                     <div className="text-[11px] text-muted-foreground">
-                      {selectedProduct.sku && `SKU: ${selectedProduct.sku}`}
+                      {[selectedProduct.category, selectedProduct.shade, selectedProduct.size, selectedProduct.sku && `SKU: ${selectedProduct.sku}`]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   </div>
                   <Button
@@ -873,7 +1191,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <Input
-                      label="Quantity Purchased (Bottles)"
+                      label="Quantity Purchased (Units)"
                       type="number"
                       min="1"
                       value={itemQuantity}
@@ -909,21 +1227,29 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                           label="Zero-Cost Confirmation Reason"
                           value={itemZeroCostReason}
                           onChange={(e) => setItemZeroCostReason(e.target.value)}
-                          placeholder="e.g., Supplier promotional bonus bottles"
+                          placeholder="e.g., Supplier promotional bonus stock"
                           required
                         />
                       )}
                     </div>
                   )}
 
-                  <div className="pt-2 flex gap-3">
+                  <div className="pt-2 flex flex-wrap gap-2">
                     <Button
                       type="button"
                       variant="outline"
-                      className="flex-1"
                       onClick={() => setIsAddItemOpen(false)}
                     >
                       Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="flex-1 font-semibold"
+                      isLoading={addItemSubmitting}
+                      onClick={() => submitExistingProduct(true)}
+                    >
+                      Save &amp; Add Next
                     </Button>
                     <Button
                       type="submit"
@@ -937,13 +1263,53 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 </>
               )}
             </form>
-          ) : (
+          ) : addMode === "new" ? (
             <form onSubmit={handleAddNewProductToBatch} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-foreground block">
+                  Category *
+                </label>
+                <select
+                  value={newCategory}
+                  onChange={(e) => {
+                    const nextCat = e.target.value;
+                    setNewCategory(nextCat);
+                    if (nextCat !== "__custom__") {
+                      setNewSize(getDefaultSizeForCategory(nextCat));
+                    }
+                  }}
+                  className="w-full h-10 px-3 rounded-xl border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  {PRODUCT_CATEGORY_GROUPS.map((group) => (
+                    <optgroup key={group.department} label={group.label}>
+                      {group.categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <option value="__custom__">Custom Category...</option>
+                </select>
+                {newCategory === "__custom__" && (
+                  <Input
+                    value={newCustomCategory}
+                    onChange={(e) => setNewCustomCategory(e.target.value)}
+                    placeholder="Enter custom category"
+                    required
+                  />
+                )}
+              </div>
+
               <Input
-                label="Perfume Name"
+                label="Product Name *"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. Baccarat Rouge 540 Extrait"
+                placeholder={
+                  newIsBeauty
+                    ? "e.g. Velvet Shine Lip Gloss"
+                    : "e.g. Baccarat Rouge 540 Extrait"
+                }
                 required
               />
 
@@ -952,24 +1318,62 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   label="Brand / House"
                   value={newBrand}
                   onChange={(e) => setNewBrand(e.target.value)}
-                  placeholder="e.g. MFK"
+                  placeholder={newIsBeauty ? "e.g. Fenty / Avencia" : "e.g. MFK"}
                 />
-                <Select
-                  label="Size"
-                  value={newSize}
-                  onChange={(e) => setNewSize(e.target.value)}
-                  options={[
-                    { value: "30ml", label: "30ml" },
-                    { value: "50ml", label: "50ml" },
-                    { value: "100ml", label: "100ml" },
-                    { value: "200ml", label: "200ml" },
-                  ]}
-                />
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">
+                    {newIsBeauty ? "Size / Weight" : "Size"}
+                  </label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={newSizePresets.includes(newSize) ? newSize : "__custom__"}
+                      onChange={(e) => {
+                        if (e.target.value !== "__custom__") {
+                          setNewSize(e.target.value);
+                        }
+                      }}
+                      className="w-24 h-10 px-1.5 rounded-xl border border-border bg-background text-[11px] text-foreground shrink-0"
+                    >
+                      {newSizePresets.map((preset) => (
+                        <option key={preset} value={preset}>
+                          {preset}
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom</option>
+                    </select>
+                    <Input
+                      value={newSize}
+                      onChange={(e) => setNewSize(e.target.value)}
+                      placeholder={newIsBeauty ? "8ml" : "100ml"}
+                      className="flex-1"
+                    />
+                  </div>
+                </div>
               </div>
+
+              {newIsBeauty && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    label="Shade / Color"
+                    value={newShade}
+                    onChange={(e) => setNewShade(e.target.value)}
+                    placeholder="e.g. Clear, Brown Sugar"
+                  />
+                  <Select
+                    label="Finish"
+                    value={newFinish}
+                    onChange={(e) => setNewFinish(e.target.value)}
+                    options={[
+                      { value: "", label: "Select finish..." },
+                      ...PRODUCT_FINISH_OPTIONS.map((f) => ({ value: f, label: f })),
+                    ]}
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <Input
-                  label="Selling Price (GH₵)"
+                  label="Selling Price (GH₵) *"
                   type="number"
                   step="any"
                   min="0"
@@ -991,7 +1395,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
               </div>
 
               <Input
-                label="Quantity in this Shipment (Bottles)"
+                label="Quantity in this Shipment (Units)"
                 type="number"
                 min="1"
                 value={itemQuantity}
@@ -1024,7 +1428,282 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 </div>
               )}
 
-              <div className="pt-2 flex gap-3">
+              <div className="pt-2 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsAddItemOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1 font-semibold"
+                  isLoading={addItemSubmitting}
+                  onClick={() => submitNewProductToBatch(true)}
+                >
+                  Save &amp; Add Another
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="flex-1 font-semibold"
+                  isLoading={addItemSubmitting}
+                >
+                  Create &amp; Add
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleBulkSubmit} className="space-y-3">
+              <div className="text-[11px] text-muted-foreground">
+                Add multiple perfumes, lip glosses, lip liners, or deodorants in one go. Use the copy icon on any row to duplicate settings for multiple shades.
+              </div>
+
+              <div className="space-y-3 max-h-[52vh] overflow-y-auto pr-1">
+                {bulkRows.map((row, idx) => {
+                  const rowIsBeauty = isBeautyCategory(row.category);
+                  return (
+                    <div
+                      key={row.localId}
+                      className="p-3 rounded-xl border border-border bg-secondary/20 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-foreground">
+                            Row {idx + 1}
+                          </span>
+                          <select
+                            value={row.mode}
+                            onChange={(e) =>
+                              updateBulkRow(row.localId, {
+                                mode: e.target.value as "new" | "existing",
+                              })
+                            }
+                            className="h-7 px-2 rounded-md border border-border bg-background text-[11px] font-medium"
+                          >
+                            <option value="new">New Product</option>
+                            <option value="existing">Existing SKU</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => duplicateBulkRow(row)}
+                            title="Duplicate row (great for shades)"
+                            className="p-1.5 rounded-md border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          {bulkRows.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeBulkRow(row.localId)}
+                              title="Remove row"
+                              className="p-1.5 rounded-md border border-border bg-background hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {row.mode === "existing" ? (
+                        <select
+                          value={row.productId}
+                          onChange={(e) => {
+                            const selected = allCatalogProducts.find(
+                              (p) => p.id === e.target.value
+                            );
+                            updateBulkRow(row.localId, {
+                              productId: e.target.value,
+                              productLabel: selected?.name || "",
+                              unitCost:
+                                selected?.defaultCostPriceNum !== undefined
+                                  ? String(selected.defaultCostPriceNum)
+                                  : row.unitCost,
+                            });
+                          }}
+                          className="w-full h-9 px-2.5 rounded-lg border border-border bg-background text-xs"
+                          required
+                        >
+                          <option value="">Select existing product...</option>
+                          {allCatalogProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.category || "Uncategorized"}
+                              {p.shade ? ` · ${p.shade}` : ""}
+                              {p.size ? ` · ${p.size}` : ""})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <select
+                              value={row.category}
+                              onChange={(e) => {
+                                const nextCat = e.target.value;
+                                updateBulkRow(row.localId, {
+                                  category: nextCat,
+                                  size: getDefaultSizeForCategory(nextCat),
+                                });
+                              }}
+                              className="w-full h-9 px-2.5 rounded-lg border border-border bg-background text-xs font-medium"
+                            >
+                              {PRODUCT_CATEGORY_GROUPS.map((group) => (
+                                <optgroup key={group.department} label={group.label}>
+                                  {group.categories.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {cat}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </select>
+                            <Input
+                              value={row.name}
+                              onChange={(e) =>
+                                updateBulkRow(row.localId, { name: e.target.value })
+                              }
+                              placeholder="Product name *"
+                              className="h-9 text-xs"
+                              required
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            <Input
+                              value={row.brand}
+                              onChange={(e) =>
+                                updateBulkRow(row.localId, { brand: e.target.value })
+                              }
+                              placeholder="Brand"
+                              className="h-9 text-xs"
+                            />
+                            <Input
+                              value={row.size}
+                              onChange={(e) =>
+                                updateBulkRow(row.localId, { size: e.target.value })
+                              }
+                              placeholder={rowIsBeauty ? "8ml / 1.2g" : "100ml"}
+                              className="h-9 text-xs"
+                            />
+                            {rowIsBeauty && (
+                              <Input
+                                value={row.shade}
+                                onChange={(e) =>
+                                  updateBulkRow(row.localId, { shade: e.target.value })
+                                }
+                                placeholder="Shade (e.g. Nude)"
+                                className="h-9 text-xs col-span-2 sm:col-span-1"
+                              />
+                            )}
+                          </div>
+                        </>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {row.mode === "new" ? (
+                          <Input
+                            label="Sell Price"
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={row.sellingPrice}
+                            onChange={(e) =>
+                              updateBulkRow(row.localId, { sellingPrice: e.target.value })
+                            }
+                            placeholder="GH₵"
+                            className="h-9 text-xs"
+                            required
+                          />
+                        ) : (
+                          <div className="flex items-end pb-2 text-[11px] text-muted-foreground">
+                            Existing SKU
+                          </div>
+                        )}
+                        <Input
+                          label="Unit Cost"
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={row.unitCost}
+                          onChange={(e) =>
+                            updateBulkRow(row.localId, { unitCost: e.target.value })
+                          }
+                          placeholder="GH₵"
+                          className="h-9 text-xs"
+                          required
+                        />
+                        <Input
+                          label="Qty"
+                          type="number"
+                          min="1"
+                          value={row.quantityPurchased}
+                          onChange={(e) =>
+                            updateBulkRow(row.localId, {
+                              quantityPurchased: e.target.value,
+                            })
+                          }
+                          className="h-9 text-xs"
+                          required
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full gap-1.5"
+                onClick={() =>
+                  setBulkRows((prev) => [
+                    ...prev,
+                    createEmptyBulkRow(prev[prev.length - 1]?.category || lastUsedCategory),
+                  ])
+                }
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Another Row</span>
+              </Button>
+
+              {bulkHasZeroCost && (
+                <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2">
+                  <label className="flex items-start gap-2 text-xs font-medium text-foreground cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkZeroCostConfirmed}
+                      onChange={(e) => setBulkZeroCostConfirmed(e.target.checked)}
+                      className="mt-0.5 rounded border-border"
+                    />
+                    <span>Confirm genuine zero cost for GH₵0 rows.</span>
+                  </label>
+                  {bulkZeroCostConfirmed && (
+                    <Input
+                      value={bulkZeroCostReason}
+                      onChange={(e) => setBulkZeroCostReason(e.target.value)}
+                      placeholder="Brief reason (e.g., vendor bonus items)"
+                      required
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="p-2.5 rounded-lg bg-muted/40 border border-border flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  {bulkRows.length} line{bulkRows.length === 1 ? "" : "s"} · {bulkTotalUnits} unit
+                  {bulkTotalUnits === 1 ? "" : "s"}
+                </span>
+                <span className="font-bold text-foreground tabular-nums">
+                  {formatCurrency(Math.round(bulkTotalCost * 100) / 100)}
+                </span>
+              </div>
+
+              <div className="pt-1 flex gap-3">
                 <Button
                   type="button"
                   variant="outline"
@@ -1039,7 +1718,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                   className="flex-1 font-semibold"
                   isLoading={addItemSubmitting}
                 >
-                  Create & Add
+                  Save All ({bulkRows.length}) to Batch
                 </Button>
               </div>
             </form>
@@ -1087,7 +1766,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
               </div>
 
               <Input
-                label="Quantity Purchased (Total Bottles in Shipment)"
+                label="Quantity Purchased (Total Units in Shipment)"
                 type="number"
                 min={Math.max(1, consumedUnits)}
                 value={editItemQty}

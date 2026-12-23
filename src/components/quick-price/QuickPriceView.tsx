@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Share2,
   Sparkles,
   Wifi,
   WifiOff,
@@ -29,6 +30,7 @@ import {
   searchQuickPriceIndex,
 } from "@/lib/quick-price";
 import { useQuickPrice } from "./QuickPriceProvider";
+import { WhatsAppStatusShareSheet } from "@/components/products/WhatsAppStatusShareSheet";
 
 export interface QuickPriceViewProps {
   mode: "overlay" | "page";
@@ -52,6 +54,7 @@ export function QuickPriceView({ mode, onClose }: QuickPriceViewProps) {
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [sharingProduct, setSharingProduct] = useState<QuickPriceProduct | null>(null);
   const [copiedFeedback, setCopiedFeedback] = useState<{
     id: string;
     kind: "price" | "full";
@@ -432,6 +435,16 @@ export function QuickPriceView({ mode, onClose }: QuickPriceViewProps) {
                             {product.brand && (product.size || product.concentration) && (
                               <span aria-hidden="true">•</span>
                             )}
+                            {product.shade && (
+                              <span className="px-2 py-0.5 rounded-full bg-secondary border border-border text-[11px] font-semibold text-foreground">
+                                {product.shade}
+                              </span>
+                            )}
+                            {product.finish && (
+                              <span className="px-2 py-0.5 rounded-full bg-secondary/70 border border-border/70 text-[11px] font-medium text-muted-foreground">
+                                {product.finish}
+                              </span>
+                            )}
                             {product.size && (
                               <span className="px-2 py-0.5 rounded-full bg-secondary border border-border text-[11px] font-semibold text-foreground">
                                 {product.size}
@@ -534,6 +547,15 @@ export function QuickPriceView({ mode, onClose }: QuickPriceViewProps) {
 
                     <button
                       type="button"
+                      onClick={() => setSharingProduct(product)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 rounded-full text-xs font-medium border border-border bg-card text-foreground hover:bg-secondary transition-all active:scale-95"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Status Share</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleOpenProductDetails(product)}
                       className="inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[34px] px-3 rounded-full text-xs font-medium border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-all active:scale-95"
                     >
@@ -558,6 +580,12 @@ export function QuickPriceView({ mode, onClose }: QuickPriceViewProps) {
           </>
         )}
       </div>
+
+      <WhatsAppStatusShareSheet
+        product={sharingProduct}
+        isOpen={!!sharingProduct}
+        onClose={() => setSharingProduct(null)}
+      />
     </div>
   );
 }

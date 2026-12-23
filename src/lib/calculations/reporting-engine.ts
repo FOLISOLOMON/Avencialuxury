@@ -822,9 +822,9 @@ export function deriveSaleFinancials(sale: FinancialSaleInput): DerivedSaleFinan
     const netCogs = Math.max(0, costPesewas - clampedReversedCogs);
 
     const productId = raw.productId || raw.product?.id || raw.productName || raw.product?.name || raw.id;
-    const productName = raw.productName || raw.product?.name || "Perfume";
+    const productName = raw.productName || raw.product?.name || "Product";
     const sku = raw.sku || raw.product?.sku || "-";
-    const category = raw.category || raw.product?.category || "Perfumes";
+    const category = raw.category || raw.product?.category || "Uncategorized";
     const batchId = raw.batchId ?? raw.batch?.id ?? null;
     const batchReference = raw.batchReference ?? raw.batch?.reference ?? null;
 

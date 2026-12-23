@@ -136,7 +136,7 @@ export function MostRequestedIndex({
                 [04] Client Favorites
               </span>
               <SplitHeading
-                text="Most Requested Perfumes"
+                text="Most Requested"
                 as="h2"
                 className="sf-serif text-4xl sm:text-5xl font-normal text-black"
               />
@@ -174,7 +174,7 @@ export function MostRequestedIndex({
                           {p.name}
                         </Link>
                         <p className="sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500 mt-1">
-                          {[p.brand, p.size, p.concentration]
+                          {[p.brand, p.shade || p.size, p.finish || p.concentration || p.category]
                             .filter(Boolean)
                             .join(" · ")}
                         </p>

@@ -116,6 +116,62 @@ export function buildStorefrontProductUrl(
   }
 
   const origin = baseUrl ? resolveStorefrontOrigin(baseUrl) : getStorefrontBaseUrl();
-  const slug = buildCanonicalProductSlug(product.name?.trim() || "fragrance", id);
+  const slug = buildCanonicalProductSlug(product.name?.trim() || "product", id);
   return `${origin}/shop/${slug}`;
+}
+
+export interface WhatsAppStatusCaptionProduct {
+  name: string;
+  brand?: string | null;
+  category?: string | null;
+  size?: string | null;
+  shade?: string | null;
+  finish?: string | null;
+  concentration?: string | null;
+  sellingPrice: number;
+  currency?: string | null;
+  availableQuantity?: number | null;
+  description?: string | null;
+}
+
+/**
+ * Generates a crisp, ready-to-post WhatsApp Status caption featuring
+ * product name, GH₵ selling price, compact details, and direct website link.
+ */
+export function buildWhatsAppStatusCaption(
+  product: WhatsAppStatusCaptionProduct,
+  productUrl?: string | null
+): string {
+  const currencyPrefix =
+    !product.currency || product.currency === "GHS" ? "GH₵" : `${product.currency} `;
+  const formattedPrice = Number.isFinite(product.sellingPrice)
+    ? `${currencyPrefix}${product.sellingPrice.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`
+    : "";
+
+  const details = [
+    product.brand?.trim(),
+    product.shade?.trim(),
+    product.finish?.trim(),
+    product.size?.trim(),
+    product.concentration?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const lines: string[] = [`✨ ${product.name.trim()}`];
+  if (details) {
+    lines.push(details);
+  }
+  if (formattedPrice) {
+    lines.push(`Price: ${formattedPrice}`);
+  }
+  if (productUrl && productUrl.trim()) {
+    lines.push("");
+    lines.push(`Order / view details: ${productUrl.trim()}`);
+  }
+
+  return lines.join("\n");
 }

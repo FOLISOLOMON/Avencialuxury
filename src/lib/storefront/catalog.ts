@@ -43,7 +43,11 @@ function isScentProfileColumnFallbackError(err: unknown): boolean {
     code === "P2022" ||
     name === "PrismaClientValidationError" ||
     ((msg.includes("Unknown field") || msg.includes("does not exist")) &&
-      (msg.includes("gender") || msg.includes("longevity") || msg.includes("sillage")))
+      (msg.includes("gender") ||
+        msg.includes("longevity") ||
+        msg.includes("sillage") ||
+        msg.includes("shade") ||
+        msg.includes("finish")))
   );
 }
 
@@ -58,7 +62,9 @@ function buildCatalogProductSelect(businessId: string, includeScentProfile: bool
     fragranceNotes: true,
     concentration: true,
     occasionTags: true,
-    ...(includeScentProfile ? { gender: true, longevity: true, sillage: true } : {}),
+    ...(includeScentProfile
+      ? { gender: true, longevity: true, sillage: true, shade: true, finish: true }
+      : {}),
     description: true,
     imageUrl: true,
     sellingPrice: true,

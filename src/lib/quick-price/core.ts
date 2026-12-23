@@ -12,6 +12,8 @@ export interface QuickPriceProduct {
   brand: string | null;
   size: string | null;
   concentration: string | null;
+  shade?: string | null;
+  finish?: string | null;
   category: string | null;
   sku: string | null;
   barcode: string | null;
@@ -60,6 +62,8 @@ export interface QuickPriceSearchEntry {
   sizeLower: string;
   sizeCompact: string;
   concentrationLower: string;
+  shadeLower: string;
+  finishLower: string;
   skuLower: string;
   barcodeLower: string;
   categoryLower: string;
@@ -380,14 +384,26 @@ export function buildQuickPriceSearchIndex(
     const brandLower = normalizeSearchText(product.brand || "");
     const sizeLower = normalizeSearchText(product.size || "");
     const concentrationLower = normalizeSearchText(product.concentration || "");
+    const shadeLower = normalizeSearchText(product.shade || "");
+    const finishLower = normalizeSearchText(product.finish || "");
     const skuLower = normalizeSearchText(product.sku || "");
     const barcodeLower = normalizeSearchText(product.barcode || "");
     const categoryLower = normalizeSearchText(product.category || "");
 
-    const fullNameParts = [brandLower, nameLower, sizeLower, concentrationLower].filter(Boolean);
+    const fullNameParts = [brandLower, nameLower, shadeLower, sizeLower, concentrationLower].filter(Boolean);
     const fullNameLower = normalizeSearchText(fullNameParts.join(" "));
     const combinedLower = normalizeSearchText(
-      [nameLower, brandLower, sizeLower, concentrationLower, skuLower, barcodeLower, categoryLower]
+      [
+        nameLower,
+        brandLower,
+        sizeLower,
+        concentrationLower,
+        shadeLower,
+        finishLower,
+        skuLower,
+        barcodeLower,
+        categoryLower,
+      ]
         .filter(Boolean)
         .join(" ")
     );
@@ -408,6 +424,8 @@ export function buildQuickPriceSearchIndex(
       sizeLower,
       sizeCompact: compactSearchText(sizeLower),
       concentrationLower,
+      shadeLower,
+      finishLower,
       skuLower,
       barcodeLower,
       categoryLower,
@@ -544,7 +562,9 @@ export function searchQuickPriceIndex(
       } else if (
         entry.sizeLower.includes(normQuery) ||
         entry.sizeCompact.includes(compactQuery) ||
-        entry.concentrationLower.includes(normQuery)
+        entry.concentrationLower.includes(normQuery) ||
+        (entry.shadeLower && entry.shadeLower.includes(normQuery)) ||
+        (entry.finishLower && entry.finishLower.includes(normQuery))
       ) {
         score = 190;
         matchReason = "partial";
@@ -674,6 +694,8 @@ export function sanitizeQuickPriceProduct(
       typeof raw.concentration === "string" && raw.concentration.trim()
         ? raw.concentration.trim()
         : null,
+    shade: typeof raw.shade === "string" && raw.shade.trim() ? raw.shade.trim() : null,
+    finish: typeof raw.finish === "string" && raw.finish.trim() ? raw.finish.trim() : null,
     category: typeof raw.category === "string" && raw.category.trim() ? raw.category.trim() : null,
     sku: typeof raw.sku === "string" && raw.sku.trim() ? raw.sku.trim() : null,
     barcode: typeof raw.barcode === "string" && raw.barcode.trim() ? raw.barcode.trim() : null,

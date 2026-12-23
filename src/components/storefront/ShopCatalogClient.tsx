@@ -13,6 +13,7 @@ import type {
   StorefrontCatalogFacets,
 } from "@/lib/storefront/types";
 import { filterAndSortStorefrontProducts } from "@/lib/storefront/catalog-core";
+import { isBeautyCategory, isFragranceCategory } from "@/lib/catalog/product-taxonomy";
 import { ProductCard } from "./ProductCard";
 import { StaggerGrid } from "./motion/StaggerGrid";
 
@@ -20,8 +21,10 @@ interface ShopCatalogClientProps {
   initialProducts: PublicStorefrontProduct[];
   facets: StorefrontCatalogFacets;
   soldOutCount?: number;
+  initialDepartment?: string;
   initialCategory?: string;
   initialFamily?: string;
+  initialFinish?: string;
   initialSearch?: string;
 }
 
@@ -29,13 +32,17 @@ export function ShopCatalogClient({
   initialProducts,
   facets,
   soldOutCount = 0,
+  initialDepartment = "",
   initialCategory = "",
   initialFamily = "",
+  initialFinish = "",
   initialSearch = "",
 }: ShopCatalogClientProps) {
   const [search, setSearch] = useState(initialSearch);
+  const [department, setDepartment] = useState(initialDepartment);
   const [category, setCategory] = useState(initialCategory);
   const [fragranceFamily, setFragranceFamily] = useState(initialFamily);
+  const [finish, setFinish] = useState(initialFinish);
   const [concentration, setConcentration] = useState("");
   const [gender, setGender] = useState("");
   const [brand, setBrand] = useState("");
@@ -53,7 +60,9 @@ export function ShopCatalogClient({
     const parsedMax = maxPrice.trim() ? Number(maxPrice) : null;
     return filterAndSortStorefrontProducts(initialProducts, {
       search,
+      department,
       category,
+      finish,
       fragranceFamily,
       concentration,
       gender,
@@ -62,11 +71,26 @@ export function ShopCatalogClient({
       includeOutOfStock: showSoldOut,
       sort,
     });
-  }, [initialProducts, search, category, fragranceFamily, concentration, gender, brand, maxPrice, showSoldOut, sort]);
+  }, [
+    initialProducts,
+    search,
+    department,
+    category,
+    finish,
+    fragranceFamily,
+    concentration,
+    gender,
+    brand,
+    maxPrice,
+    showSoldOut,
+    sort,
+  ]);
 
   const activeFilterCount = [
     search,
+    department,
     category,
+    finish,
     fragranceFamily,
     concentration,
     gender,
@@ -76,9 +100,19 @@ export function ShopCatalogClient({
   ].filter(Boolean).length;
   const hasActiveFilters = activeFilterCount > 0;
 
+  const isBeautyView =
+    department.toLowerCase() === "beauty" ||
+    (Boolean(category) && isBeautyCategory(category));
+  const isFragranceOnlyView =
+    !isBeautyView &&
+    (department.toLowerCase() === "fragrances" ||
+      (Boolean(category) && isFragranceCategory(category)));
+
   const clearAll = () => {
     setSearch("");
+    setDepartment("");
     setCategory("");
+    setFinish("");
     setFragranceFamily("");
     setConcentration("");
     setGender("");
@@ -86,6 +120,18 @@ export function ShopCatalogClient({
     setMaxPrice("");
     setShowSoldOut(false);
   };
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of initialProducts) {
+      if (!showSoldOut && p.availableQuantity <= 0) continue;
+      if (p.sellingPrice <= 0) continue;
+      if (p.category) {
+        map.set(p.category, (map.get(p.category) || 0) + 1);
+      }
+    }
+    return map;
+  }, [initialProducts, showSoldOut]);
 
   useEffect(() => {
     const drawer = drawerRef.current;
@@ -129,8 +175,8 @@ export function ShopCatalogClient({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by perfume, house, note, or occasion..."
-                aria-label="Search perfumes"
+                placeholder="Search by product, brand, shade, note, or category..."
+                aria-label="Search products"
                 className="w-full h-10 pl-10 pr-4 border border-black/20 bg-white text-xs text-black placeholder:text-neutral-400 focus:outline-none focus:border-black transition-colors"
               />
             </div>
@@ -163,7 +209,7 @@ export function ShopCatalogClient({
                       : "bg-white text-black border-black/25 hover:border-black"
                   }`}
                 >
-                  <span>Show Sold-Out Fragrances ({soldOutCount})</span>
+                  <span>Show Sold-Out Items ({soldOutCount})</span>
                 </button>
               )}
 
@@ -216,16 +262,70 @@ export function ShopCatalogClient({
             </div>
           </div>
 
-          {/* Quick Family Chip Strip */}
-          {facets.fragranceFamilies.length > 0 && (
+          {/* Primary Category Strip (always visible) */}
+          {facets.categories.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCategory("");
+                  setDepartment("");
+                  setFinish("");
+                }}
+                className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                  !category && !department
+                    ? "bg-black text-white border-black"
+                    : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                }`}
+              >
+                All
+              </button>
+              {facets.categories.map((cat) => {
+                const active = category.toLowerCase() === cat.toLowerCase();
+                const count = categoryCounts.get(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => {
+                      if (active) {
+                        setCategory("");
+                      } else {
+                        setCategory(cat);
+                        setDepartment("");
+                        if (isBeautyCategory(cat)) {
+                          setFragranceFamily("");
+                          setConcentration("");
+                          setGender("");
+                        } else {
+                          setFinish("");
+                        }
+                      }
+                    }}
+                    className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                      active
+                        ? "bg-black text-white border-black"
+                        : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                    }`}
+                  >
+                    {cat}
+                    {typeof count === "number" ? ` (${count})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Contextual Secondary Chip Strip: Fragrance Families (only for All or Fragrances) */}
+          {!isBeautyView && facets.fragranceFamilies.length > 0 && (
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
               <button
                 type="button"
                 onClick={() => setFragranceFamily("")}
-                className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                className={`shrink-0 px-2.5 py-1 border sf-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${
                   !fragranceFamily
-                    ? "bg-black text-white border-black"
-                    : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                    ? "bg-neutral-900 text-white border-neutral-900"
+                    : "bg-[#F4F4F4] text-neutral-600 border-black/10 hover:border-black hover:text-black"
                 }`}
               >
                 All Families
@@ -238,13 +338,47 @@ export function ShopCatalogClient({
                     key={family}
                     type="button"
                     onClick={() => setFragranceFamily(active ? "" : family)}
-                    className={`shrink-0 px-3 py-1.5 border sf-mono text-[10px] uppercase tracking-[0.18em] transition-colors ${
+                    className={`shrink-0 px-2.5 py-1 border sf-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${
                       active
-                        ? "bg-black text-white border-black"
-                        : "bg-white text-neutral-600 border-black/15 hover:border-black hover:text-black"
+                        ? "bg-neutral-900 text-white border-neutral-900"
+                        : "bg-[#F4F4F4] text-neutral-600 border-black/10 hover:border-black hover:text-black"
                     }`}
                   >
                     {family}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Contextual Secondary Chip Strip: Finishes (for Beauty views) */}
+          {isBeautyView && facets.finishes.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setFinish("")}
+                className={`shrink-0 px-2.5 py-1 border sf-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${
+                  !finish
+                    ? "bg-neutral-900 text-white border-neutral-900"
+                    : "bg-[#F4F4F4] text-neutral-600 border-black/10 hover:border-black hover:text-black"
+                }`}
+              >
+                All Finishes
+              </button>
+              {facets.finishes.map((fin) => {
+                const active = finish.toLowerCase() === fin.toLowerCase();
+                return (
+                  <button
+                    key={fin}
+                    type="button"
+                    onClick={() => setFinish(active ? "" : fin)}
+                    className={`shrink-0 px-2.5 py-1 border sf-mono text-[9px] uppercase tracking-[0.18em] transition-colors ${
+                      active
+                        ? "bg-neutral-900 text-white border-neutral-900"
+                        : "bg-[#F4F4F4] text-neutral-600 border-black/10 hover:border-black hover:text-black"
+                    }`}
+                  >
+                    {fin}
                   </button>
                 );
               })}
@@ -259,26 +393,28 @@ export function ShopCatalogClient({
             >
               {filtersOpen && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-1">
-                  <div>
-                    <label
-                      htmlFor="shop-filter-gender"
-                      className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
-                    >
-                      For Whom
-                    </label>
-                    <select
-                      id="shop-filter-gender"
-                      name="gender"
-                      value={gender}
-                      onChange={(e) => setGender(e.target.value)}
-                      className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
-                    >
-                      <option value="">All Genders</option>
-                      <option value="MEN">For Men</option>
-                      <option value="WOMEN">For Women</option>
-                      <option value="UNISEX">Unisex</option>
-                    </select>
-                  </div>
+                  {!isBeautyView && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-gender"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        For Whom
+                      </label>
+                      <select
+                        id="shop-filter-gender"
+                        name="gender"
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">All Genders</option>
+                        <option value="MEN">For Men</option>
+                        <option value="WOMEN">For Women</option>
+                        <option value="UNISEX">Unisex</option>
+                      </select>
+                    </div>
+                  )}
 
                   {facets.brands.length > 0 && (
                     <div>
@@ -330,7 +466,32 @@ export function ShopCatalogClient({
                     </div>
                   )}
 
-                  {facets.fragranceFamilies.length > 0 && (
+                  {!isFragranceOnlyView && facets.finishes.length > 0 && (
+                    <div>
+                      <label
+                        htmlFor="shop-filter-finish"
+                        className="block sf-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 mb-1"
+                      >
+                        Finish
+                      </label>
+                      <select
+                        id="shop-filter-finish"
+                        name="finish"
+                        value={finish}
+                        onChange={(e) => setFinish(e.target.value)}
+                        className="w-full h-10 px-3 border border-black/20 bg-white text-xs text-black focus:border-black focus:outline-none"
+                      >
+                        <option value="">Any Finish</option>
+                        {facets.finishes.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {!isBeautyView && facets.fragranceFamilies.length > 0 && (
                     <div>
                       <label
                         htmlFor="shop-filter-family"
@@ -355,7 +516,7 @@ export function ShopCatalogClient({
                     </div>
                   )}
 
-                  {facets.concentrations.length > 0 && (
+                  {!isBeautyView && facets.concentrations.length > 0 && (
                     <div>
                       <label
                         htmlFor="shop-filter-concentration"
@@ -407,7 +568,7 @@ export function ShopCatalogClient({
               <div className="flex items-center justify-between sf-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
                 <span>
                   Showing <strong className="text-black">{filtered.length}</strong>{" "}
-                  available {filtered.length === 1 ? "fragrance" : "fragrances"}
+                  available {filtered.length === 1 ? "item" : "items"}
                 </span>
                 {hasActiveFilters && (
                   <button
@@ -429,18 +590,18 @@ export function ShopCatalogClient({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-12 sm:py-16">
         {!hasActiveFilters && !filtersOpen && (
           <div className="mb-8 sf-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
-            Showing {filtered.length} curated bottles
+            Showing {filtered.length} curated items
           </div>
         )}
 
         {filtered.length === 0 ? (
           <div className="border border-black/20 bg-[#F4F4F4] px-6 py-20 text-center space-y-5">
             <h3 className="sf-serif text-3xl sm:text-4xl text-black">
-              No matching fragrances found
+              No matching products found
             </h3>
             <p className="text-sm text-neutral-600 max-w-md mx-auto">
               Adjust your search keywords or reset active filters to display all
-              currently available bottles.
+              currently available items.
             </p>
             {hasActiveFilters && (
               <button

@@ -13,6 +13,7 @@ import {
   Card,
   MetricCard,
   Badge,
+  FilterChips,
   Money,
   Pagination,
   usePagination,
@@ -80,6 +81,7 @@ export default function InventoryPage() {
 
   // Operational Filter Tabs (default to ACTIVE stock so closed-batch 0-unit items stay in History)
   const [activeTab, setActiveTab] = useState<"ACTIVE" | "LOW_STOCK" | "CLOSED_HISTORY" | "LEDGER">("ACTIVE");
+  const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [ledgerScope, setLedgerScope] = useState<"ACTIVE" | "ALL">("ACTIVE");
   const [search, setSearch] = useState("");
 
@@ -176,12 +178,25 @@ export default function InventoryPage() {
   const lowStockProducts = useMemo(() => products.filter((p) => p.isLowStock && p.stockUnits > 0), [products]);
   const closedOrOutProducts = useMemo(() => products.filter((p) => p.stockUnits <= 0), [products]);
 
-  const filteredProducts = useMemo(() => {
+  const tabProducts = useMemo(() => {
     if (activeTab === "ACTIVE") return activeStockProducts;
     if (activeTab === "LOW_STOCK") return lowStockProducts;
     if (activeTab === "CLOSED_HISTORY") return closedOrOutProducts;
     return activeStockProducts;
   }, [activeTab, activeStockProducts, lowStockProducts, closedOrOutProducts]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    tabProducts.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
+    return ["ALL", ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [tabProducts]);
+
+  const filteredProducts = useMemo(() => {
+    if (selectedCategory === "ALL") return tabProducts;
+    return tabProducts.filter((p) => p.category === selectedCategory);
+  }, [tabProducts, selectedCategory]);
 
   const filteredLedger = useMemo(() => {
     if (ledgerScope === "ALL") return ledger;
@@ -220,7 +235,7 @@ export default function InventoryPage() {
           variant="hero"
           label="Total Stock Units"
           value={summary?.totalUnitsInStock || 0}
-          description="Physical bottles on hand"
+          description="Physical units on hand"
           icon={Boxes}
           sparkline={[45, 52, 48, 60, 56, Math.max(10, summary?.totalUnitsInStock || 1)]}
         />
@@ -306,6 +321,23 @@ export default function InventoryPage() {
             </button>
           </div>
         </div>
+
+        {activeTab !== "LEDGER" && categories.length > 1 && (
+          <div className="pt-3 mt-3 border-t border-border overflow-x-auto no-scrollbar">
+            <FilterChips
+              options={categories.map((c) => ({
+                id: c,
+                label: c === "ALL" ? "All Categories" : c,
+                count:
+                  c === "ALL"
+                    ? tabProducts.length
+                    : tabProducts.filter((p) => p.category === c).length,
+              }))}
+              selected={selectedCategory}
+              onChange={setSelectedCategory}
+            />
+          </div>
+        )}
       </Card>
 
       {/* Inventory Products (Tab: ALL, LOW_STOCK, OUT_OF_STOCK) */}
@@ -345,7 +377,7 @@ export default function InventoryPage() {
                             )}
                           </td>
                           <td className="py-3 px-4 text-xs text-muted-foreground">
-                            {p.category || "Perfumes"}
+                            {p.category || "Uncategorized"}
                           </td>
                           <td className="py-3 px-4">
                             {isOut ? (
@@ -396,7 +428,7 @@ export default function InventoryPage() {
                         <div>
                           <div className="text-sm font-medium text-foreground">{p.name}</div>
                           <div className="text-xs text-muted-foreground mt-0.5">
-                            {p.category || "Perfumes"} {p.sku ? `• ${p.sku}` : ""}
+                            {p.category || "Uncategorized"} {p.sku ? `• ${p.sku}` : ""}
                           </div>
                         </div>
                         {isOut ? (
@@ -597,7 +629,7 @@ export default function InventoryPage() {
         isOpen={isAdjustOpen}
         onClose={() => setIsAdjustOpen(false)}
         title="Stock Adjustment & Audit"
-        description="Record testers, damaged bottles, loss or inventory reconciliation"
+        description="Record testers, damaged units, loss or inventory reconciliation"
       >
         <form onSubmit={handleAdjustSubmit} className="space-y-4 pt-2">
           {adjustError && (
@@ -622,7 +654,7 @@ export default function InventoryPage() {
             value={adjustType}
             onChange={(e) => setAdjustType(e.target.value as any)}
             options={[
-              { value: "DAMAGE", label: "Damaged / Broken Bottle" },
+              { value: "DAMAGE", label: "Damaged / Broken Unit" },
               { value: "TESTER", label: "Store Tester / Sample Use" },
               { value: "LOSS", label: "Lost / Missing Unit" },
               { value: "ADJUSTMENT_IN", label: "Found Stock / Count Addition (+)" },
@@ -631,7 +663,7 @@ export default function InventoryPage() {
           />
 
           <Input
-            label="Quantity of Bottles"
+            label="Quantity (Units)"
             type="number"
             min="1"
             value={adjustQuantity}

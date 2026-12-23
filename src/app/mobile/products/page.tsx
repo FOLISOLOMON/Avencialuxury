@@ -67,7 +67,7 @@ export default function MobileProductsPage() {
       <div className="flex items-center justify-between pt-1">
         <div>
           <h1 className="text-xl font-semibold text-foreground tracking-[-0.025em]">Product Lookup</h1>
-          <p className="text-xs text-muted-foreground">Quickly check perfume availability &amp; prices</p>
+          <p className="text-xs text-muted-foreground">Quickly check availability &amp; prices</p>
         </div>
         <Button
           size="sm"
@@ -87,7 +87,7 @@ export default function MobileProductsPage() {
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search perfume name, brand, barcode..."
+          placeholder="Search product name, brand, shade, barcode..."
           className="pl-9 pr-8 text-sm h-11 rounded-xl bg-card border-border"
           autoFocus
         />
@@ -155,12 +155,12 @@ export default function MobileProductsPage() {
       {/* 4. Products List */}
       {loading ? (
         <div className="p-8 text-center text-xs text-muted-foreground">
-          Loading perfume catalog...
+          Loading product catalog...
         </div>
       ) : filteredProducts.length === 0 ? (
         <div className="p-8 rounded-2xl border border-dashed border-border text-center space-y-2">
           <Package className="w-8 h-8 text-muted-foreground mx-auto" />
-          <p className="text-sm font-semibold text-foreground">No perfumes found</p>
+          <p className="text-sm font-semibold text-foreground">No products found</p>
           <p className="text-xs text-muted-foreground">
             Try a different search keyword or filter.
           </p>
@@ -187,7 +187,7 @@ export default function MobileProductsPage() {
 
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {p.volumeMl ? `${p.volumeMl}ml • ` : ""}
-                    {p.genderCategory || "Fragrance"}
+                    {(p as any).category || p.genderCategory || "Product"}
                     {p.brand ? ` • ${p.brand}` : ""}
                   </p>
 

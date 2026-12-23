@@ -9,6 +9,10 @@ import {
   buildStockArrivalIdempotencyKey,
 } from "./stock-matching";
 import { normalizeProductGender } from "@/lib/storefront/fragrance-taxonomy";
+import {
+  isFragranceCategory,
+  normalizeCategoryName,
+} from "@/lib/catalog/product-taxonomy";
 import { validateZeroCostConfirmation } from "@/lib/calculations/reporting-engine";
 import { logAudit } from "./audit";
 
@@ -28,6 +32,8 @@ export interface CreateProductInput {
   gender?: string | null;
   longevity?: string | null;
   sillage?: string | null;
+  shade?: string | null;
+  finish?: string | null;
   imageUrl?: string | null;
   sellingPrice: number;
   defaultCostPrice: number;
@@ -56,11 +62,27 @@ export interface UpdateProductInput {
   gender?: string | null;
   longevity?: string | null;
   sillage?: string | null;
+  shade?: string | null;
+  finish?: string | null;
   imageUrl?: string | null;
   sellingPrice?: number | null;
   defaultCostPrice?: number | null;
   lowStockThreshold?: number | null;
   isActive?: boolean | null;
+}
+
+function isOptionalBeautyColumnError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  const name = (err as { name?: string })?.name;
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return (
+    code === "P2022" ||
+    name === "PrismaClientValidationError" ||
+    ((msg.includes("Unknown field") ||
+      msg.includes("Unknown argument") ||
+      msg.includes("does not exist")) &&
+      (msg.includes("shade") || msg.includes("finish")))
+  );
 }
 
 export async function createProduct(input: CreateProductInput) {
@@ -86,6 +108,7 @@ export async function createProduct(input: CreateProductInput) {
 
   const normalizedGender =
     input.gender !== undefined ? normalizeProductGender(input.gender) : undefined;
+  const normalizedCategory = normalizeCategoryName(input.category);
 
   const createData: any = {
     businessId: input.businessId,
@@ -93,7 +116,7 @@ export async function createProduct(input: CreateProductInput) {
     barcode: input.barcode?.trim() || null,
     sku: finalSku,
     description: input.description?.trim() || null,
-    category: input.category?.trim() || null,
+    category: normalizedCategory,
     brand: input.brand?.trim() || null,
     size: input.size?.trim() || null,
     fragranceFamily: input.fragranceFamily?.trim() || null,
@@ -108,10 +131,23 @@ export async function createProduct(input: CreateProductInput) {
   if (normalizedGender !== undefined) createData.gender = normalizedGender;
   if (input.longevity !== undefined) createData.longevity = input.longevity?.trim() || null;
   if (input.sillage !== undefined) createData.sillage = input.sillage?.trim() || null;
+  if (input.shade !== undefined) createData.shade = input.shade?.trim() || null;
+  if (input.finish !== undefined) createData.finish = input.finish?.trim() || null;
 
-  const product = await prisma.product.create({
-    data: createData,
-  });
+  let product;
+  try {
+    product = await prisma.product.create({
+      data: createData,
+    });
+  } catch (err) {
+    if (!isOptionalBeautyColumnError(err)) throw err;
+    const fallbackData = { ...createData };
+    delete fallbackData.shade;
+    delete fallbackData.finish;
+    product = await prisma.product.create({
+      data: fallbackData,
+    });
+  }
 
   // If user entered initial stock, attach item to that batch (or fallback to latest active batch)
   if (input.initialStock && input.initialStock > 0) {
@@ -299,26 +335,61 @@ export async function getProducts(businessId: string, search?: string, includeAr
       { sku: { contains: q, mode: "insensitive" } },
       { brand: { contains: q, mode: "insensitive" } },
       { category: { contains: q, mode: "insensitive" } },
+      { shade: { contains: q, mode: "insensitive" } },
+      { finish: { contains: q, mode: "insensitive" } },
     ];
   }
 
-  const products = await prisma.product.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    include: {
-      batchItems: {
-        select: {
-          quantityRemaining: true,
-          unitCost: true,
-          batch: {
-            select: {
-              status: true,
+  let products;
+  try {
+    products = await prisma.product.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: {
+        batchItems: {
+          select: {
+            quantityRemaining: true,
+            unitCost: true,
+            batch: {
+              select: {
+                status: true,
+              },
             },
           },
         },
       },
-    },
-  });
+    });
+  } catch (err) {
+    if (!isOptionalBeautyColumnError(err)) throw err;
+    const fallbackWhere = { ...where };
+    if (search && search.trim() !== "") {
+      const q = search.trim();
+      fallbackWhere.OR = [
+        { name: { contains: q, mode: "insensitive" } },
+        { barcode: { contains: q, mode: "insensitive" } },
+        { sku: { contains: q, mode: "insensitive" } },
+        { brand: { contains: q, mode: "insensitive" } },
+        { category: { contains: q, mode: "insensitive" } },
+      ];
+    }
+    products = await prisma.product.findMany({
+      where: fallbackWhere,
+      orderBy: { createdAt: "desc" },
+      include: {
+        batchItems: {
+          select: {
+            quantityRemaining: true,
+            unitCost: true,
+            batch: {
+              select: {
+                status: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
 
   return products.map((p) => {
     const activeBatchItems = p.batchItems.filter(
@@ -436,7 +507,7 @@ export async function updateProduct(input: UpdateProductInput) {
   if (input.barcode !== undefined) data.barcode = input.barcode?.trim() || null;
   if (input.sku !== undefined) data.sku = input.sku?.trim() || null;
   if (input.description !== undefined) data.description = input.description?.trim() || null;
-  if (input.category !== undefined) data.category = input.category?.trim() || null;
+  if (input.category !== undefined) data.category = normalizeCategoryName(input.category);
   if (input.brand !== undefined) data.brand = input.brand?.trim() || null;
   if (input.size !== undefined) data.size = input.size?.trim() || null;
   if (input.fragranceFamily !== undefined) data.fragranceFamily = input.fragranceFamily?.trim() || null;
@@ -446,6 +517,8 @@ export async function updateProduct(input: UpdateProductInput) {
   if (input.gender !== undefined) data.gender = input.gender ? normalizeProductGender(input.gender) : null;
   if (input.longevity !== undefined) data.longevity = input.longevity?.trim() || null;
   if (input.sillage !== undefined) data.sillage = input.sillage?.trim() || null;
+  if (input.shade !== undefined) data.shade = input.shade?.trim() || null;
+  if (input.finish !== undefined) data.finish = input.finish?.trim() || null;
   if (input.imageUrl !== undefined) data.imageUrl = input.imageUrl?.trim() || null;
   if (input.sellingPrice !== undefined && input.sellingPrice !== null) {
     data.sellingPrice = new Prisma.Decimal(input.sellingPrice);
@@ -467,10 +540,88 @@ export async function updateProduct(input: UpdateProductInput) {
     throw new Error("Product not found");
   }
 
-  return await prisma.product.update({
-    where: { id: existing.id },
-    data,
+  try {
+    return await prisma.product.update({
+      where: { id: existing.id },
+      data,
+    });
+  } catch (err) {
+    if (!isOptionalBeautyColumnError(err)) throw err;
+    const fallbackData = { ...data };
+    delete fallbackData.shade;
+    delete fallbackData.finish;
+    return await prisma.product.update({
+      where: { id: existing.id },
+      data: fallbackData,
+    });
+  }
+}
+
+export interface BulkUpdateCategoryInput {
+  businessId: string;
+  productIds: string[];
+  category: string;
+  clearFragranceFields?: boolean;
+  resetDefaultPerfumeSize?: boolean;
+}
+
+export async function bulkUpdateProductCategory(input: BulkUpdateCategoryInput) {
+  await ensureDefaultBusiness(input.businessId);
+  const normalizedCategory = normalizeCategoryName(input.category);
+  if (!normalizedCategory) {
+    throw new Error("A valid target category is required");
+  }
+
+  const uniqueIds = Array.from(
+    new Set(input.productIds.map((id) => String(id || "").trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    throw new Error("Select at least one product to update");
+  }
+
+  const isTargetFragrance = isFragranceCategory(normalizedCategory);
+  const updateData: Prisma.ProductUpdateManyMutationInput = {
+    category: normalizedCategory,
+  };
+
+  if (input.clearFragranceFields && !isTargetFragrance) {
+    updateData.fragranceFamily = null;
+    updateData.concentration = null;
+    updateData.longevity = null;
+    updateData.sillage = null;
+    updateData.gender = null;
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.product.updateMany({
+      where: {
+        businessId: input.businessId,
+        id: { in: uniqueIds },
+      },
+      data: updateData,
+    });
+
+    let resetSizeCount = 0;
+    if (input.resetDefaultPerfumeSize && !isTargetFragrance) {
+      const sizeReset = await tx.product.updateMany({
+        where: {
+          businessId: input.businessId,
+          id: { in: uniqueIds },
+          size: "100ml",
+        },
+        data: { size: null },
+      });
+      resetSizeCount = sizeReset.count;
+    }
+
+    return {
+      updatedCount: updated.count,
+      resetSizeCount,
+      category: normalizedCategory,
+    };
   });
+
+  return result;
 }
 
 export async function deleteProduct(id: string, businessId: string) {
@@ -504,6 +655,8 @@ export interface QuickPriceProductRecord {
   brand: string | null;
   size: string | null;
   concentration: string | null;
+  shade?: string | null;
+  finish?: string | null;
   category: string | null;
   sku: string | null;
   barcode: string | null;
@@ -601,6 +754,8 @@ export async function getQuickPriceProducts(
     brand: p.brand ?? null,
     size: p.size ?? null,
     concentration: p.concentration ?? null,
+    shade: (p as any).shade ?? null,
+    finish: (p as any).finish ?? null,
     category: p.category ?? null,
     sku: p.sku ?? null,
     barcode: p.barcode ?? null,

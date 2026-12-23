@@ -15,6 +15,11 @@ import { MostRequestedIndex } from "@/components/storefront/home/MostRequestedIn
 import { AtelierSplitBanner } from "@/components/storefront/home/AtelierSplitBanner";
 import { MarketingCampaignBanner } from "@/components/storefront/home/MarketingCampaignBanner";
 import { getCachedPublicMarketingForRequest } from "@/lib/marketing/service";
+import {
+  getDepartmentForCategory,
+  getDepartmentLabel,
+  getUnitLabelForCategory,
+} from "@/lib/catalog/product-taxonomy";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +57,24 @@ export default async function StoreHomePage() {
     .sort((a, b) => (b.unitsSold || 0) - (a.unitsSold || 0))
     .slice(0, 5);
 
+  const categoryChapters: OlfactoryChapter[] = catalog.facets.categories.map(
+    (cat) => {
+      const matching = allProducts.filter(
+        (p) => (p.category || "").toLowerCase() === cat.toLowerCase()
+      );
+      const dept = getDepartmentForCategory(cat);
+      return {
+        title: cat,
+        subtitle: getDepartmentLabel(dept),
+        href: `/shop?category=${encodeURIComponent(cat)}`,
+        count: matching.length,
+        unitSingular: getUnitLabelForCategory(cat, false),
+        unitPlural: getUnitLabelForCategory(cat, true),
+        previewProduct: matching.find((m) => m.imageUrl) || matching[0] || null,
+      };
+    }
+  );
+
   const familyChapters: OlfactoryChapter[] = catalog.facets.fragranceFamilies.map(
     (family) => {
       const matching = allProducts.filter(
@@ -62,33 +85,21 @@ export default async function StoreHomePage() {
         subtitle: "Fragrance Family",
         href: `/shop?family=${encodeURIComponent(family)}`,
         count: matching.length,
+        unitSingular: "Bottle",
+        unitPlural: "Bottles",
         previewProduct: matching.find((m) => m.imageUrl) || matching[0] || null,
       };
     }
   );
 
-  const categoryChapters: OlfactoryChapter[] = catalog.facets.categories.map(
-    (cat) => {
-      const matching = allProducts.filter(
-        (p) => (p.category || "").toLowerCase() === cat.toLowerCase()
-      );
-      return {
-        title: cat,
-        subtitle: "Curated Category",
-        href: `/shop?category=${encodeURIComponent(cat)}`,
-        count: matching.length,
-        previewProduct: matching.find((m) => m.imageUrl) || matching[0] || null,
-      };
-    }
-  );
-
-  const collectionHighlights = [...familyChapters, ...categoryChapters].slice(0, 4);
+  // Show actual active categories FIRST (Perfumes, Deodorants, Lip Gloss, Lip Liner, etc.)
+  const collectionHighlights = [...categoryChapters, ...familyChapters].slice(0, 6);
 
   const marqueeItems = Array.from(
     new Set([
+      ...catalog.facets.categories.map((c) => c.toUpperCase()),
       ...catalog.facets.fragranceFamilies.map((f) => f.toUpperCase()),
-      ...catalog.facets.concentrations.map((c) => c.toUpperCase()),
-      "AUTHENTIC BOTTLES",
+      "AUTHENTIC CURATION",
       "LIVE BOUTIQUE STOCK",
       "PERSONAL CONFIRMATION",
       "ACCRA CONCIERGE",

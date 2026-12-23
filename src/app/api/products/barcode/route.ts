@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getProductByBarcode } from "@/lib/services/products";
 import { serializePlainObject } from "@/lib/utils";
 import { requireAuth } from "@/lib/auth/session";
+import { detectSuggestedCategoryFromName } from "@/lib/catalog/product-taxonomy";
 
 // Server-side in-memory cache for external barcode lookups
 interface CachedBarcodeData {
@@ -78,7 +79,9 @@ async function fetchExternalBarcodeData(barcode: string) {
             barcode: cleanCode,
             name: name.trim(),
             brand: prod.brands || prod.brand_owner || null,
-            category: prod.categories ? prod.categories.split(",")[0].trim() : "Perfumes",
+            category: prod.categories
+              ? prod.categories.split(",")[0].trim()
+              : detectSuggestedCategoryFromName(name) || "Uncategorized",
             size: prod.quantity || prod.packaging_text || prod.packaging || null,
             description: desc,
             gender: gender || null,
@@ -114,7 +117,9 @@ async function fetchExternalBarcodeData(barcode: string) {
             barcode: cleanCode,
             name: name.trim(),
             brand: prod.brands || null,
-            category: prod.categories ? prod.categories.split(",")[0].trim() : "Perfumes",
+            category: prod.categories
+              ? prod.categories.split(",")[0].trim()
+              : detectSuggestedCategoryFromName(name) || "Uncategorized",
             size: prod.quantity || null,
             description: desc,
             gender: gender || null,
@@ -147,7 +152,9 @@ async function fetchExternalBarcodeData(barcode: string) {
             barcode: cleanCode,
             name: name.trim(),
             brand: item.brand || null,
-            category: item.category ? item.category.split(">").pop()?.trim() || "Perfumes" : "Perfumes",
+            category: item.category
+              ? item.category.split(">").pop()?.trim() || detectSuggestedCategoryFromName(name) || "Uncategorized"
+              : detectSuggestedCategoryFromName(name) || "Uncategorized",
             size: item.size || null,
             description: desc,
             gender: gender || null,
@@ -177,7 +184,7 @@ async function fetchExternalBarcodeData(barcode: string) {
           barcode: cleanCode,
           name: name.trim(),
           brand: bpdJson.brand || null,
-          category: bpdJson.category || "Perfumes",
+          category: bpdJson.category || detectSuggestedCategoryFromName(name) || "Uncategorized",
           size: bpdJson.size || null,
           description: desc,
           gender: gender || null,

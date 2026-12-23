@@ -1,3 +1,5 @@
+import type { ProductDepartment } from "../catalog/product-taxonomy";
+
 export type StorefrontAvailabilityStatus = "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
 
 export type OnlineOrderStatusType =
@@ -18,7 +20,10 @@ export interface PublicStorefrontProduct {
   name: string;
   brand: string | null;
   category: string | null;
+  department: ProductDepartment;
   size: string | null;
+  shade: string | null;
+  finish: string | null;
   fragranceFamily: string | null;
   fragranceNotes: string[];
   concentration: string | null;
@@ -37,7 +42,9 @@ export interface PublicStorefrontProduct {
 }
 
 export interface StorefrontCatalogFacets {
+  departments: ProductDepartment[];
   categories: string[];
+  finishes: string[];
   fragranceFamilies: string[];
   concentrations: string[];
   brands: string[];

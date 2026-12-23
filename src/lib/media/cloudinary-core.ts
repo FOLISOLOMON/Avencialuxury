@@ -9,7 +9,7 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 ] as const;
 
 export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
-export type StorefrontImageVariant = "card" | "detail" | "thumb";
+export type StorefrontImageVariant = "card" | "detail" | "thumb" | "og";
 export type CampaignImageVariant = "thumb" | "preview" | "mobile" | "desktop";
 
 export interface ParsedCloudinaryCredentials {
@@ -46,6 +46,7 @@ const VARIANT_TRANSFORMS: Record<StorefrontImageVariant, string> = {
   thumb: "f_auto,q_auto,c_limit,w_240",
   card: "f_auto,q_auto,c_limit,w_640",
   detail: "f_auto,q_auto,c_limit,w_1200",
+  og: "f_jpg,q_auto:good,c_fill,g_auto,w_1200,h_630",
 };
 
 const CAMPAIGN_VARIANT_TRANSFORMS: Record<CampaignImageVariant, string> = {
