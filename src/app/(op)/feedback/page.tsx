@@ -94,9 +94,11 @@ function CustomerFeedbackContent() {
   }, []);
 
   // 2. Fetch feedback list
-  const fetchFeedbackData = useCallback(async () => {
+  const fetchFeedbackData = useCallback(async (opts?: { silent?: boolean }) => {
     try {
-      setLoadingFeedbacks(true);
+      if (!opts?.silent) {
+        setLoadingFeedbacks(true);
+      }
       const params = new URLSearchParams();
       if (search) params.set("search", search);
       if (category) params.set("category", category);
@@ -104,15 +106,21 @@ function CustomerFeedbackContent() {
       if (source) params.set("source", source);
       if (selectedProductId) params.set("productId", selectedProductId);
 
-      const res = await fetch(`/api/feedback?${params.toString()}`);
+      const res = await fetch(`/api/feedback?${params.toString()}`, {
+        cache: "no-store",
+      });
       const json = await res.json();
       if (json.success && json.data) {
         setFeedbacks(json.data.feedbacks || []);
       }
     } catch (e) {
-      console.error("Failed to fetch feedback:", e);
+      if (!opts?.silent) {
+        console.error("Failed to fetch feedback:", e);
+      }
     } finally {
-      setLoadingFeedbacks(false);
+      if (!opts?.silent) {
+        setLoadingFeedbacks(false);
+      }
     }
   }, [search, category, status, source, selectedProductId]);
 
@@ -140,20 +148,26 @@ function CustomerFeedbackContent() {
   }, [authLoaded, fetchFeedbackData]);
 
   // 4. Fetch insights (Owner only when on Insights tab)
-  const fetchInsights = useCallback(async () => {
+  const fetchInsights = useCallback(async (opts?: { silent?: boolean }) => {
     if (userRole !== "OWNER") return;
 
     try {
-      setLoadingInsights(true);
-      const res = await fetch("/api/feedback/insights");
+      if (!opts?.silent) {
+        setLoadingInsights(true);
+      }
+      const res = await fetch("/api/feedback/insights", { cache: "no-store" });
       const json = await res.json();
       if (json.success && json.data) {
         setInsights(json.data);
       }
     } catch (e) {
-      console.error("Failed to load product insights:", e);
+      if (!opts?.silent) {
+        console.error("Failed to load product insights:", e);
+      }
     } finally {
-      setLoadingInsights(false);
+      if (!opts?.silent) {
+        setLoadingInsights(false);
+      }
     }
   }, [userRole]);
 
@@ -162,6 +176,30 @@ function CustomerFeedbackContent() {
       fetchInsights();
     }
   }, [activeTab, userRole, fetchInsights]);
+
+  // Live instant reflection when new feedback or customer reviews arrive
+  useEffect(() => {
+    if (!authLoaded) return;
+
+    const handleSilentSync = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchFeedbackData({ silent: true });
+        if (activeTab === "INSIGHTS" && userRole === "OWNER") {
+          fetchInsights({ silent: true });
+        }
+      }
+    };
+
+    window.addEventListener("avencia:sync:feedback", handleSilentSync);
+    window.addEventListener("focus", handleSilentSync);
+    document.addEventListener("visibilitychange", handleSilentSync);
+
+    return () => {
+      window.removeEventListener("avencia:sync:feedback", handleSilentSync);
+      window.removeEventListener("focus", handleSilentSync);
+      document.removeEventListener("visibilitychange", handleSilentSync);
+    };
+  }, [authLoaded, activeTab, userRole, fetchFeedbackData, fetchInsights]);
 
   const handleResetFilters = () => {
     setSearch("");

@@ -8,6 +8,8 @@ export type SyncEntity =
   | "inventory"
   | "batches"
   | "team"
+  | "online-orders"
+  | "feedback"
   | "all";
 
 const CHANNEL_NAME = "avencia_realtime_sync_channel";

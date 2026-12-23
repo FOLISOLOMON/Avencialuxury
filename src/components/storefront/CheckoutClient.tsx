@@ -504,7 +504,7 @@ export function CheckoutClient() {
                     if (codeError) setCodeError(null);
                   }}
                   placeholder="Enter code (e.g. EFYA50 or AMA-AVENCIA)"
-                  className="flex-1 h-10 px-3.5 border border-black/25 bg-white sf-mono text-xs uppercase text-black focus:border-black"
+                  className="w-full sm:w-auto sm:flex-1 h-11 min-h-[44px] px-3.5 border border-black/25 bg-white sf-mono text-xs uppercase text-black focus:border-black"
                 />
                 {appliedCode ? (
                   <button

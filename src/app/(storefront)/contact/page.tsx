@@ -81,14 +81,14 @@ export default function ContactPage() {
                   href={line.whatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="sf-btn-ink sf-btn-ink-neutral flex-1 h-11 px-5 bg-black text-white sf-mono text-[10px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
+                  className="sf-btn-ink sf-btn-ink-neutral w-full sm:w-auto sm:flex-1 h-12 min-h-[48px] px-5 py-3 bg-black text-white sf-mono text-[11px] uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>WhatsApp</span>
                 </a>
                 <a
                   href={line.telHref}
-                  className="sf-btn-ink sf-btn-ink-dark h-11 px-6 border border-black/30 text-black sf-mono text-[10px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
+                  className="sf-btn-ink sf-btn-ink-dark w-full sm:w-auto h-12 min-h-[48px] px-6 py-3 border border-black/30 text-black sf-mono text-[11px] uppercase tracking-[0.18em] font-medium inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span>Call</span>

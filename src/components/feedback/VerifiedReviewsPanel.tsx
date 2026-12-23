@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
+import { triggerClientSync } from "@/lib/sync/client-sync";
 import {
   REVIEW_LONGEVITY_OPTIONS,
   REVIEW_PROJECTION_OPTIONS,
@@ -70,15 +71,20 @@ export function VerifiedReviewsPanel() {
     reviewUrl?: string;
   } | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) {
+      setLoading(true);
+    }
     try {
       const [metricsRes, eligibleRes] = await Promise.all([
-        fetch(`/api/feedback/verified-reviews/metrics?status=${moderationStatus}`),
+        fetch(`/api/feedback/verified-reviews/metrics?status=${moderationStatus}`, {
+          cache: "no-store",
+        }),
         fetch(
           `/api/feedback/verified-reviews/eligible?reviewStatus=${eligibleStatus}&search=${encodeURIComponent(
             search
-          )}`
+          )}`,
+          { cache: "no-store" }
         ),
       ]);
       const [metricsJson, eligibleJson] = await Promise.all([
@@ -94,17 +100,45 @@ export function VerifiedReviewsPanel() {
         setEligibleRows(eligibleJson.data);
       }
     } catch (err: any) {
-      setBanner({
-        type: "error",
-        text: err?.message || "Failed to load verified reviews.",
-      });
+      if (!opts?.silent) {
+        setBanner({
+          type: "error",
+          text: err?.message || "Failed to load verified reviews.",
+        });
+      }
     } finally {
-      setLoading(false);
+      if (!opts?.silent) {
+        setLoading(false);
+      }
     }
   }, [moderationStatus, eligibleStatus, search]);
 
   useEffect(() => {
     fetchData();
+  }, [fetchData]);
+
+  // Live instant reflection when customers submit reviews or sales complete (same pattern as Online Orders)
+  useEffect(() => {
+    const handleSilentSync = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        fetchData({ silent: true });
+      }
+    };
+
+    window.addEventListener("avencia:sync:feedback", handleSilentSync);
+    window.addEventListener("avencia:sync:sales", handleSilentSync);
+    window.addEventListener("focus", handleSilentSync);
+    document.addEventListener("visibilitychange", handleSilentSync);
+
+    const interval = setInterval(handleSilentSync, 5000);
+
+    return () => {
+      window.removeEventListener("avencia:sync:feedback", handleSilentSync);
+      window.removeEventListener("avencia:sync:sales", handleSilentSync);
+      window.removeEventListener("focus", handleSilentSync);
+      document.removeEventListener("visibilitychange", handleSilentSync);
+      clearInterval(interval);
+    };
   }, [fetchData]);
 
   const handleRequestReview = async (saleItemId: string) => {
@@ -141,7 +175,8 @@ export function VerifiedReviewsPanel() {
       if (whatsappUrl) {
         window.open(whatsappUrl, "_blank", "noopener,noreferrer");
       }
-      await fetchData();
+      triggerClientSync("feedback");
+      await fetchData({ silent: true });
     } catch (err: any) {
       setBanner({
         type: "error",
@@ -174,7 +209,8 @@ export function VerifiedReviewsPanel() {
       if (whatsappUrl) {
         window.open(whatsappUrl, "_blank", "noopener,noreferrer");
       }
-      await fetchData();
+      triggerClientSync("feedback");
+      await fetchData({ silent: true });
     } catch (err: any) {
       setBanner({
         type: "error",
@@ -205,7 +241,8 @@ export function VerifiedReviewsPanel() {
         type: "success",
         text: "Review invitation link has been revoked.",
       });
-      await fetchData();
+      triggerClientSync("feedback");
+      await fetchData({ silent: true });
     } catch (err: any) {
       setBanner({
         type: "error",
@@ -242,7 +279,8 @@ export function VerifiedReviewsPanel() {
             ? "Review approved and published to the storefront product page."
             : "Review rejected and hidden from public display.",
       });
-      await fetchData();
+      triggerClientSync("feedback");
+      await fetchData({ silent: true });
     } catch (err: any) {
       setBanner({
         type: "error",
@@ -384,7 +422,7 @@ export function VerifiedReviewsPanel() {
         <Button
           size="sm"
           variant="outline"
-          onClick={fetchData}
+          onClick={() => fetchData()}
           leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
         >
           Refresh
