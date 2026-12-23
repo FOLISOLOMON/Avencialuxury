@@ -188,7 +188,7 @@ export function AsymmetricFeaturedSection({
                     disabled={lead.availableQuantity <= 0}
                     data-cursor="ADD"
                     onClick={() => addItem(lead, 1)}
-                    className="sf-btn-ink sf-btn-ink-neutral h-12 px-7 bg-black text-white disabled:opacity-40 sf-mono text-[11px] uppercase tracking-[0.2em] inline-flex items-center justify-center gap-2 transition-colors"
+                    className="sf-btn-ink sf-btn-ink-neutral w-full sm:w-auto min-h-[52px] py-3.5 px-7 bg-black text-white disabled:opacity-40 sf-mono text-xs uppercase tracking-[0.2em] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
                     <span>

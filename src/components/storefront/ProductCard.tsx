@@ -241,7 +241,7 @@ export function ProductCard({
             disabled={isOut}
             onClick={handleQuickAdd}
             aria-label={isOut ? `${product.name} sold out` : `Add ${product.name} to bag`}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3.5 min-h-[44px] border border-black bg-black text-white disabled:opacity-35 disabled:cursor-not-allowed sf-mono text-[10px] uppercase tracking-[0.16em]"
+            className="lg:hidden inline-flex items-center gap-1.5 px-4 min-h-[44px] border border-black bg-black text-white disabled:opacity-35 disabled:cursor-not-allowed sf-mono text-[11px] uppercase tracking-[0.16em] font-semibold active:scale-[0.98]"
           >
             {justAdded ? (
               <>

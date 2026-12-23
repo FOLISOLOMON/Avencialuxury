@@ -376,7 +376,7 @@ export function ProductDetailClient({
           {/* Acquisition Console */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
-              <div className="inline-flex items-center justify-between sm:justify-start border border-black/30 bg-white h-12">
+              <div className="inline-flex items-center justify-between sm:justify-start border border-black/30 bg-white h-14">
                 <button
                   type="button"
                   disabled={isOut || quantity <= 1}
@@ -406,7 +406,7 @@ export function ProductDetailClient({
                 disabled={isOut}
                 data-cursor="ADD"
                 onClick={handleAdd}
-                className="sf-btn-ink sf-btn-ink-neutral flex-1 h-12 px-6 bg-black text-white disabled:opacity-40 disabled:cursor-not-allowed sf-mono text-[11px] uppercase tracking-[0.2em] font-medium inline-flex items-center justify-center gap-2 transition-colors will-change-transform"
+                className="sf-btn-ink sf-btn-ink-neutral w-full sm:w-auto sm:flex-1 h-14 min-h-[56px] px-6 py-3.5 bg-black text-white hover:bg-neutral-800 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed sf-mono text-xs uppercase tracking-[0.2em] font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition-colors will-change-transform"
               >
                 {addedFeedback ? (
                   <>
@@ -436,7 +436,7 @@ export function ProductDetailClient({
               target="_blank"
               rel="noopener noreferrer"
               data-cursor="EXPLORE"
-              className="sf-btn-ink sf-btn-ink-dark w-full h-12 px-6 border border-black text-black sf-mono text-[11px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
+              className="sf-btn-ink sf-btn-ink-dark w-full min-h-[52px] py-3.5 px-6 border border-black text-black sf-mono text-[11px] uppercase tracking-[0.18em] inline-flex items-center justify-center gap-2 transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
               <span>
@@ -570,7 +570,7 @@ export function ProductDetailClient({
             type="button"
             disabled={isOut}
             onClick={handleAdd}
-            className="shrink-0 h-11 px-5 bg-white text-black sf-mono text-[10px] uppercase tracking-[0.18em] font-medium disabled:opacity-40"
+            className="shrink-0 min-h-[48px] px-6 bg-white text-black sf-mono text-[11px] uppercase tracking-[0.18em] font-semibold disabled:opacity-40"
           >
             {isOut ? "Sold Out" : addedFeedback ? "Added ✓" : "Add to Bag"}
           </button>
