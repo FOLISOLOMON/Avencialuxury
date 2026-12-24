@@ -410,7 +410,7 @@ export function InteractiveDashboard({
           label="Cumulative Net Profit"
           value={formatCurrency(summary?.totalNetProfit || 0, currency)}
           icon={TrendingUp}
-          href="/profit"
+          href="/reports"
           description={`Gross margin: ${formatCurrency(summary?.totalGrossProfit || 0, currency)}`}
           sparkline={[18, 29, 25, 42, 48, 56]}
         />

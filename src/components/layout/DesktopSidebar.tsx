@@ -6,23 +6,15 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Sparkles,
   ShoppingBag,
   Package,
   Layers,
-  Boxes,
   Receipt,
-  PiggyBank,
   Users,
   Truck,
   MessageSquare,
   BarChart3,
   Settings,
-  Ship,
-  FileText,
-  Scale,
-  BookOpen,
-  HeartHandshake,
   Tag,
   Globe,
   Megaphone,
@@ -30,7 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme/ThemeProvider";
-import { Sun, Moon, ArrowUpRight } from "lucide-react";
+import { Sun, Moon } from "lucide-react";
 
 interface SidebarGroup {
   label: string;
@@ -47,7 +39,6 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     label: "Overview",
     items: [
       { name: "Dashboard", href: "/", icon: LayoutDashboard },
-      { name: "Ask Avencia AI", href: "/ai", icon: Sparkles },
     ],
   },
   {
@@ -55,36 +46,24 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { name: "Sales & POS", href: "/sales", icon: ShoppingBag },
       { name: "Online Orders", href: "/online-orders", icon: Globe },
-      { name: "Marketing", href: "/marketing", icon: Megaphone },
       { name: "Products", href: "/products", icon: Package },
       { name: "Quick Price", href: "/quick-price", icon: Tag, badge: "Ctrl+K" },
       { name: "Batches", href: "/batches", icon: Layers },
-      { name: "Inbound Shipments", href: "/shipments", icon: Ship },
-      { name: "Inventory Ledger", href: "/inventory", icon: Boxes },
     ],
   },
   {
-    label: "Finance",
-    items: [
-      { name: "Expenses", href: "/expenses", icon: Receipt },
-      { name: "Supplier Invoices", href: "/supplier-invoices", icon: FileText },
-      { name: "Landed Cost", href: "/landed-cost", icon: Scale },
-      { name: "Accounting & GL", href: "/accounting", icon: BookOpen },
-      { name: "Profit Allocation", href: "/profit", icon: PiggyBank },
-    ],
-  },
-  {
-    label: "Relationships",
+    label: "Growth & Clients",
     items: [
       { name: "Customers", href: "/customers", icon: Users },
-      { name: "Customer Intelligence", href: "/customer-intelligence", icon: HeartHandshake },
-      { name: "Customer Feedback", href: "/feedback", icon: MessageSquare },
-      { name: "Suppliers", href: "/suppliers", icon: Truck },
+      { name: "Marketing", href: "/marketing", icon: Megaphone },
+      { name: "Verified Reviews", href: "/feedback", icon: MessageSquare },
     ],
   },
   {
-    label: "System",
+    label: "Finance & System",
     items: [
+      { name: "Expenses", href: "/expenses", icon: Receipt },
+      { name: "Suppliers", href: "/suppliers", icon: Truck },
       { name: "Reports & Analytics", href: "/reports", icon: BarChart3 },
       { name: "Settings", href: "/settings", icon: Settings },
     ],
@@ -95,7 +74,6 @@ export function DesktopSidebar() {
   const pathname = usePathname();
   const { resolvedTheme, setTheme } = useTheme();
   const [pendingCancellations, setPendingCancellations] = React.useState(0);
-  const [pendingStockMatches, setPendingStockMatches] = React.useState(0);
   const [pendingOnlineOrders, setPendingOnlineOrders] = React.useState(0);
 
   React.useEffect(() => {
@@ -105,17 +83,6 @@ export function DesktopSidebar() {
         const json = await res.json();
         if (json.success && Array.isArray(json.data)) {
           setPendingCancellations(json.data.length);
-        }
-      } catch (e) {
-        // ignore
-      }
-    };
-    const fetchPendingMatches = async () => {
-      try {
-        const res = await fetch("/api/customer-intelligence/overview");
-        const json = await res.json();
-        if (json.success && json.data?.kpis) {
-          setPendingStockMatches(Number(json.data.kpis.pendingMatchesCount || 0));
         }
       } catch (e) {
         // ignore
@@ -133,20 +100,16 @@ export function DesktopSidebar() {
       }
     };
     fetchPending();
-    fetchPendingMatches();
     fetchPendingOnlineOrders();
 
     const handleSync = () => fetchPending();
-    const handleCiSync = () => fetchPendingMatches();
     const handleOnlineOrderSync = () => fetchPendingOnlineOrders();
     window.addEventListener("avencia:sync:cancellations", handleSync);
     window.addEventListener("avencia:sync:sales", handleSync);
-    window.addEventListener("avencia:sync:customer-intelligence", handleCiSync);
     window.addEventListener("avencia:sync:online-orders", handleOnlineOrderSync);
     return () => {
       window.removeEventListener("avencia:sync:cancellations", handleSync);
       window.removeEventListener("avencia:sync:sales", handleSync);
-      window.removeEventListener("avencia:sync:customer-intelligence", handleCiSync);
       window.removeEventListener("avencia:sync:online-orders", handleOnlineOrderSync);
     };
   }, []);
@@ -196,7 +159,6 @@ export function DesktopSidebar() {
                 const Icon = item.icon;
                 const isSales = item.href === "/sales";
                 const isOnlineOrders = item.href === "/online-orders";
-                const isCustomerIntel = item.href === "/customer-intelligence";
 
                 return (
                   <Link
@@ -228,10 +190,6 @@ export function DesktopSidebar() {
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500 text-white">
                         {pendingOnlineOrders}
                       </span>
-                    ) : isCustomerIntel && pendingStockMatches > 0 ? (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
-                        {pendingStockMatches}
-                      </span>
                     ) : item.badge ? (
                       <span className="text-[10px] font-medium px-1.5 py-0.2 rounded-full bg-secondary text-muted-foreground border border-border">
                         {item.badge}
@@ -245,25 +203,8 @@ export function DesktopSidebar() {
         ))}
       </nav>
 
-      {/* Bottom Obsidian AI Copilot Card (Image 3) + Light/Dark Pill Toggle (Image 4) + Profile */}
+      {/* Light/Dark Pill Toggle & Profile */}
       <div className="p-3 border-t border-border space-y-2.5">
-        <div className="hero-obsidian rounded-2xl border p-3.5 space-y-2.5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-white">Avencia AI Copilot</span>
-            <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-          </div>
-          <p className="text-[11px] text-zinc-400 leading-snug">
-            Instant stock alerts, profit analytics &amp; debtor queries.
-          </p>
-          <Link
-            href="/ai"
-            className="w-full h-8 px-3 rounded-full bg-white text-[#09090B] hover:bg-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
-          >
-            <span>Open Assistant</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/profile"

@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { DesktopSidebar } from "./DesktopSidebar";
 import { AppHeader } from "./AppHeader";
 import { MobileBottomNav } from "./MobileBottomNav";
-import { AiFloatingOrb } from "./AiFloatingOrb";
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
 import { SettingsProvider } from "@/components/settings/SettingsContext";
 import { cn } from "@/lib/utils";
@@ -57,9 +56,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* 3. Mobile Bottom Navigation */}
       <MobileBottomNav />
-
-      {/* 4. Floating AI Orb Button */}
-      <AiFloatingOrb />
     </div>
   );
 

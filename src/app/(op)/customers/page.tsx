@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { formatCurrency, formatGhanaPhoneNumber } from "@/lib/utils";
 import { cleanPhoneForWhatsApp, getStoreIntroductionWhatsAppUrl } from "@/lib/mobile/whatsapp";
 import { buildStorefrontHomeUrl } from "@/lib/storefront/urls";
+import { RestockWaitlistPanel } from "@/components/customers/RestockWaitlistPanel";
 import {
   Button,
   IconButton,
@@ -91,6 +92,7 @@ function CustomersContent() {
   const searchParams = useSearchParams();
   const urlCustomerId = searchParams.get("id");
   const urlSaleId = searchParams.get("saleId");
+  const urlTab = searchParams.get("tab")?.toLowerCase();
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,7 +100,10 @@ function CustomersContent() {
 
   // Search & Filter
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState<"ALL" | "DEBTORS">(urlCustomerId ? "DEBTORS" : "ALL");
+  const [activeTab, setActiveTab] = useState<"ALL" | "DEBTORS" | "WAITLIST">(
+    urlTab === "waitlist" ? "WAITLIST" : urlCustomerId ? "DEBTORS" : "ALL"
+  );
+  const [waitlistCount, setWaitlistCount] = useState<number | null>(null);
   const [highlightSaleId, setHighlightSaleId] = useState<string | null>(urlSaleId);
 
   // Add Customer Sheet
@@ -233,6 +238,27 @@ function CustomersContent() {
   useEffect(() => {
     fetchCustomers();
   }, [search]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/customer-intelligence/waitlist?status=ACTIVE")
+      .then((res) => res.json())
+      .then((json) => {
+        if (cancelled || !json?.success || !Array.isArray(json.data)) return;
+        const total = json.data.reduce(
+          (sum: number, g: { customers?: unknown[] }) =>
+            sum + (Array.isArray(g.customers) ? g.customers.length : 0),
+          0
+        );
+        setWaitlistCount(total);
+      })
+      .catch(() => {
+        // silent fallback until user opens Waitlist tab
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Handle URL deep-link from notification clicks (?id=...&saleId=...)
   useEffect(() => {
@@ -518,12 +544,25 @@ function CustomersContent() {
             >
               Debtors ({debtorsCount})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("WAITLIST")}
+              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+                activeTab === "WAITLIST"
+                  ? "bg-card text-foreground font-semibold shadow-subtle"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Restock Waitlist{waitlistCount !== null ? ` (${waitlistCount})` : ""}
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Customer Directory Table */}
-      {filteredCustomers.length === 0 ? (
+      {/* Waitlist or Customer Directory */}
+      {activeTab === "WAITLIST" ? (
+        <RestockWaitlistPanel search={search} onCountChange={setWaitlistCount} />
+      ) : filteredCustomers.length === 0 ? (
         <div className="rounded-lg border border-border bg-card p-12 text-center text-muted-foreground">
           <p className="text-sm font-medium">No customer records found</p>
           <p className="text-xs mt-1 text-muted-foreground/80">Try another search term or click &quot;Add Customer&quot; above</p>

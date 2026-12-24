@@ -288,40 +288,40 @@ export default function MobileMorePage() {
               <Laptop className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-xs font-bold text-white">Avencia OP &amp; Supply Finance</h3>
+              <h3 className="text-xs font-bold text-white">Avencia OP Command</h3>
               <p className="text-[11px] text-zinc-400">
-                Batches, shipments, AP invoices, landed cost, GL &amp; reports
+                Batches, online orders, expenses &amp; financial reports
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <Link
-              href="/shipments"
+              href="/batches"
               className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
             >
-              <span>Shipments</span>
+              <span>Batches</span>
               <ExternalLink className="w-3 h-3 text-zinc-300" />
             </Link>
             <Link
-              href="/supplier-invoices"
+              href="/online-orders"
               className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
             >
-              <span>Supplier AP</span>
+              <span>Online Orders</span>
               <ExternalLink className="w-3 h-3 text-zinc-300" />
             </Link>
             <Link
-              href="/landed-cost"
+              href="/expenses"
               className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
             >
-              <span>Landed Cost</span>
+              <span>Expenses</span>
               <ExternalLink className="w-3 h-3 text-zinc-300" />
             </Link>
             <Link
-              href="/accounting"
+              href="/reports"
               className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] font-medium text-white inline-flex items-center justify-between transition-colors"
             >
-              <span>Accounting GL</span>
+              <span>Reports</span>
               <ExternalLink className="w-3 h-3 text-zinc-300" />
             </Link>
           </div>

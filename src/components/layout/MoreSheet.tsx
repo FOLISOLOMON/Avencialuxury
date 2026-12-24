@@ -8,23 +8,14 @@ import {
   Layers,
   Receipt,
   BarChart3,
-  Boxes,
   Truck,
   MessageSquare,
-  PiggyBank,
   Settings,
   User,
-  Sparkles,
-  Lock,
   ChevronRight,
-  HeartHandshake,
   Tag,
   Globe,
   Megaphone,
-  Ship,
-  FileText,
-  Scale,
-  BookOpen,
 } from "lucide-react";
 
 export interface MoreSheetProps {
@@ -34,34 +25,26 @@ export interface MoreSheetProps {
 
 const MORE_LINKS = [
   {
-    category: "Operations & Logistics",
+    category: "Operations",
     items: [
       { name: "Online Orders", href: "/online-orders", icon: Globe, desc: "Review storefront requests & confirm orders" },
-      { name: "Marketing", href: "/marketing", icon: Megaphone, desc: "Storefront promotions, announcements & priority control" },
+      { name: "Marketing", href: "/marketing", icon: Megaphone, desc: "Promo codes, referrals & campaigns" },
       { name: "Quick Price", href: "/quick-price", icon: Tag, desc: "Instant perfume price lookup (offline-ready)" },
       { name: "Batches & Supply", href: "/batches", icon: Layers, desc: "Purchase shipments & batch profits" },
-      { name: "Inbound Shipments", href: "/shipments", icon: Ship, desc: "Track in-transit cargo & deliveries" },
-      { name: "Inventory Ledger", href: "/inventory", icon: Boxes, desc: "Stock transactions & adjustments" },
       { name: "Suppliers", href: "/suppliers", icon: Truck, desc: "Wholesale vendors & contacts" },
-      { name: "Customer Intelligence", href: "/customer-intelligence", icon: HeartHandshake, desc: "Perfume profiles, wishlists & new stock matches" },
-      { name: "Customer Feedback", href: "/feedback", icon: MessageSquare, desc: "Customer reviews, praise & follow-ups" },
+      { name: "Verified Reviews", href: "/feedback", icon: MessageSquare, desc: "Moderate storefront reviews & ratings" },
     ],
   },
   {
     category: "Financials & Insights",
     items: [
       { name: "Expenses", href: "/expenses", icon: Receipt, desc: "Transport, operations & delivery" },
-      { name: "Supplier Invoices", href: "/supplier-invoices", icon: FileText, desc: "Vendor bills & payable settlements" },
-      { name: "Landed Cost", href: "/landed-cost", icon: Scale, desc: "Freight, customs & unit cost allocation" },
-      { name: "Accounting & GL", href: "/accounting", icon: BookOpen, desc: "General ledger, trial balance & journals" },
-      { name: "Profit Allocation", href: "/profit", icon: PiggyBank, desc: "Savings, Needs & Wants buckets" },
       { name: "Reports & Analytics", href: "/reports", icon: BarChart3, desc: "Detailed sales & margin charts" },
     ],
   },
   {
-    category: "Intelligence & Settings",
+    category: "System",
     items: [
-      { name: "Ask Avencia AI", href: "/ai", icon: Sparkles, desc: "Natural-language business insights" },
       { name: "Business Settings", href: "/settings", icon: Settings, desc: "Currency, alerts & automation" },
       { name: "Owner Profile", href: "/profile", icon: User, desc: "Business identity & credentials" },
     ],

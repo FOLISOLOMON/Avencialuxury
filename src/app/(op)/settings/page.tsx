@@ -1157,9 +1157,9 @@ function FinanceAllocationsSection({
               In accordance with core financial directives, profit is eligible for allocation only once cash has been collected. Unpaid customer debt does not inflate distributable profits.
             </p>
             <div className="pt-2 flex items-center gap-3">
-              <Link href="/profit">
+              <Link href="/reports">
                 <Button variant="outline" size="sm" className="h-7 text-xs font-medium">
-                  Open Profit Dashboard
+                  Open Reports &amp; P&amp;L
                   <ArrowRight className="w-3 h-3 ml-1" />
                 </Button>
               </Link>
